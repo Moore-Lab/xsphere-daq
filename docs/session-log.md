@@ -18,6 +18,21 @@ See the [README](../README.md) for project vision.
 
 ---
 
+## 2026-06-29 — Desktop launcher for the camera dock
+
+- Added `launch_dock.bat` (repo root): finds the conda Python (`where python`, then
+  `%USERPROFILE%`/`%LOCALAPPDATA%\anaconda3`), `cd`s to the repo, opens the dashboard in
+  the browser after a short delay, and runs `python -m xsphere_daq.panel basler zelux
+  hayear --host 0.0.0.0 --port 8000` in the foreground (window shows the log; Ctrl+C
+  stops). Camera list + port are editable at the top of the file.
+- Created a **"Camera Dock" desktop shortcut** (`%Desktop%\Camera Dock.lnk`) pointing at
+  the .bat (machine-local, not committed).
+- Reminder for fresh terminals: `python` is not on PATH; use the conda env (the .bat
+  handles this). No virtualenv needed — deps live in the anaconda base env.
+
+**Validated:** running the .bat starts the server (Uvicorn on 0.0.0.0:8000) and auto-opens
+the dashboard.
+
 ## 2026-06-12 — Top-level fast-control panel (xsphere_daq.panel)
 
 Promoted the camera dock into the top-level control surface (README direction step 2:
