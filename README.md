@@ -34,13 +34,34 @@ git submodule update --init --recursive
 
 ```bash
 pip install -r requirements.txt          # + each camera SDK (see submodule READMEs)
-python -m xsphere_daq.panel basler zelux --host 0.0.0.0 --port 8000
+python -m xsphere_daq.panel zelux --host 0.0.0.0 --port 8000
+python -m xsphere_daq.panel sim --port 8000        # hardware-free smoke test
 ```
 
-Open `http://<host>:8000/` for the dashboard. Cameras live under `/cameras/` (live
-streams + per-camera control: exposure / gain / ROI / auto-exposure, recording,
-presets). `--host 0.0.0.0` exposes it for remote operation. Future fast-control
-subsystems mount alongside the cameras under the same panel.
+Open `http://<host>:8000/`. `--host 0.0.0.0` exposes it for remote operation.
+On Windows, `launch_daq.bat` (or the **xSphere DAQ** desktop shortcut) does the same
+and opens a browser once the panel answers. It is the single entry point: starting the
+DAQ starts the camera dock inside it. The dock's own `launch_dock.bat` still exists in
+the submodule for standalone camera work — don't run both, they share port 8000.
+
+The panel is a **tabbed shell** over every subsystem, all in one process:
+
+| Tab | Mounted at | What it is |
+|-----|-----------|------------|
+| Home | `/` | camera grid — live thumbnails, connect / disconnect, open, pop out |
+| *camera* | `/cameras/cam/<name>` | full camera control: exposure / gain / ROI / auto-exposure, recording, timelapse, presets |
+| Analysis | `/analysis` | droplet analysis over the dock's recordings (detect · track · distributions · longitudinal) |
+
+A left rail lists the configured camera roster (a camera that drops keeps its
+place and its pane rather than vanishing), plus every mounted subsystem. Panes
+keep their state while you switch between them, any pane can be popped out into
+its own window, and only the visible pane streams video — so a multi-camera rig
+costs one stream, not N. Future fast-control subsystems mount alongside.
+
+**Stopping it:** use the rail's **shut down** button. That finishes any recording
+in progress — encoding the file — before releasing the cameras. Ctrl+C in the
+server window is an *instant kill*: the rig always comes down promptly, but a
+recording in progress is discarded (it says so, loudly, naming the frame count).
 
 ## Direction
 

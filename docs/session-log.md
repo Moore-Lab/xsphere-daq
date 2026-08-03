@@ -18,6 +18,169 @@ See the [README](../README.md) for project vision.
 
 ---
 
+## 2026-08-02 — The DAQ becomes the entry point; front-end review
+
+**Context.** The panel and droplab landed earlier the same day (see
+[HANDOVER-panel-and-analysis.md](HANDOVER-panel-and-analysis.md)). This session made the
+DAQ the thing you actually start, and reviewed the whole front end before developing it.
+
+- **One desktop entry point.** `launch_dock.bat` → `launch_daq.bat` (`git mv`; it already
+  ran `xsphere_daq.panel`, so the DAQ-starts-the-dock behaviour was in place). Hardened it:
+  a **port guard** that refuses a second instance and opens the running panel instead — a
+  second panel cannot acquire the Zelux (per-process SDK singleton), so the camera would
+  read as unavailable and the hardware would take the blame; **conda-base-first** Python
+  discovery (a bare `python` on PATH is usually dependency-free — and there is none on this
+  machine, so the old order worked by luck); and the browser now opens when the panel
+  *answers* (polls `/` for up to 45 s) instead of after a fixed 6 s sleep.
+- **Desktop shortcuts consolidated** to a single "xSphere DAQ" → `launch_daq.bat`, with the
+  experiment icon. The two old ones ("Camera Dock", "xSphere Camera Dock") went to the
+  Recycle Bin. The dock's own `launch_dock.bat` stays in the submodule for standalone
+  camera work — both want port 8000, so don't run both.
+- **`.claude/launch.json`** added here (`daq-sim` :8030, `daq-zelux` :8000) so front-end
+  work has a dev loop that doesn't touch the operator's port.
+- **Front-end review** (9-agent survey + 3 UX lenses + synthesis, cross-checked by hand
+  against the source). Verdict: the shell is well built — the `MutationObserver` stream
+  suspension, `refreshSeq` out-of-order discard, the "cannot restore → don't touch" guard,
+  the pop-out registry that outlives its tab, and subsystem failure isolation are all
+  correct and should be extended, not rebuilt. Three defects it found cost data and were
+  fixed in the dock this session (see that repo's log). Front-end issues worth recording:
+  a camera pane stacks **three** headers (shell + tab bar + the dock's own, whose
+  "← all cameras" link navigates the *pane* into a second camera grid nested inside a tab);
+  the base CSS block is copy-pasted across `shell.css`, `dock.css` and `droplab.css`, so any
+  restyle costs three edits across two repos; `t.offline` is read at `shell.js:110` and
+  assigned nowhere, so every tab dot is permanently green; Home opens a full-resolution
+  MJPEG per camera and downscales to 340 px in CSS, so the "one stream, not N" invariant
+  holds everywhere except the default landing tab.
+
+**Decided:** navigation moves to a **left nav rail** (RIG / CAMERAS / SUBSYSTEMS) rather
+than hardening the tab bar — the rig is expected to grow more cameras and subsystems.
+
+### The rail (same session)
+
+`shell.{html,css,js}` rewritten from a top tab bar to a left rail. What changed beyond
+layout:
+
+- **The rail lists the configured roster, not what happens to be connected.** Camera
+  entries are created once and never removed. The tab bar destroyed a camera's tab — and
+  its iframe — the moment it reported `!ok`, teleporting the operator to Home and losing
+  typed ROI, recording limits, timelapse folder and preset name on a *transient* hiccup.
+  A dropped camera now keeps its place, its pane and everything in it, and goes grey.
+  The `suppressed` set (hand-closed tabs) is gone — entries can no longer be closed.
+- **A never-reachable camera gets a native placeholder** with the server's own error text
+  and a connect button, instead of an iframe onto a page that cannot work. Previously such
+  a camera was completely unreachable (`open` and `pop out` both disabled).
+- **Global recording state**, driven by the existing `/cameras` poll: a red `REC <name>`
+  header pill with **stop all**, an amber `finalizing <name>…` during encoding (stop-all
+  hidden — there is nothing to stop, and the frames are safe but the file is not closed
+  yet), plus `document.title`, a pulsing rail dot and a red border on the Home card. It
+  used to be grey text on a Home card, the same colour as the frame rate, invisible from
+  every other pane and from a backgrounded window.
+- **Dead-stream re-arm.** `resumeCamStream` no longer tests "only if the img has no src" —
+  a stalled MJPEG keeps its src, so that guard never fired for the one case it was for.
+- **`visibilitychange`** suspends Home thumbnails, so a minimised browser stops driving N
+  JPEG encodes on the machine that is acquiring and recording.
+- **The `t.offline` flag that was read but never assigned** (so every dot was permanently
+  green) is gone; dots are now driven by `e.info` — grey disconnected, red unavailable,
+  pulsing red recording.
+- Keyboard + ARIA: roving tabindex, Arrow/Home/End, **Alt**+1..9 (not Ctrl — that is the
+  browser's tab switcher), `\` toggles the rail; `order()` reads the DOM so keyboard order
+  follows *visual* order, since cameras are created after the first poll but sit above
+  Subsystems. Rail collapse persists per origin; `.pinned` stops the 900px media query
+  overriding an explicit choice.
+- **Embedded chrome** (dock side): `cam.html` adds `.embedded` when `window.parent !==
+  window`, and `dock.css` hides `#rootlink` and `#title` only. The "← all cameras" link was
+  driving the *pane* into a second, nested camera grid; the live status line and disconnect
+  button stay, since the rail does not duplicate them. Standalone is unaffected.
+
+**Two bugs found by looking at the rendered page, not the code:**
+
+- `.recpill { display:flex }` and the UA's `[hidden] { display:none }` have **equal
+  specificity**, and author styles win — so `el.hidden = true` never actually hid the
+  recording pill. It sat there showing stale `REC <camera>` after the recording had
+  finished. Every JS assertion passed, because they checked the `hidden` *property*; only
+  a screenshot showed the truth. Fixed with an explicit `.recpill[hidden]{display:none}`,
+  and re-verified on **computed style**. Audited the shell for other `[hidden]` elements
+  with an author `display` rule — none.
+- **The panel served its statics cached**, so the CSS fix above appeared not to work. The
+  dock has had `Cache-Control: no-cache` since 2026-08-02 for exactly this reason; the
+  panel never did. Added `_page()` in `panel.py` to match.
+
+### Shutdown: instant kill + a button for the graceful path
+
+Owner's decision: Ctrl+C should be an instant kill — the rig must always come down
+promptly — and finishing a recording should be deliberate. So:
+
+- `POST /shutdown` on the panel finalizes every running recording (encoding them), then
+  asks uvicorn to exit. It returns immediately and does the work on a background thread,
+  because encoding can take minutes and the browser must not hold the request open.
+- `serve()` now builds a `uvicorn.Server` explicitly instead of calling `uvicorn.run()`,
+  so the endpoint can set `server.should_exit` — `os.kill(SIGINT)` is not reliable on
+  Windows.
+- The rail grew a footer with a **shut down** button (confirm names the cameras being
+  finalized), and a full-screen veil while it happens: *"finalizing sim, sim-2… do not
+  close this window until it finishes"*. Losing contact after that is expected, so the
+  shell shows `server stopped` rather than the `⚠ no contact` alarm.
+- Collapse state moved from `nav#rail` to a new `#railwrap` so the footer collapses with
+  the rail it belongs to.
+
+**Security note worth revisiting:** `/shutdown` is unauthenticated like every other
+mutating endpoint, and `launch_daq.bat` binds `0.0.0.0` — anyone who can reach port 8000
+can stop the rig. Consistent with the existing threat model (record/stop, ROI, disconnect
+are all already open), but shutdown raises the stakes.
+
+**Adversarial review of the rail** (4 lenses, 2 skeptics per finding, 55 agents): 25
+findings, 16 survived, 11 distinct after merging duplicates. Fixed:
+
+- **A stalled camera painted green at its last good fps** — the worst of them. `ok` is
+  written only by connect/disconnect; the acquisition thread has no watchdog, so a wedged
+  grab leaves `ok:true` and freezes `acquisition_fps`. `acquisition_errors` was already in
+  the payload and **read by nothing**. Now: a rising error count (or a non-empty `error`
+  alongside `ok:true`, which `paintEntry` was discarding) gives an amber dot and
+  `no frames — N errors`, and the pill reads `REC sim — NO FRAMES` instead of asserting a
+  healthy capture. Note the server-side blindness is older than the rail; what the rail
+  changed is that its always-visible dot/fps/pill became the primary at-a-glance signal.
+- **A failed poll latched every indicator on its last value** — including the blinking REC
+  pill and tab title, indefinitely. Fixed *additively*: after 3 consecutive failures a
+  `stale` class stops all animation, desaturates, appends `— no contact`, hides stop-all
+  (its POST cannot land) and sets `⚠ no contact — xsphere-daq`. **State is never cleared** —
+  "I cannot see the dock" is not evidence a file closed, and under-reporting REC is the
+  dangerous direction.
+- Home's rail row rendered a pop-out that opened `/null` (a 404) — `.pop` is now emitted
+  only for entries with a URL, and `popOut` guards on it.
+- Non-camera rows were blank in the collapsed rail (the `⌂` was inside the hidden `.txt`) —
+  they now get a real icon in the dot's slot.
+- At ≤900px un-pinned, the rail *looked* collapsed but had no `.collapsed` class, so the
+  first toggle click was a dead no-op. Seeded from `matchMedia` at boot.
+- `Alt+1..9` matched `ev.key`, so it was dead on macOS (Option composes `¡™£¢`) and AZERTY.
+  Now matches `ev.code` against `Digit`/`Numpad`, with the `inField` guard it was missing.
+- Keyboard selection now moves focus (`aria-selected` used to move without it).
+
+**Deliberately not "fixed"** — the review flagged six obvious-looking fixes that would each
+be regressions. Recorded so nobody re-introduces them:
+
+- `activate()` is not idempotent, and that is on purpose: re-arming the stream is the
+  operator's recovery gesture for a stalled MJPEG. A blanket `if (id === activeId) return`
+  would delete it. Only the *keyboard* paths skip a self-activation now; clicking a row
+  still reconnects.
+- Do not clear state on a failed poll (see above).
+- Do not reload the iframe or reach into `cam.js`'s `loadCaps`/`adoptCaps` to refresh a
+  reconnected camera — that destroys exactly the typed state the rail exists to preserve,
+  and can wipe a control mid-drag. **Open item, filed against the dock:** after a
+  disconnect+reconnect `start()` re-applies defaults (exposure → 5000 µs), so a mounted
+  pane shows pre-disconnect values; `pollInfo` only reconciles on an ROI change, and
+  controlless cameras emit no ROI at all. Fix belongs in `cam.js pollInfo`.
+- Do not inject the shell's keydown handler into pane documents (collides with droplab's
+  own handler at `lab.js:186`). The `(\)` hint was removed from the toggle's tooltip
+  instead, since the key cannot fire from inside a pane.
+- Do not "repair" `.railgroup:empty` into `:not(:has(.railitem))` — it would make the
+  CAMERAS heading pop in on the first poll and shift rows under the cursor.
+- Do not naively suspend/resume on `visibilitychange` for camera panes: it would cycle the
+  operator's primary view's HTTP stream on every alt-tab, during a recording.
+
+**Still uncommitted at time of writing:** `xsphere_daq/static/` (the entire panel front
+end) is untracked while `panel.py` serves `shell.html` unconditionally, so a fresh clone
+launches to a 500 at `/`; the dock's whole `analysis/` tree is untracked too.
+
 ## 2026-06-29 — Desktop launcher for the camera dock
 
 - Added `launch_dock.bat` (repo root): finds the conda Python (`where python`, then

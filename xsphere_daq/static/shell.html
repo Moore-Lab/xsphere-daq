@@ -1,0 +1,62 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>xsphere-daq</title>
+<link rel="stylesheet" href="static/shell.css">
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+</head>
+<body>
+
+<header>
+  <!-- No key hint here: `\` only reaches the shell when focus is outside a
+       pane, and this button is visible from inside every pane. -->
+  <button id="railtoggle" class="icon" title="collapse the sidebar"
+          aria-label="collapse the sidebar">&#9776;</button>
+  <b>xsphere-daq</b>
+  <span class="sub">fast control</span>
+  <span id="rec" class="recpill" hidden>
+    <span class="reclabel"></span>
+    <button id="stopall" class="warn tiny" title="stop every running recording">stop all</button>
+  </span>
+  <span id="status" class="status"></span>
+</header>
+
+<div id="body">
+  <!-- Groups and items are built by shell.js from the camera roster. -->
+  <div id="railwrap">
+    <nav id="rail" role="tablist" aria-label="subsystems"></nav>
+    <!-- Ctrl+C in the server window is an instant kill that discards a running
+         recording. This is the way to bring the rig down and keep the files. -->
+    <div id="railfoot">
+      <button id="shutdown" class="warn wide"
+              title="finalize any recording, release the cameras, stop the server">
+        <span class="glyph">&#9211;</span><span class="txt">shut down</span>
+      </button>
+    </div>
+  </div>
+
+  <main id="panes">
+    <!-- Home is native; subsystem panes are iframes added by shell.js -->
+    <section class="pane" id="pane-home" role="tabpanel" aria-label="Home">
+      <div class="wrap">
+        <h2>Cameras</h2>
+        <div class="grid" id="camgrid">
+          <div class="muted">looking for cameras&hellip;</div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="shutveil" hidden>
+  <div class="big">Shutting down</div>
+  <div id="shutmsg"></div>
+  <div class="small">This page can be closed once the server window has closed.</div>
+</div>
+
+<div id="toast"></div>
+<script src="static/shell.js"></script>
+</body>
+</html>
