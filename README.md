@@ -48,7 +48,7 @@ The panel is a **tabbed shell** over every subsystem, all in one process:
 
 | Tab | Mounted at | What it is |
 |-----|-----------|------------|
-| Home | `/` | camera grid — live thumbnails, connect / disconnect, open, pop out |
+| Home | `/` | camera grid — live thumbnails, connect / disconnect, open, pop out — plus **all-camera timelapse** |
 | *camera* | `/cameras/cam/<name>` | full camera control: exposure / gain / ROI / auto-exposure, recording, timelapse, presets |
 | Analysis | `/analysis` | droplet analysis over the dock's recordings (detect · track · distributions · longitudinal) |
 
@@ -57,6 +57,24 @@ place and its pane rather than vanishing), plus every mounted subsystem. Panes
 keep their state while you switch between them, any pane can be popped out into
 its own window, and only the visible pane streams video — so a multi-camera rig
 costs one stream, not N. Future fast-control subsystems mount alongside.
+
+**Long acquisitions.** Home's *timelapse* card captures one frame
+from **every connected camera at one shared rate** — a frame a minute for a week,
+say — into a single run folder,
+`xsphere-camera-dock/captures/timelapse_<time>/<camera>/`. Set the rate ("one
+frame every 1 minute"), optionally a duration (blank = until stopped), press
+start. It reports the resulting cadence up front (1 frame/min = 1441 frames/day
+per camera) so the disk can be sized before the run, and it costs the cameras
+nothing extra: each frame is sampled from the live stream, so recording and
+streaming carry on alongside. Saved frames match the live view by default —
+a 10-bit sensor written raw into a 16-bit file looks ~64× too dark, so choose
+*as shown live* (8-bit) or *full depth* (16-bit, brightness-corrected and
+losslessly reversible) rather than *raw sensor values*. Resolution is a choice
+too — *high* keeps sensor resolution, *medium* and *low* halve and quarter each
+side (a quarter and a sixteenth of the pixels) for runs that only need to be
+watched, not analyzed. The run lives on the server — closing the browser
+does not stop it — and a camera that drops out rejoins the same folder when it
+comes back.
 
 **Stopping it:** use the rail's **shut down** button. That finishes any recording
 in progress — encoding the file — before releasing the cameras. Ctrl+C in the

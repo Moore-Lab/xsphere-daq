@@ -494,8 +494,15 @@ function paintRecording(list) {
   // Encoding matters as much as recording: the frames are captured but the file
   // is not written yet, so this is exactly the window in which killing the
   // process costs the run. Show it — calmly, since nothing is being lost.
-  pill.hidden = !(rec.length || enc.length);
+  // A timelapse run is unattended by design, so it has to be visible from
+  // every pane too — quieter than REC (a restart costs one frame, not a file),
+  // and always yielding the pill to a real recording.
+  const tl = list.filter(c => c.timelapse_running);
+  const acqOnly = !rec.length && !enc.length && !!tl.length;
+
+  pill.hidden = !(rec.length || enc.length || tl.length);
   pill.classList.toggle("encoding", !rec.length && !!enc.length);
+  pill.classList.toggle("acq", acqOnly);
   // Nothing to stop if we cannot reach the dock, or if it is only encoding.
   $("stopall").hidden = !rec.length || stale;
 
@@ -514,6 +521,10 @@ function paintRecording(list) {
     pill.querySelector(".reclabel").textContent =
       (enc.length === 1 ? `finalizing ${enc[0].name}…`
                         : `finalizing ${enc.length} recordings…`) + caveat;
+  } else if (tl.length) {
+    pill.querySelector(".reclabel").textContent =
+      (tl.length === 1 ? `timelapse ${tl[0].name}`
+                       : `timelapse ${tl.length} cameras`) + caveat;
   }
   // The tab title is the only surface a backgrounded window shows, so the
   // no-contact case has to reach it. Note we never CLEAR recording state on a
@@ -522,6 +533,7 @@ function paintRecording(list) {
   document.title = stale ? `⚠ no contact — ${t}`
                  : rec.length ? `● REC — ${t}`
                  : enc.length ? `finalizing — ${t}`
+                 : tl.length ? `◴ timelapse — ${t}`
                  : t;
 }
 
@@ -540,6 +552,362 @@ $("stopall").onclick = async ev => {
   }
   refresh();
 };
+
+// ------------------------------------------------- timelapse (all cams) ---
+/* One rate, every camera, one run folder — for long unattended acquisitions
+   (a frame a minute for a week, say).
+
+   This drives the dock's EXISTING per-camera timelapse rather than adding a
+   second capture path. That engine already has everything a multi-day run
+   needs: it schedules against t0 + k*interval so the cadence never drifts,
+   samples the acquisition engine's latest frame (so it costs the camera
+   nothing and coexists with live streaming and with a normal recording),
+   counts missed and stale ticks, and runs server-side — closing this page
+   does not stop the run.
+
+   The shell owns only the part the dock has no concept of: that these N
+   per-camera timelapses are ONE acquisition, sharing a rate and a run folder.
+   That definition is kept in localStorage so a reload can still describe and
+   stop the run; live truth always comes from the poll, never from here. */
+const ACQ_KEY = "xsphere.acq.run";
+const ACQ_REJOIN_MS = 10000;    // don't hammer a camera that refuses to restart
+let acqRun = null;              // {dir, intervalS, fmt, endsAt, cameras, started}
+let acqDetail = {};             // camera -> its last /timelapse/status
+let acqDropped = new Set();     // run cameras seen disconnected (rejoin on return)
+let acqSeen = new Set();        // run cameras actually observed capturing HERE
+let acqRejoinAt = {};           // camera -> next allowed rejoin attempt
+let acqTick = 0;
+let acqPendingAdopt = false;    // a restored record still has to prove it is live
+
+function acqLoad() {
+  try {
+    const raw = localStorage.getItem(ACQ_KEY);
+    acqRun = raw ? JSON.parse(raw) : null;
+    if (acqRun && !Array.isArray(acqRun.cameras)) acqRun = null;
+  } catch (err) { acqRun = null; }
+}
+function acqSave() {
+  try {
+    if (acqRun) localStorage.setItem(ACQ_KEY, JSON.stringify(acqRun));
+    else localStorage.removeItem(ACQ_KEY);
+  } catch (err) { }
+}
+
+function acqIntervalS() {
+  const n = parseFloat($("acq-every").value);
+  const u = parseFloat($("acq-unit").value);
+  return (isFinite(n) && n > 0 && isFinite(u)) ? n * u : NaN;
+}
+function fmtEvery(s) {
+  if (s >= 3600 && s % 3600 === 0) return (s / 3600) + (s === 3600 ? " hour" : " hours");
+  if (s >= 60 && s % 60 === 0) return (s / 60) + (s === 60 ? " min" : " min");
+  return s + " s";
+}
+function fmtDur(s) {
+  if (s >= 86400) return (s / 86400).toFixed(1) + " d";
+  if (s >= 3600) return (s / 3600).toFixed(1) + " h";
+  if (s >= 60) return Math.round(s / 60) + " min";
+  return Math.round(s) + " s";
+}
+function acqStamp() {
+  const d = new Date(), p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`
+       + `_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+/* The cadence in units an operator plans in — a rate typed as "1 minute" is
+   really "1440 frames per camera per day", and that is the number that decides
+   whether the disk survives the weekend. */
+function paintRate() {
+  const s = acqIntervalS();
+  const el = $("acq-rate");
+  if (!isFinite(s) || s < 1) {
+    el.textContent = "at least 1 second";
+    el.classList.add("err");
+    return;
+  }
+  el.classList.remove("err");
+  const perDay = 86400 / s;
+  const parts = [`${perDay >= 10 ? Math.round(perDay) : perDay.toFixed(1)} frames/day`];
+  const h = parseFloat($("acq-hours").value);
+  // +1: the dock fires at t=0 and again at t=duration, so a 18 s run at 2 s
+  // yields 10 frames, not 9. This is the number that has to size the disk.
+  if (isFinite(h) && h > 0) parts.push(`${Math.floor(h * 3600 / s) + 1} frames total`);
+  el.textContent = "= " + parts.join(" · ") + " per camera";
+}
+$("acq-every").addEventListener("input", paintRate);
+$("acq-unit").addEventListener("change", paintRate);
+$("acq-hours").addEventListener("input", paintRate);
+
+$("acq-start").onclick = async () => {
+  const intervalS = acqIntervalS();
+  if (!isFinite(intervalS) || intervalS < 1) {
+    toast("the interval must be at least 1 second"); return;
+  }
+  const h = parseFloat($("acq-hours").value);
+  const hours = isFinite(h) && h > 0 ? h : 0;      // 0 = until stopped
+  const fmt = $("acq-fmt").value;
+  // Default "view": a sensor shallower than its container (the Zelux is 10-bit
+  // in uint16) writes into the bottom 1/64 of a 16-bit file, so a raw still
+  // looks ~64x darker than the live view it was sampled from. See _scale_frame
+  // in camera_dock/webapp.py.
+  const scale = $("acq-scale").value;
+  const resolution = $("acq-res").value;
+  const live = lastList.filter(c => c.ok);
+  if (!live.length) { toast("no cameras are connected"); return; }
+
+  // Distinct from the dock's own single-camera folders (which carry a camera
+  // slug): this one holds a subfolder per camera.
+  const dir = "captures/timelapse_" + acqStamp();
+  const btn = $("acq-start");
+  btn.disabled = true;
+  const started = [], already = [], failed = [], failedNames = [];
+  for (const c of live) {
+    const q = `interval=${intervalS}&hours=${hours}&scale=${scale}`
+            + `&resolution=${resolution}`
+            + `&dir=${encodeURIComponent(dir + "/" + c.name)}&fmt=${fmt}`;
+    try {
+      const r = await fetch(`${camUrl(c.name)}/timelapse/start?${q}`, { method: "POST" });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { failed.push(`${c.name}: ${j.detail || r.status}`); failedNames.push(c.name); }
+      // A timelapse started from the camera's own page keeps ITS settings and
+      // folder — the dock will not restart it. Say so rather than folding it
+      // into this run and misreporting its rate.
+      else if (j.already_running) already.push(c.name);
+      else started.push(c.name);
+    } catch (err) { failed.push(`${c.name}: request failed`); failedNames.push(c.name); }
+  }
+  btn.disabled = false;
+
+  if (started.length) {
+    // A camera that failed the initial start stays IN the run: the button said
+    // "all cameras", so it has to keep a visible row and be picked up by the
+    // rejoin machinery — otherwise a camera lost to a 2 s race against the poll
+    // is written out of a multi-day dataset with only a 3.5 s toast to say so.
+    acqRun = { dir, intervalS, fmt, scale, resolution, hours,
+               endsAt: hours ? Date.now() + hours * 3600e3 : null,
+               cameras: started.concat(failedNames), started: Date.now() };
+    acqSave();
+    acqDropped = new Set(failedNames);
+    acqSeen = new Set(started);
+    acqRejoinAt = {};
+  } else if (acqRun) {
+    // Nothing started — don't leave the PREVIOUS run's folder and rate on the
+    // card as though they described this click.
+    acqRun = null;
+    acqSave();
+  }
+  if (already.length) toast(`${already.join(", ")}: already running a timelapse of its own — left alone`);
+  if (failed.length) toast(failed.join(" · "));
+  refresh();
+};
+
+$("acq-stop").onclick = async () => {
+  const names = new Set((acqRun && acqRun.cameras) || []);
+  for (const c of lastList) if (c.timelapse_running) names.add(c.name);
+  if (!names.size) { acqRun = null; acqSave(); paintAcq(lastList); return; }
+  if (!confirm(`Stop the timelapse on ${[...names].join(", ")}?\n\n`
+             + "Frames already saved are kept.")) return;
+  for (const name of names) {
+    try {
+      const r = await fetch(`${camUrl(name)}/timelapse/stop`, { method: "POST" });
+      if (!r.ok) toast(`${name}: could not stop (${r.status})`);
+    } catch (err) { toast(`${name}: request failed`); }
+  }
+  acqRun = null;
+  acqSave();
+  acqDropped.clear();
+  refresh();
+};
+
+/** A record restored from localStorage describes a run that may be long over —
+ *  the panel could have been restarted days ago. Make it prove it is still
+ *  live on the first poll, or retire it. Without this, a camera that merely
+ *  failed to come up at boot looks like a mid-run dropout and gets "rejoined"
+ *  into a finished folder, indefinitely. */
+function acqAdopt(list) {
+  if (!acqPendingAdopt) return;
+  acqPendingAdopt = false;
+  if (!acqRun) return;
+  if (!list.some(c => acqRun.cameras.includes(c.name) && c.timelapse_running)) {
+    acqRun = null;
+    acqSave();
+    acqDropped.clear();
+  }
+}
+
+/** Keep a long run alive across a camera hiccup, and retire it when it ends. */
+async function acqMaintain(list) {
+  if (!acqRun) return;
+  const now = Date.now();
+  // The server stops each camera on its own duration; clear the run definition
+  // once that moment has passed so the card stops claiming an active run.
+  if (acqRun.endsAt && now > acqRun.endsAt + 5000) {
+    acqRun = null; acqSave(); acqDropped.clear();
+    return;
+  }
+  const byName = {};
+  for (const c of list) byName[c.name] = c;
+  for (const name of acqRun.cameras) {
+    const c = byName[name];
+    if (!c) continue;
+    // Only a camera this page has actually watched capturing can have
+    // "dropped out" of the run. One that was already absent when the record
+    // was adopted is not a dropout — it is evidence the run is over.
+    if (!c.ok) { if (acqSeen.has(name)) acqDropped.add(name); continue; }
+    if (c.timelapse_running) { acqDropped.delete(name); continue; }
+    // Only a camera that actually DROPPED is restarted. One the operator
+    // stopped by hand from its own page must stay stopped.
+    if (!acqDropped.has(name)) continue;
+    if ((acqRejoinAt[name] || 0) > now) continue;
+    acqRejoinAt[name] = now + ACQ_REJOIN_MS;
+    const remainH = acqRun.endsAt ? (acqRun.endsAt - now) / 3600e3 : 0;
+    if (acqRun.endsAt && remainH <= 0) continue;
+    const q = `interval=${acqRun.intervalS}&hours=${remainH}`
+            // A rejoin must match what the run ACTUALLY started with, not
+            // today's defaults — otherwise one folder ends up half 16-bit raw
+            // and half 8-bit, or half full-size. A record saved before these
+            // options existed was captured with the dock's own defaults.
+            + `&scale=${acqRun.scale || "raw"}`
+            + `&resolution=${acqRun.resolution || "full"}`
+            + `&dir=${encodeURIComponent(acqRun.dir + "/" + name)}&fmt=${acqRun.fmt}`;
+    try {
+      const r = await fetch(`${camUrl(name)}/timelapse/start?${q}`, { method: "POST" });
+      if (r.ok) { acqDropped.delete(name); toast(`${name} rejoined the acquisition`); }
+    } catch (err) { }
+  }
+}
+
+/** Per-camera timelapse detail, only while something is capturing. */
+async function acqFetchDetail(list) {
+  const running = list.filter(c => c.timelapse_running).map(c => c.name);
+  if (!running.length) { acqDetail = {}; return false; }
+  if (acqTick++ % 2) return false;            // every other poll (~4 s) is plenty
+  const next = {};
+  await Promise.all(running.map(async name => {
+    try {
+      const r = await fetch(`${camUrl(name)}/timelapse/status`);
+      if (r.ok) next[name] = await r.json();
+    } catch (err) { }
+  }));
+  acqDetail = next;
+  return true;
+}
+
+const ACQ_INPUTS = ["acq-every", "acq-unit", "acq-hours", "acq-fmt",
+                    "acq-scale", "acq-res"];
+
+/** Split an interval in seconds into the value+unit the card shows. */
+function acqUnitFor(s) {
+  if (s >= 3600 && s % 3600 === 0) return 3600;
+  if (s >= 60 && s % 60 === 0) return 60;
+  return 1;
+}
+
+/** Make the frozen controls state the RUN's settings, not whatever this
+ *  browser happened to boot with. Without this a reload — or a second browser
+ *  with no localStorage record — renders a confident, wrong "1440 frames/day"
+ *  over a run that is actually something else entirely. */
+function acqShowSettings(s) {
+  const u = acqUnitFor(s.interval_s);
+  $("acq-every").value = String(s.interval_s / u);
+  $("acq-unit").value = String(u);
+  $("acq-hours").value = s.duration_s ? String(+(s.duration_s / 3600).toFixed(3)) : "";
+  if (s.fmt) $("acq-fmt").value = s.fmt;
+  if (s.scale) $("acq-scale").value = s.scale;
+  if (s.resolution) $("acq-res").value = s.resolution;
+  paintRate();
+}
+
+function paintAcq(list) {
+  const running = list.filter(c => c.timelapse_running);
+  for (const c of running) acqSeen.add(c.name);   // eligible to be "dropped" later
+  const card = $("acqcard");
+  const line = $("acq-status");
+  const detail = $("acq-detail");
+  card.classList.toggle("running", running.length > 0);
+  $("acq-stop").hidden = !running.length && !acqRun;
+  // Starting a second run while one is going would scatter one acquisition
+  // across two folders at two rates. Stop first.
+  $("acq-start").disabled = running.length > 0 || stale;
+  // Freeze the settings while capturing: a running timelapse keeps the values
+  // it started with, so leaving the controls live would let the card show one
+  // thing while the rig does another.
+  for (const id of ACQ_INPUTS) $(id).disabled = running.length > 0;
+  // …and make them TRUE, from the server, not from this page's defaults.
+  const sample = running.map(c => acqDetail[c.name]).find(Boolean);
+  if (sample) acqShowSettings(sample);
+
+  if (!running.length && !acqRun) {
+    line.classList.remove("err");
+    line.textContent = "Captures one frame from every connected camera at the "
+                     + "chosen rate, into captures/timelapse_<time>/<camera>/.";
+    detail.textContent = "";
+    return;
+  }
+
+  const parts = [];
+  // "N of M" whenever some of the run's cameras are not capturing — a partial
+  // start or a dropout must not read as a healthy run.
+  const total = acqRun ? acqRun.cameras.length : running.length;
+  const partial = running.length && total > running.length;
+  parts.push(running.length
+    ? `capturing on ${running.length}${partial ? " of " + total : ""} `
+      + `camera${(partial ? total : running.length) === 1 ? "" : "s"}`
+    : "acquisition set up, no camera capturing");
+  // Fall back to the server's own numbers so a browser without the run record
+  // still reports the real cadence and destination.
+  const intervalS = acqRun ? acqRun.intervalS : (sample && sample.interval_s);
+  if (intervalS) parts.push(`every ${fmtEvery(intervalS)}`);
+  const taken = Object.values(acqDetail).map(s => s.taken || 0);
+  if (taken.length) {
+    const lo = Math.min(...taken), hi = Math.max(...taken);
+    parts.push(`${lo === hi ? lo : lo + "–" + hi} frames each`);
+  }
+  if (acqRun && acqRun.endsAt) {
+    const left = (acqRun.endsAt - Date.now()) / 1000;
+    parts.push(left > 0 ? `${fmtDur(left)} left` : "finishing");
+  }
+  // Cameras in one run must agree; if they do not, say so rather than showing
+  // one camera's settings as the run's.
+  const sigs = new Set(running.map(c => acqDetail[c.name]).filter(Boolean)
+    .map(s => `${s.interval_s}|${s.scale}|${s.resolution}|${s.fmt}`));
+  if (sigs.size > 1) parts.push("cameras disagree on settings");
+  const dir = acqRun ? acqRun.dir
+            : (sample && sample.dir ? sample.dir.replace(/[\\/][^\\/]+$/, "") : null);
+  if (dir) parts.push("→ " + dir + "/");
+  line.classList.toggle("err", !!((acqRun && !running.length) || partial || sigs.size > 1));
+  line.textContent = parts.join(" · ");
+
+  // Per-camera lines: an unattended run is only trustworthy if a camera that
+  // stopped delivering is visible as such rather than averaged away.
+  const names = acqRun ? acqRun.cameras.slice() : running.map(c => c.name);
+  for (const c of running) if (!names.includes(c.name)) names.push(c.name);
+  detail.innerHTML = "";
+  for (const name of names) {
+    const s = acqDetail[name];
+    const cam = list.find(c => c.name === name);
+    const row = document.createElement("div");
+    let txt, cls = "";
+    if (!cam || !cam.ok) { txt = "disconnected — will rejoin when it returns"; cls = "warn"; }
+    else if (!cam.timelapse_running) { txt = "not capturing"; cls = "warn"; }
+    else if (!s) txt = "capturing…";
+    else {
+      const bits = [`${s.taken} frames`];
+      // The actual saved size, so "medium"/"low" is a number rather than a word.
+      if (s.saved_size) bits.push(`${s.saved_size[0]}×${s.saved_size[1]}`);
+      if (s.next_in_s != null) bits.push(`next in ${Math.max(0, Math.round(s.next_in_s))}s`);
+      if (s.missed) bits.push(`${s.missed} missed`);
+      if (s.stale) bits.push(`${s.stale} stale`);
+      if (s.error) { bits.push(s.error); cls = "err"; }
+      else if (s.missed || s.stale) cls = "warn";
+      txt = bits.join(" · ");
+    }
+    row.className = cls;
+    row.textContent = `${name.padEnd(10, " ")} ${txt}`;
+    detail.appendChild(row);
+  }
+}
 
 // --------------------------------------------------------------- polling --
 function syncCameras(list) {
@@ -604,6 +972,7 @@ async function refresh() {
       document.body.classList.add("stale");
       paintRecording(lastList);
       paintRail();
+      paintAcq(lastList);
     }
     status(stale ? "camera dock unreachable — showing last known state"
                  : "camera dock unreachable", true);
@@ -630,6 +999,10 @@ async function refresh() {
   syncCameras(list);
   paintRecording(list);
   paintRail();
+  acqAdopt(list);                       // retire a run record that outlived its run
+  paintAcq(list);                       // from the poll: immediate and authoritative
+  acqMaintain(list);                    // rejoin a camera that dropped and came back
+  acqFetchDetail(list).then(got => { if (got) paintAcq(list); });
 }
 
 // ------------------------------------------------------- rail collapse --
@@ -672,6 +1045,9 @@ $("shutdown").onclick = async () => {
     if (!r.ok) { toast(`shutdown failed (${r.status})`); return; }
     const j = await r.json().catch(() => ({}));
     shuttingDown = true;
+    // stop_all provably kills every timelapse, so the run record is now spent.
+    acqRun = null;
+    acqSave();
     document.body.classList.add("shutting-down");
     $("shutmsg").textContent = (j.finalizing || []).length
       ? `finalizing ${j.finalizing.join(", ")}… do not close this window until it finishes`
@@ -753,6 +1129,11 @@ window.addEventListener("hashchange", () => {
   if (!id || id === activeId) return;
   if (!activate(id)) pendingHash = id;      // a camera entry may not exist yet
 });
+
+acqLoad();            // a run started before this page loaded is still ours…
+acqPendingAdopt = !!acqRun;   // …if the first poll finds it actually capturing
+paintRate();
+paintAcq([]);
 
 const initial = location.hash.slice(1);
 if (!initial || !activate(initial)) {

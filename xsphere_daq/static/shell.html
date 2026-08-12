@@ -41,6 +41,49 @@
     <!-- Home is native; subsystem panes are iframes added by shell.js -->
     <section class="pane" id="pane-home" role="tabpanel" aria-label="Home">
       <div class="wrap">
+        <!-- Rig-level acquisition: one rate, every camera, one run folder.
+             Driven entirely by the dock's existing per-camera timelapse. -->
+        <h2>Timelapse</h2>
+        <div class="card acq" id="acqcard">
+          <div class="row">
+            <label for="acq-every">one frame every</label>
+            <input type="number" id="acq-every" min="1" step="1" value="1">
+            <select id="acq-unit" aria-label="interval unit">
+              <option value="1">seconds</option>
+              <option value="60" selected>minutes</option>
+              <option value="3600">hours</option>
+            </select>
+            <span class="hint" id="acq-rate"></span>
+          </div>
+          <div class="row">
+            <label for="acq-hours">for</label>
+            <input type="number" id="acq-hours" min="0" step="0.5" placeholder="&#8734;">
+            <span class="unit">hours <span class="hint">(blank = until stopped)</span></span>
+            <label for="acq-fmt">saving</label>
+            <select id="acq-fmt" aria-label="image format">
+              <option value="tiff" selected>tiff</option>
+              <option value="png">png</option>
+              <option value="npy">npy</option>
+            </select>
+            <select id="acq-scale" aria-label="pixel scaling">
+              <option value="view" selected>as shown live (8-bit)</option>
+              <option value="align">full depth (16-bit)</option>
+              <option value="raw">raw sensor values</option>
+            </select>
+            <select id="acq-res" aria-label="saved resolution">
+              <option value="full" selected>high &middot; full size</option>
+              <option value="half">medium &middot; half (&frac14; the data)</option>
+              <option value="quarter">low &middot; quarter (1/16 the data)</option>
+            </select>
+          </div>
+          <div class="bar">
+            <button id="acq-start">&#9679; start on all cameras</button>
+            <button id="acq-stop" class="warn" hidden>&#9632; stop acquisition</button>
+          </div>
+          <div class="statusline" id="acq-status"></div>
+          <div class="acqdetail" id="acq-detail"></div>
+        </div>
+
         <h2>Cameras</h2>
         <div class="grid" id="camgrid">
           <div class="muted">looking for cameras&hellip;</div>
