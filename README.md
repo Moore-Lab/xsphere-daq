@@ -18,6 +18,8 @@ each can be developed and tested independently before being composed here.
 | Path | Purpose | Repo |
 |------|---------|------|
 | `xsphere-camera-dock` | Connect to and combine the experiment's cameras | [Moore-Lab/xsphere-camera-dock](https://github.com/Moore-Lab/xsphere-camera-dock) |
+| `xsphere-rigol-dg822` | Rigol DG822 signal generator: waveforms, arbitrary synthesis, outputs | [Moore-Lab/RIGOLDG822_controller](https://github.com/Moore-Lab/RIGOLDG822_controller) |
+| `picoscope-4824a` | PicoScope 4824A oscilloscope: channels, streaming, capture to HDF5 | [Moore-Lab/picoscope-4824a](https://github.com/Moore-Lab/picoscope-4824a) |
 
 The camera dock in turn nests one submodule per camera brand
 (`basler-acA1440`, `zelux-cs165mu`), each an independent driver/API + test GUI.
@@ -36,7 +38,12 @@ git submodule update --init --recursive
 pip install -r requirements.txt          # + each camera SDK (see submodule READMEs)
 python -m xsphere_daq.panel zelux --host 0.0.0.0 --port 8000
 python -m xsphere_daq.panel sim --port 8000        # hardware-free smoke test
+python -m xsphere_daq.panel sim --rigol sim --scope sim   # every subsystem simulated
 ```
+
+Each instrument subsystem takes `auto` (find one at startup, the default), `sim`, `off`,
+or an address — a VISA resource for `--rigol`, a unit serial for `--scope`. One that does
+not answer still gets a pane, marked unavailable; it never stops the panel starting.
 
 Open `http://<host>:8000/`. `--host 0.0.0.0` exposes it for remote operation.
 On Windows, `launch_daq.bat` (or the **xSphere DAQ** desktop shortcut) does the same
@@ -51,6 +58,8 @@ The panel is a **tabbed shell** over every subsystem, all in one process:
 | Home | `/` | camera grid — live thumbnails, connect / disconnect, open, pop out — plus **all-camera timelapse** |
 | *camera* | `/cameras/cam/<name>` | full camera control: exposure / gain / ROI / auto-exposure, recording, timelapse, presets |
 | Analysis | `/analysis` | droplet analysis over the dock's recordings (detect · track · distributions · longitudinal) |
+| Rigol DG822 | `/rigol` | signal generator: per-channel waveform, frequency, amplitude, arbitrary waveforms, output enable |
+| PicoScope 4824A | `/scope` | oscilloscope: channel ranges, live min/max envelope, streaming capture to HDF5 |
 
 A left rail lists the configured camera roster (a camera that drops keeps its
 place and its pane rather than vanishing), plus every mounted subsystem. Panes
@@ -81,6 +90,21 @@ in progress — encoding the file — before releasing the cameras. Ctrl+C in th
 server window is an *instant kill*: the rig always comes down promptly, but a
 recording in progress is discarded (it says so, loudly, naming the frame count).
 
+Use the button for the instruments' sake too. Shutdown switches the generator outputs
+**off** — an output left driving the experiment with nothing left to stop it is a hazard —
+and releases the PicoScope driver cleanly, which matters because a process killed
+mid-transfer can leave the scope held until it is physically unplugged.
+
+## Tests
+
+```bash
+python -m pytest tests/ -q                       # the panel's own seam
+python -m pytest picoscope-4824a/tests/ -q       # the scope's CLI/page parity
+```
+
+Both are hardware-free: they run against simulators, so they are safe to run while the
+rig is live.
+
 ## Direction
 
 1. **Cameras first** — get each camera working in isolation (driver + test GUI), then
@@ -97,6 +121,12 @@ acquisition engine + hybrid recorder (records at full data rate) and per-camera 
 GUIs. The dock web app (`camera_dock.webapp`) streams and controls **multiple cameras**
 at once — live exposure/gain/ROI/auto-exposure, timestamped recording, and reproducible
 settings presets. A Hayear (ToupTek-OEM) camera driver is scaffolded, pending hardware.
+
+Beyond cameras, two instrument subsystems are mounted in the panel: the **Rigol DG822**
+signal generator, and the **PicoScope 4824A** oscilloscope (streaming, a live min/max
+envelope, and capture to HDF5). Both have simulators, so the whole panel runs end to end
+with no hardware attached. The scope is validated against its simulator and the panel but
+has not yet been exercised against the physical unit.
 
 Development is tracked per repo in `docs/session-log.md` (this repo's:
 [`docs/session-log.md`](docs/session-log.md)) — write to the log of the repo being

@@ -19,6 +19,45 @@ See the [README](../README.md) for project vision.
 
 ---
 
+## 2026-09-09 (later) — Dock pushed; the plot verified in pixels; README and tests
+
+Closing out the reproducibility work, then the three things the scope wiring had left
+undone.
+
+- **The dock's 6 unpushed commits are pushed**, so `70d77bf` resolves. A real
+  `clone --recurse-submodules` of the pushed repo now checks out **all five** submodules
+  (both nested camera repos included) and *runs*: the panel builds from that clone with all
+  four subsystems mounted, opens the simulated scope, streams 198k samples and releases the
+  handle. Reproducibility is verified from what was pushed, not from this working tree.
+- **The live plot's pixels, finally — and they found a bug.** The pane is never composited
+  in this environment, so `document.hidden` stays true and the 700 ms draw tick is skipped
+  by design. Driving `drawPlot` directly against a forced layout box produces a real bitmap,
+  and reading it showed the envelope band painting **flat opaque grey**. `COLORS` held
+  3-digit hex and the band fill is built as `color + '38'` for 22% alpha — `'#5cf38'` is a
+  5-digit hex, not a valid CSS colour, and an invalid `fillStyle` is a **silent no-op** in
+  Canvas2D, so the band inherited `'#666'` from the axis labels. It hid the grid, and with
+  several channels every band was the same grey, so later channels obscured earlier ones
+  instead of blending. All eight colours were affected. Fixed in the scope repo
+  (`181d370`); the band now reads `rgba(87,205,255,56)`, two channels composite to alpha
+  100 as two 22% layers should, and the grid shows through.
+- **Panel test suite** — `tests/`, six tests over the seam this repo owns: mounting must not
+  narrow the scope's command surface (all 29 registry routes reachable through `/scope`),
+  and the lifespan must open and, above all, release the device — including the case that
+  actually happens, shutdown *while a stream is running*. Plus the two defensive paths
+  (`--scope off` mounts a 503 stub, not a 404; a scope that will not open leaves a tab, not
+  a dead panel). Hardware-free by construction — simulator, stub, or a forced-failing
+  `open()`; nothing loads the native driver — so it is safe to run while the rig is live.
+  Confirmed the tests can fail: neutering `_scope_safe_stop` fails exactly the two release
+  assertions.
+- **READMEs.** The scope repo had none; it has one now. This repo's was stale in three
+  places — the submodule table listed only the dock, the pane table stopped at Analysis, and
+  nothing mentioned the tests — all corrected, plus a note that shutdown drops the generator
+  outputs and releases the scope driver.
+
+**Still not done:** the scope has never been exercised against the **physical 4824A** —
+everything here is the simulator. Deliberate: the rig is unattended and a real `open()`
+could disturb a live acquisition or meet a device still held by an earlier zombie.
+
 ## 2026-09-09 — Rigol DG822 mounted as the third subsystem
 
 **Context.** `xsphere-rigol-dg822` joins the panel alongside the camera dock and droplet
