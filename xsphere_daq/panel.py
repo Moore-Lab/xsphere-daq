@@ -8,6 +8,10 @@ single process (one uvicorn, one browser window):
                  recording, timelapse, presets
     /analysis    droplet analysis (analysis.droplab.server): detect, track,
                  distributions, longitudinal — on the dock's recordings
+    /rigol       Rigol DG822 signal generator (rigol_dg822.webapp): per-channel
+                 waveform setup, arbitrary waveforms, output enable
+    /scope       PicoScope 4824A oscilloscope (picoscope_4824a.webapp): channel
+                 setup, live min/max envelope, streaming capture to HDF5
 
 The shell keeps a tab bar across the top: Home, Analysis, and one tab per
 camera, created when that camera connects. Tabs hold their state (each is a
@@ -16,14 +20,27 @@ window, and only the visible pane streams video.
 
 The panel owns the lifecycle: it connects the cameras on startup and releases
 them on shutdown, mounting the dock with ``manage_lifecycle=False`` so there is
-a single, top-level place that brings the rig up and down. Subsystems are
-mounted defensively — an analysis stack that fails to import (missing scipy,
-say) leaves a tab that explains itself instead of taking the rig down.
+a single, top-level place that brings the rig up and down. The DG822 session is
+owned the same way — opened on startup, and on shutdown switched to outputs-off
+before the VISA resource is released (see _rigol_safe_stop for why that is the
+safe state and not merely the tidy one). The scope is owned the same way, and
+its teardown matters more than most: a process that exits while the ps4000a
+driver is mid-transfer can leave a thread spinning inside the DLL that survives
+taskkill /F and holds the device until it is physically re-plugged (see
+_scope_safe_stop). Subsystems are mounted defensively —
+an analysis stack that fails to import (missing scipy, say), or a generator with
+no VISA backend, leaves a tab that explains itself instead of taking the rig
+down.
 
 Run it::
 
     python -m xsphere_daq.panel zelux --host 0.0.0.0 --port 8000
     python -m xsphere_daq.panel sim --port 8000        # hardware-free
+    python -m xsphere_daq.panel sim --port 8000 --rigol sim
+    python -m xsphere_daq.panel zelux --rigol USB0::0x1AB1::0x0643::DG8A00::INSTR
+    python -m xsphere_daq.panel zelux --rigol off      # cameras only
+    python -m xsphere_daq.panel sim --scope sim        # simulated scope too
+    python -m xsphere_daq.panel zelux --scope off      # no scope
 
 Then open http://<host>:<port>/.
 """
@@ -42,6 +59,21 @@ _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _DOCK = os.path.join(_REPO, "xsphere-camera-dock")
 if _DOCK not in sys.path:
     sys.path.insert(0, _DOCK)
+
+# The Rigol DG822 is the same arrangement at <repo>/xsphere-rigol-dg822; put it
+# on the path so ``rigol_dg822`` imports. Dependency direction is top ->
+# subsystems. Unlike the dock it is NOT imported here: it is optional, so the
+# import happens inside _rigol_app where a failure becomes a page.
+_RIGOL = os.path.join(_REPO, "xsphere-rigol-dg822")
+if _RIGOL not in sys.path:
+    sys.path.insert(0, _RIGOL)
+
+# The PicoScope 4824A is the same arrangement at <repo>/picoscope-4824a. Also
+# optional, also imported inside its _scope_app so a missing ps4000a runtime
+# becomes a page rather than a panel that will not start.
+_SCOPE = os.path.join(_REPO, "picoscope-4824a")
+if _SCOPE not in sys.path:
+    sys.path.insert(0, _SCOPE)
 
 from camera_dock import webapp  # noqa: E402  (after sys.path wiring)
 
@@ -84,7 +116,166 @@ def _analysis_app():
         return _unavailable_app("Droplet analysis", f"{type(exc).__name__}: {exc}")
 
 
-def create_panel(sessions: dict):
+def _rigol_app(spec: str):
+    """The Rigol DG822 app and its session, or a stub explaining what is missing.
+
+    ``spec`` is the --rigol value: a VISA resource string, "sim", "auto" or
+    "off". Returns ``(app, session)``; the session is None whenever there is
+    nothing for the panel's lifecycle to open and close.
+
+    The object handed to create_app is a ``DG822Session``, not a bare
+    DG822Controller: the session is what owns the lock, the last-known state the
+    instrument has no getter for, and the timed-output timers, and every endpoint
+    calls session methods. Passing the controller instead type-checks nowhere and
+    fails at the first request with ``'DG822Controller' object has no attribute
+    'state'`` — a 503 on every poll, on a page that otherwise looks fine.
+
+    Same shape as _analysis_app, and for the same reason: a missing pyvisa, an
+    absent VISA runtime, or a rigol_dg822 that is mid-rewrite has to become a
+    tab that says so, never a panel that will not start.
+    """
+    if spec == "off":
+        # The rail lists this entry unconditionally (static addEntry in
+        # shell.js), so "off" still needs something at /rigol: an unmounted
+        # prefix puts a bare 404 in the pane, which reads as a broken panel
+        # rather than as a deliberate configuration.
+        return _unavailable_app("Rigol DG822", "disabled with --rigol off"), None
+    try:
+        from rigol_dg822.webapp import DG822Session, create_app as create_rigol
+        # "auto" leaves the resource unset, which is what makes session.start()
+        # discover the bus; "sim" asks for the simulator by name. Constructing
+        # the session opens nothing — the instrument is the lifespan's business.
+        if spec == "sim":
+            session = DG822Session(simulate=True)
+        else:
+            session = DG822Session(None if spec == "auto" else spec)
+        return create_rigol(session, manage_lifecycle=False), session
+    except Exception as exc:                  # never sink the panel
+        return _unavailable_app("Rigol DG822", f"{type(exc).__name__}: {exc}"), None
+
+
+def _rigol_connect(session) -> None:
+    """Open the DG822 session. Never raises.
+
+    An instrument that is unplugged, a machine with no VISA backend installed,
+    or a SCPI timeout leaves the session marked not-ok and the tab explaining
+    why — exactly what an unreachable camera does. None of it may reach the CLI
+    as a traceback.
+
+    Note what "auto" deliberately does NOT do: ``session.start()`` discovers
+    hardware and takes the first real instrument, and stops there rather than
+    falling through to the simulator. An operator who believes they are driving
+    a coil must never be handed a simulation because the USB cable was loose;
+    the simulator is chosen on purpose, with --rigol sim or from the page.
+    """
+    if session is None:
+        return
+    from rigol_dg822.webapp import start as rigol_start
+    rigol_start(session)                      # never raises; records ok/error
+
+
+def _rigol_safe_stop(session) -> None:
+    """Put the generator in its safe state, then release the VISA session.
+
+    SAFE HERE MEANS OUTPUTS OFF, and that is a choice, not housekeeping. The two
+    failure modes point opposite ways: an output left driving after the last
+    process that could switch it off has exited is a hardware hazard on a rig
+    that is often unattended, while cutting an output mid-measurement destroys
+    the run. This takes outputs-off because the panel's graceful path (POST
+    /shutdown) finalizes recordings first, so by the time this runs the
+    measurement is already over — and because a lost run can be repeated whereas
+    a hazard with no owner left to clear it cannot. launch_daq.bat tells the
+    operator that outputs drop at shutdown so it is never a surprise.
+
+    Waveform, frequency, amplitude and phase are deliberately left alone: they
+    are the operator's setup, harmless with the outputs off, and resetting the
+    instrument would make every restart begin by re-entering the run.
+
+    Delegated to ``webapp.stop`` rather than reimplemented here, because the
+    session owns two things the panel cannot see: the pending timed-output
+    timers, which must be cancelled or a live threading.Timer outlives the
+    server and fires at a closed session, and the order — outputs off BEFORE the
+    resource is released, since releasing first leaves no route to the outputs
+    at all.
+    """
+    if session is None:
+        return
+    from rigol_dg822.webapp import stop as rigol_stop
+    rigol_stop(session)                       # never raises
+
+
+def _scope_app(spec: str):
+    """The PicoScope 4824A app and its controller, or a stub explaining what is missing.
+
+    ``spec`` is the --scope value: a unit serial, "sim", "auto" or "off".
+    Returns ``(app, controller)``; the controller is None whenever there is
+    nothing for the panel's lifecycle to open and close.
+
+    Same never-sink-the-panel contract as _rigol_app: no ps4000a.dll on the
+    machine (the SDK is a separate install) has to become a tab that says so.
+    """
+    if spec == "off":
+        # Same reason as the Rigol: the rail lists the entry unconditionally,
+        # so "off" still needs something at /scope or the pane shows a bare 404.
+        return _unavailable_app("PicoScope 4824A", "disabled with --scope off"), None
+    try:
+        from picoscope_4824a.controller import ScopeController
+        from picoscope_4824a.webapp import create_app as create_scope
+        # Constructing the controller opens nothing — the unit is the
+        # lifespan's business, exactly as with the DG822.
+        ctrl = ScopeController(simulate=(spec == "sim"))
+        return create_scope(ctrl, manage_lifecycle=False), ctrl
+    except Exception as exc:                  # never sink the panel
+        return _unavailable_app("PicoScope 4824A", f"{type(exc).__name__}: {exc}"), None
+
+
+def _scope_connect(ctrl, spec: str) -> None:
+    """Open the scope. Never raises.
+
+    A unit that is unplugged, or an SDK that is not installed, leaves the
+    controller closed and the tab marked unavailable — what an unreachable
+    camera does. None of it may reach the CLI as a traceback.
+    """
+    if ctrl is None:
+        return
+    try:
+        # "auto" and "sim" both take the first unit found; any other spec names
+        # the serial outright.
+        ctrl.open(None if spec in ("auto", "sim") else spec)
+    except Exception:
+        pass                                  # controller carries its own error state
+
+
+def _scope_safe_stop(ctrl) -> None:
+    """Drop the AWG output, then bring the driver down and release the unit.
+
+    ``ScopeController.shutdown`` is the load-bearing half, and it is not
+    tidiness: a process that exits while ps4000a.dll is mid-transfer can leave a
+    thread spinning inside the DLL that outlives even taskkill /F, holding the
+    device until it is physically re-plugged. It stops the recorder (which
+    finalizes the HDF5 file), stops the stream, then closes the unit.
+
+    The siggen-off ahead of it mirrors _rigol_safe_stop's ordering for the same
+    reason — an output left driving with no process left to clear it is the one
+    failure here that touches hardware — and it must come first because
+    ``siggen_off`` needs an open handle. It is belt-and-braces rather than
+    strictly required (the 4824A is bus-powered, so its output does not outlive
+    the handle the way a mains-powered benchtop generator's does), but it costs
+    one call and removes any reliance on what close() happens to do to the AWG.
+    """
+    if ctrl is None:
+        return
+    try:
+        ctrl.siggen_off()
+    except Exception:
+        pass                                  # not open, or no AWG in use
+    try:
+        ctrl.shutdown()
+    except Exception:
+        pass
+
+
+def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto"):
     """Build the top-level FastAPI panel: shell at / + subsystems mounted under it."""
     from contextlib import asynccontextmanager
 
@@ -93,13 +284,23 @@ def create_panel(sessions: dict):
 
     cam_app = webapp.create_app(sessions, manage_lifecycle=False)
     ana_app = _analysis_app()
+    rig_app, rig_session = _rigol_app(rigol)
+    scope_app, scope_ctrl = _scope_app(scope)
 
     @asynccontextmanager
     async def lifespan(app):
         webapp.start_all(sessions)            # bring the rig up
+        _rigol_connect(rig_session)
+        _scope_connect(scope_ctrl, scope)
         try:
             yield
         finally:
+            # Outputs off first: it is the only step here that clears a physical
+            # hazard, so it must not queue behind another subsystem's teardown.
+            _rigol_safe_stop(rig_session)
+            # Then the scope: releasing the ps4000a handle cleanly is what keeps
+            # the next run from meeting a device held by a zombie thread.
+            _scope_safe_stop(scope_ctrl)
             # Starlette does not run a mounted sub-app's lifespan, so the
             # panel runs droplab's cleanup itself (releases open video files).
             for hook in getattr(ana_app.state, "shutdown_hooks", []):
@@ -167,10 +368,13 @@ def create_panel(sessions: dict):
 
     app.mount("/cameras", cam_app)
     app.mount("/analysis", ana_app)
+    app.mount("/rigol", rig_app)
+    app.mount("/scope", scope_app)
     return app
 
 
-def serve(camera_names, host: str = "127.0.0.1", port: int = 8000) -> None:
+def serve(camera_names, host: str = "127.0.0.1", port: int = 8000,
+          rigol: str = "auto", scope: str = "auto") -> None:
     import uvicorn
     sessions = {}
     for tok in camera_names:
@@ -186,7 +390,7 @@ def serve(camera_names, host: str = "127.0.0.1", port: int = 8000) -> None:
     #
     # Built as a Server rather than uvicorn.run() so POST /shutdown can ask it to
     # exit (server.should_exit) — os.kill(SIGINT) is not reliable on Windows.
-    app = create_panel(sessions)
+    app = create_panel(sessions, rigol=rigol, scope=scope)
     config = uvicorn.Config(app, host=host, port=port, timeout_graceful_shutdown=5)
     server = uvicorn.Server(config)
     app.state.server = server
@@ -203,8 +407,26 @@ def main() -> None:
                              "appear in the panel, marked unavailable.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--rigol", default="auto", metavar="SPEC",
+                        help="which DG822 signal generator the /rigol page "
+                             "opens with: a VISA resource string (e.g. "
+                             "USB0::0x1AB1::0x0643::DG8A00::INSTR), 'sim' for "
+                             "the simulated instrument, 'auto' to discover one "
+                             "on startup (default), or 'off' to leave the "
+                             "subsystem out. A generator that does not answer "
+                             "still gets a tab, marked unavailable. NOTE: the "
+                             "panel switches both outputs OFF when it shuts "
+                             "down.")
+    parser.add_argument("--scope", default="auto", metavar="SPEC",
+                        help="which PicoScope 4824A the /scope page opens "
+                             "with: a unit serial, 'sim' for the simulated "
+                             "scope, 'auto' to open the first one found "
+                             "(default), or 'off' to leave the subsystem out. "
+                             "A scope that does not answer still gets a tab, "
+                             "marked unavailable.")
     args = parser.parse_args()
-    serve(args.cameras, host=args.host, port=args.port)
+    serve(args.cameras, host=args.host, port=args.port, rigol=args.rigol,
+          scope=args.scope)
 
 
 if __name__ == "__main__":

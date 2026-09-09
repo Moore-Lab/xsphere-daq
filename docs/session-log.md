@@ -18,6 +18,61 @@ See the [README](../README.md) for project vision.
 
 ---
 
+## 2026-09-09 — Mount the PicoScope 4824A in the panel (`--scope`)
+
+**Context.** The scope subsystem itself was built in the preceding session at
+`picoscope-4824a/` (driver, controller, CLI, web app, simulator, CLI/GUI parity test); it
+is still an untracked, commit-less repo. This session wired it into the panel, following
+the `--rigol` arrangement as the template.
+
+- **`panel.py`** — `_scope_app` / `_scope_connect` / `_scope_safe_stop` alongside the Rigol
+  trio, mounted at **`/scope`**, and a **`--scope SPEC`** flag taking a unit serial, `sim`,
+  `auto` (default) or `off`. Same never-sink-the-panel contract: no PicoSDK, no scope, or a
+  serial that will not open leaves a tab that explains itself. `off` mounts a 503 stub
+  rather than leaving the prefix unmounted, because the rail lists the entry
+  unconditionally and a bare 404 in the pane reads as a broken panel.
+- **Teardown is the part that matters.** `_scope_safe_stop` drops the AWG output, then calls
+  `ScopeController.shutdown` (stops the recorder, which finalizes the HDF5; stops the
+  stream; closes the unit). A process that exits while `ps4000a.dll` is mid-transfer can
+  leave a thread spinning inside the DLL that survives `taskkill /F` and holds the device
+  until it is physically re-plugged — so the graceful path has to release the handle.
+  Ordering is load-bearing: siggen-off needs an open handle, so it precedes the close.
+- **`shell.js`** — `SCOPE_URL` + a rail entry, **last** in Subsystems: `Alt`+digit follows
+  visual order, so inserting above the Rigol would silently renumber a learnt shortcut.
+  Icon is a square pulse (U+238D ⎍), one stroke like the sine beside it; checked in-browser
+  that it renders rather than tofu at the collapsed rail's 12 px.
+- **`launch_daq.bat`** — a `SCOPE=auto` line with its own doc block, passed through to the
+  panel, plus a note that the shutdown button releases the PicoScope driver cleanly. Also
+  corrected the subsystem blurb, which still described "tabs across the top" after the left
+  rail landed.
+- **`requirements.txt`** — created `picoscope-4824a/requirements.txt` (numpy hard; h5py for
+  recording, imported late; PicoSDK is a native install, not pip) and referenced it from
+  the top level, matching how the dock and generator are pulled in.
+- **`.claude/launch.json`** — added `daq-sim-scope` (:8031, `--rigol sim --scope sim`): a
+  fully hardware-free panel for front-end work.
+
+**Validated against the simulator, no hardware touched.** All five mounts answer
+(`/scope/`, `/rigol/`, `/analysis/`, `/cameras/cameras`, `/`); `/scope/describe` exposes
+**29 routes through the mount**, matching the CLI's 29, so mounting does not narrow the
+command surface; streaming through the mount at 500 kS/s moved 499,296 samples in 1 s.
+Drove the panel's real lifespan in-process: constructing the panel opens nothing, startup
+opens the scope, and shutdown **with a stream still running** stops the stream and releases
+the handle. The defensive paths too: `--scope off` answers 503 with its reason, and an
+unopenable serial still starts and stops the panel with the scope left closed, not
+half-open. Rail entry renders last, with a popout, `aria-controls=pane-scope`, and
+activates an iframe onto `/scope/`.
+
+**Not verified:** the live plot's *pixels*. The trace payload is numerically right (±1.5 V
+envelope + the simulator's 10 mV noise, per-bin mean ≈ 0, 2000 internal 5 ms bins
+decimated 2:1 envelope-preserving for transport, x-axis driven by `window_s` so the
+decimation cannot compress it) and the renderer re-derives its canvas size every 700 ms
+tick — but the browser pane was never displayed this session, so `document.hidden` stayed
+true, the tick was skipped by design and the canvas kept a zero-width backing store.
+Display the pane and it draws within one tick.
+
+**Next.** `picoscope-4824a` has no commits yet — it needs an initial commit and a
+submodule pointer here before any of this is reproducible from a clean checkout.
+
 ## 2026-08-02 — The DAQ becomes the entry point; front-end review
 
 **Context.** The panel and droplab landed earlier the same day (see

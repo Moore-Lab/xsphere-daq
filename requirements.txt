@@ -1,3 +1,11 @@
 # Top-level fast-control panel (xsphere_daq.panel). Builds on the camera dock's deps
 # and each camera submodule's own requirements (per-camera SDKs install separately).
 -r xsphere-camera-dock/requirements.txt
+# The DG822 generator subsystem (pyvisa + a backend). Without these the /rigol
+# tab still loads and explains itself, so this is not a hard prerequisite for
+# bringing the cameras up.
+-r xsphere-rigol-dg822/requirements.txt
+# The PicoScope 4824A subsystem (numpy; h5py to record, plus the native PicoSDK
+# for real hardware). Same deal as the generator: without these the /scope tab
+# still loads and explains itself, and --scope sim needs only numpy.
+-r picoscope-4824a/requirements.txt

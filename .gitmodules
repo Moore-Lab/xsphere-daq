@@ -1,3 +1,6 @@
 [submodule "xsphere-camera-dock"]
 	path = xsphere-camera-dock
 	url = https://github.com/Moore-Lab/xsphere-camera-dock.git
+[submodule "picoscope-4824a"]
+	path = picoscope-4824a
+	url = https://github.com/Moore-Lab/picoscope-4824a.git

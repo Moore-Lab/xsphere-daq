@@ -27,6 +27,8 @@ const ROOT = location.pathname.replace(/\/+$/, "");   // "" when served at /
 const CAM_BASE = ROOT + "/cameras";                   // mounted camera dock
 const CAM_LIST = CAM_BASE + "/cameras";               // its camera-list endpoint
 const ANALYSIS_URL = ROOT + "/analysis/";
+const RIGOL_URL = ROOT + "/rigol/";                   // mounted DG822 generator
+const SCOPE_URL = ROOT + "/scope/";                   // mounted PicoScope 4824A
 const POLL_MS = 2000;
 const RAIL_KEY = "xsphere.rail.collapsed";
 
@@ -1123,6 +1125,18 @@ addEntry({ id: "home", kind: "home", group: "Rig", label: "Home", url: null,
            icon: "&#8962;" });
 addEntry({ id: "analysis", kind: "analysis", group: "Subsystems",
            label: "Droplet analysis", url: ANALYSIS_URL, icon: "&#9673;" });
+// After Droplet analysis, not before: Alt+digit follows visual order, so
+// inserting above it would silently renumber a shortcut the operator has learnt.
+// The glyph is a sine wave, one-stroke like the others so it still reads at the
+// collapsed rail's 12px.
+addEntry({ id: "rigol", kind: "rigol", group: "Subsystems",
+           label: "Rigol DG822", url: RIGOL_URL, icon: "&#8767;" });
+// Last for the same reason the Rigol went after analysis: Alt+digit follows
+// visual order, so anything inserted above renumbers a learnt shortcut. The
+// glyph is a square pulse — one stroke like the sine beside it, and checked to
+// render rather than tofu at the collapsed rail's 12px.
+addEntry({ id: "scope", kind: "scope", group: "Subsystems",
+           label: "PicoScope 4824A", url: SCOPE_URL, icon: "&#9101;" });
 
 window.addEventListener("hashchange", () => {
   const id = location.hash.slice(1);

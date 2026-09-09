@@ -5,9 +5,37 @@ REM  Double-click this (or the "xSphere DAQ" desktop shortcut) to start.
 REM
 REM  This starts the DAQ panel, which contains every fast-control
 REM  subsystem in one window: the camera dock (live streams, exposure,
-REM  recording, timelapse, presets, calibration) and droplet analysis.
-REM  Tabs across the top: Home, one tab per camera as it connects, and
-REM  Analysis. Any tab can be popped out into its own window.
+REM  recording, timelapse, presets, calibration), droplet analysis,
+REM  the Rigol DG822 signal generator (per-channel waveform, frequency,
+REM  amplitude, arbitrary waveforms, output on/off), and the PicoScope
+REM  4824A oscilloscope (channel ranges, live min/max trace, streaming
+REM  capture to disk).
+REM  The left rail lists: Home, one entry per camera as it connects,
+REM  Analysis, Rigol DG822 and PicoScope 4824A. Any pane can be popped
+REM  out into its own window.
+REM
+REM  The RIGOL line below picks which generator the panel opens with:
+REM    auto   discover one on the USB bus at startup (what we use)
+REM    sim    the simulated instrument -- no hardware, for practice
+REM    off    leave the generator out entirely
+REM    or paste a VISA resource string to pin one exact instrument.
+REM  If no generator answers, the tab still appears and says so; nothing
+REM  else in the panel is affected.
+REM
+REM  The SCOPE line picks which oscilloscope the panel opens with:
+REM    auto   open the first 4824A found at startup (what we use)
+REM    sim    the simulated scope -- no hardware, for practice
+REM    off    leave the scope out entirely
+REM    or put a unit serial to pin one exact scope.
+REM  Same contract as the generator: no scope, or no PicoSDK installed,
+REM  leaves a tab that explains itself and nothing else is affected.
+REM
+REM  IMPORTANT: shutting the panel down switches BOTH generator outputs
+REM  OFF. That is deliberate -- an output left driving the experiment
+REM  with no software watching it is a hazard, and nothing would be left
+REM  running to turn it off. Frequency, amplitude and waveform are kept,
+REM  so a restart only needs the output switched back on. Do not close
+REM  the panel while a measurement is driving.
 REM
 REM  Edit the CAMERAS line below to change which cameras come up: a
 REM  driver token per camera (zelux, sim, or token:SERIAL). Unknown or
@@ -24,11 +52,16 @@ REM  TO STOP: use the "shut down" button in the panel. That finishes any
 REM  recording (encodes the file) before releasing the cameras.
 REM  Ctrl+C in this window is an INSTANT kill: it always comes down
 REM  promptly, but a recording in progress is DISCARDED, not saved.
+REM  Use the button for the scope's sake too: the shutdown path releases
+REM  the PicoScope driver cleanly, and a process killed mid-transfer can
+REM  leave the device held until it is physically unplugged.
 REM ===================================================================
 title xsphere-daq fast control
 cd /d "%~dp0"
 
 set "CAMERAS=zelux:32943 zelux:29559 zelux:35969"
+set "RIGOL=auto"
+set "SCOPE=auto"
 set "PORT=8000"
 
 REM --- find a Python with the project's dependencies ---
@@ -63,17 +96,20 @@ if errorlevel 1 (
 
 echo Launching xsphere-daq fast control
 echo   cameras : %CAMERAS%
+echo   rigol   : %RIGOL%
+echo   scope   : %SCOPE%
 echo   panel   : http://localhost:%PORT%/
 echo.
 echo   Stop it with the panel's "shut down" button ^(finishes any recording^).
 echo   Ctrl+C here is an instant kill and DISCARDS a recording in progress.
+echo   Either way the generator outputs are switched OFF on the way out.
 echo.
 
 REM --- open the dashboard once the panel actually answers (not a fixed sleep) ---
 start "" powershell -NoProfile -WindowStyle Hidden -Command "for ($i=0; $i -lt 90; $i++) { try { if ((Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:%PORT%/' -TimeoutSec 2).StatusCode -eq 200) { Start-Process 'http://localhost:%PORT%/'; break } } catch { Start-Sleep -Milliseconds 500 } }"
 
 REM --- run the panel in the foreground (this window shows its log) ---
-"%PY%" -m xsphere_daq.panel %CAMERAS% --host 0.0.0.0 --port %PORT%
+"%PY%" -m xsphere_daq.panel %CAMERAS% --host 0.0.0.0 --port %PORT% --rigol %RIGOL% --scope %SCOPE%
 
 echo.
 echo xsphere-daq stopped. Press any key to close this window.
