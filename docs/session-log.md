@@ -70,8 +70,19 @@ tick — but the browser pane was never displayed this session, so `document.hid
 true, the tick was skipped by design and the canvas kept a zero-width backing store.
 Display the pane and it draws within one tick.
 
-**Next.** `picoscope-4824a` has no commits yet — it needs an initial commit and a
-submodule pointer here before any of this is reproducible from a clean checkout.
+**Committed and pushed.** The scope subsystem got its initial commit (`6c8463b`, branch
+renamed `master` → `main`) and is registered as a submodule at that commit, with its git dir
+absorbed into `.git/modules/` to match the dock — left unabsorbed, a later `submodule deinit`
+or re-checkout can take the history with it. Top level pushed as `156726c`.
+
+**Two gaps remain, both outside this repo.** `github.com/Moore-Lab/picoscope-4824a` does not
+exist yet, so the submodule pointer is valid locally but unfetchable by anyone else until it
+is created and pushed (no `gh` on this machine). And `xsphere-rigol-dg822` is deliberately
+still untracked: its `rigol_dg822/` package — the one `panel.py` imports — exists only as an
+in-flight restructure in the working tree (36 files, 33 staged / 10 unstaged / 11 untracked),
+so a submodule pointer would record `364ea1d`, where the package does not exist, and `/rigol`
+would degrade to an "unavailable" tab on a fresh clone. Held until that restructure is
+committed.
 
 ## 2026-08-02 — The DAQ becomes the entry point; front-end review
 
