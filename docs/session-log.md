@@ -140,14 +140,25 @@ renamed `master` → `main`) and is registered as a submodule at that commit, wi
 absorbed into `.git/modules/` to match the dock — left unabsorbed, a later `submodule deinit`
 or re-checkout can take the history with it. Top level pushed as `156726c`.
 
-**Two gaps remain, both outside this repo.** `github.com/Moore-Lab/picoscope-4824a` does not
-exist yet, so the submodule pointer is valid locally but unfetchable by anyone else until it
-is created and pushed (no `gh` on this machine). And `xsphere-rigol-dg822` is deliberately
-still untracked: its `rigol_dg822/` package — the one `panel.py` imports — exists only as an
-in-flight restructure in the working tree (36 files, 33 staged / 10 unstaged / 11 untracked),
-so a submodule pointer would record `364ea1d`, where the package does not exist, and `/rigol`
-would degrade to an "unavailable" tab on a fresh clone. Held until that restructure is
-committed.
+**Published.** `github.com/Moore-Lab/picoscope-4824a` created public, matching its three
+siblings, and both commits pushed (`070a116`). Scanned the tree before publishing: no
+credentials, no absolute user paths, no addresses. The `gh` CLI turned out to be installed
+all along at `C:\Program Files\GitHub CLI` — just not on the shell's PATH, which an earlier
+too-narrow search reported as absent.
+
+**The scope submodule now resolves from a clean clone** — verified by actually cloning the
+pushed repo with `--recurse-submodules`: `picoscope-4824a` checks out `070a116`. The rigol
+gap closed in parallel (`9e10efb`) and is also sound: its pointer records `198ac4f`, which
+does contain the `rigol_dg822` package and is pushed.
+
+**But `clone --recurse-submodules` still fails, on the dock.** This repo references
+`xsphere-camera-dock` at `70d77bf`, which is not on the dock's remote — the dock has **6
+unpushed commits** (droplab, the recording lifecycle, the process-owned TSI SDK, timelapse
+stills). Git aborts with `upload-pack: not our ref`, which also stops it before it reaches
+the rigol, so a fresh clone currently lands only `picoscope-4824a`. This is the same class
+of gap that the scope commit just closed, it predates this session, and it is one
+`git -C xsphere-camera-dock push origin main` from fixed. Left to the dock's owner: those
+commits were held back deliberately or not at all, and that is not this repo's call.
 
 ## 2026-08-02 — The DAQ becomes the entry point; front-end review
 
