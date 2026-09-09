@@ -4,3 +4,6 @@
 [submodule "picoscope-4824a"]
 	path = picoscope-4824a
 	url = https://github.com/Moore-Lab/picoscope-4824a.git
+[submodule "xsphere-rigol-dg822"]
+	path = xsphere-rigol-dg822
+	url = https://github.com/Moore-Lab/RIGOLDG822_controller.git

@@ -10,6 +10,7 @@ Scope of this log: top-level structure, submodule pointer bumps, top-level docs,
 Per-repo logs:
 - `xsphere-daq` — this file.
 - `xsphere-camera-dock/docs/session-log.md`
+- `xsphere-rigol-dg822/docs/session-log.md`
 - `xsphere-camera-dock/basler-acA1440/docs/session-log.md`
 - `xsphere-camera-dock/zelux-cs165mu/docs/session-log.md`
 
@@ -17,6 +18,70 @@ Newest entries first. Keep entries short and factual; convert relative dates to 
 See the [README](../README.md) for project vision.
 
 ---
+
+## 2026-09-09 — Rigol DG822 mounted as the third subsystem
+
+**Context.** `xsphere-rigol-dg822` joins the panel alongside the camera dock and droplet
+analysis: a signal generator is fast control, and the operator drives it from the same
+window as the cameras. The submodule work, the CLI and the control page are logged in
+[that repo's session log](../xsphere-rigol-dg822/docs/session-log.md) — this entry covers
+the parent only.
+
+- **Submodule registered.** `xsphere-rigol-dg822`, pointing at
+  `Moore-Lab/RIGOLDG822_controller` over HTTPS, matching how `xsphere-camera-dock` is
+  wired. The directory name and the repo name deliberately differ: the repo predates this
+  project and other work references it under its own name.
+- **`/rigol` mounted in `xsphere_daq/panel.py`**, the same shape as `/analysis`: the
+  subsystem is built defensively, so a missing pyvisa, an absent VISA runtime or an
+  unplugged instrument becomes a tab that explains itself rather than a panel that will not
+  start. `--rigol` selects what it opens with — `auto` (discover on the USB bus), `sim`, a
+  VISA resource string, or `off`. `launch_daq.bat` carries a `RIGOL=auto` line and explains
+  each value.
+- **The panel owns the lifecycle**, as it does for the cameras: the generator is opened on
+  startup and, on shutdown, put in its safe state before the VISA session is released.
+
+**Safe here means outputs off, and that is a choice.** The two failure modes point opposite
+ways — an output left driving after the last process that could switch it off has exited is
+a hazard on a rig that is often unattended, while cutting an output mid-measurement destroys
+the run. Outputs-off wins because the graceful path (`POST /shutdown`) finalizes recordings
+first, so the measurement is already over by the time this runs, and because a lost run can
+be repeated whereas a hazard with no owner left to clear it cannot. Waveform, frequency,
+amplitude and phase are deliberately left alone: they are the operator's setup, harmless
+with the outputs off, and resetting would make every restart begin by re-entering the run.
+`launch_daq.bat` tells the operator outputs drop at shutdown so it is never a surprise.
+
+**One defect found and fixed here.** The panel was passing a `DG822Controller` where
+`create_app()` expects a `DG822Session`, so **every `/rigol/api/state` poll returned 503** —
+the page loaded, the static assets served, and nothing else worked. The session is what owns
+the instrument lock, the timed-output timers and the values the DG822 has no getter for, so
+the panel was also hand-rolling a shutdown that never cancelled a pending timer: a live
+`threading.Timer` outliving the server and firing at a closed session. Both helpers now
+delegate to `webapp.start` / `webapp.stop`, which already carry the correct teardown order
+(outputs off *before* the resource is released — release first and there is no route to the
+outputs at all).
+
+Worth recording as a review lesson rather than a one-off: this was a plain type mismatch
+between two components built against a contract that drifted, invisible to code review
+because both objects are plausible arguments and Python checks neither. It surfaced in
+seconds by starting the panel and opening the page. Two adversarial review passes over the
+same code had missed it.
+
+**Verified on the simulator, end to end through the mounted panel** (`--rigol sim`; this
+machine has no VISA implementation): `/rigol/api/state` 200 with both channels · write and
+read-back · an arbitrary upload reporting USER / 4096 points / 8.192 MSa/s · a bad channel
+404 · shutdown with two outputs driving and a live timer leaving both off and the timer
+cancelled.
+
+**Not tested against hardware.** No DG822 is reachable from this machine, and the review
+that followed found four defects that existed *because* the simulator was the only oracle.
+A bench pass is the next step for the subsystem.
+
+**Housekeeping.** `requirements.txt` includes the submodule's requirements (the generator's
+deps are not a prerequisite for bringing the cameras up — without them the tab still loads
+and explains itself). `.claude/launch.json` gained a `--rigol sim` argument on `daq-sim`;
+that file is machine-local and untracked, and it was **deleted during this session** by one
+of the review agents, which had write access it did not need. Restored. Worth knowing it is
+not recoverable from git if it happens again.
 
 ## 2026-09-09 — Mount the PicoScope 4824A in the panel (`--scope`)
 
