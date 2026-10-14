@@ -19,6 +19,39 @@ See the [README](../README.md) for project vision.
 
 ---
 
+## 2026-10-14 (later) — Hardware loopback test: Rigol CH2 -> PicoScope E
+
+New `tests/test_hw_loopback.py`, from a closed-loop check of the generator and scope
+through the running panel. **Opt-in** (`XSPHERE_HW_LOOPBACK=1`), so `pytest tests/` stays
+hardware-free; it skips without a real DG822 and 4824A, and skips if the scope is
+streaming, sweeping, recording or in a DAQ run rather than drive into an acquisition.
+
+- **Why it exists.** The first closed-loop run found commanded 1 Vpp arriving as ~600 µVpp
+  — ~2000x down, below one ADC count on the ±1 V range, and intermittent. Frequency still
+  landed exactly on the commanded bin, so a frequency check alone would have passed a dead
+  cable. Enabling all eight inputs showed the tone on E at only ~10x the others: right
+  input, barely connected. The BNC was not fully seated; after reseating, 1 Vpp read
+  0.9966 Vpp at 101 dB SNR.
+- **What it checks**, each threshold clear of both the healthy run and that fault: the tone
+  is on the expected input and ≥40 dB above all others (healthy 67 dB, limited by H; the
+  bad cable 20 dB, and the failure names where the tone actually is); frequency on the
+  commanded bin; amplitude ±3% at 1 Vpp (−0.34%); SNR ≥80 dB (101); THD ≤0.5% (0.02%);
+  linearity ±3% over 0.1–10 Vpp; flatness ±1 dB 100 Hz–5 MHz (±0.2); on→off ≥60 dB (95).
+- **Restores** the generator channel's waveform, load and output state and all eight scope
+  inputs, and asserts every other generator channel unchanged — CH1 drives the experiment.
+  Sets the driven channel to high-Z first: the scope is 1 MΩ, and a 50 Ω load setting
+  would double the output.
+- **Amplitudes use a flat-top window.** Hann scalloping costs up to 1.4 dB (15%) between
+  bins, half the amplitude tolerance; Hann is kept for frequency and SNR.
+- **Two mistakes in the exploratory scripts, not the rig**, now designed out: driving
+  5 Vpp into the ±1 V range read the ADC's clipping (2.476 Vpp, exactly the hard-clip
+  fundamental) — linearity now sets the range before the amplitude; and a ±300 Hz
+  harmonic window reported 173% THD at 100 Hz by finding the fundamental — harmonics now
+  use ±6 bins.
+- Verified both ways: 10/10 on the rig (47 s), and 8/10 failing when pointed at an empty
+  input, with the first failure naming E as where the tone really is. Restore held
+  through all eight failures.
+
 ## 2026-10-14 (later) — The Thorlabs DCx joins the panel's camera roster
 
 The dock gained an IDS uEye / Thorlabs DCx driver (`ids`, `dcc`) for the older DCx camera,

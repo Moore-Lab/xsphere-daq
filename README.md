@@ -105,6 +105,21 @@ python -m pytest picoscope-4824a/tests/ -q       # the scope: parity, triggering
 Both are hardware-free: they run against simulators, so they are safe to run while the
 rig is live.
 
+One test is not, and is skipped unless asked for: a **hardware loopback** that drives the
+DG822 and reads the result on the 4824A through the running panel — frequency, amplitude,
+SNR, distortion, linearity, bandwidth and on/off control. It needs a BNC from generator
+CH2 to scope input E, with nothing else on CH2:
+
+```powershell
+$env:XSPHERE_HW_LOOPBACK = "1"
+python -m pytest tests/test_hw_loopback.py -v -rs   # ~50 s
+```
+
+It restores everything it touches and asserts the other generator channel was never
+touched. `XSPHERE_LOOP_RIGOL_CH`, `XSPHERE_LOOP_SCOPE_CH` and `XSPHERE_PANEL_URL` change
+the wiring and the panel it talks to. If it fails, the first test's message names the
+input the tone actually arrived on — that is how an unseated BNC was found.
+
 ## Direction
 
 1. **Cameras first** — get each camera working in isolation (driver + test GUI), then
