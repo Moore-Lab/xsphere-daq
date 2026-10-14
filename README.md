@@ -19,7 +19,7 @@ each can be developed and tested independently before being composed here.
 |------|---------|------|
 | `xsphere-camera-dock` | Connect to and combine the experiment's cameras | [Moore-Lab/xsphere-camera-dock](https://github.com/Moore-Lab/xsphere-camera-dock) |
 | `xsphere-rigol-dg822` | Rigol DG822 signal generator: waveforms, arbitrary synthesis, outputs | [Moore-Lab/RIGOLDG822_controller](https://github.com/Moore-Lab/RIGOLDG822_controller) |
-| `picoscope-4824a` | PicoScope 4824A oscilloscope: channels, streaming, capture to HDF5 | [Moore-Lab/picoscope-4824a](https://github.com/Moore-Lab/picoscope-4824a) |
+| `picoscope-4824a` | PicoScope 4824A oscilloscope: triggered scope view, usphere-format DAQ runs, streaming, capture to HDF5 | [Moore-Lab/picoscope-4824a](https://github.com/Moore-Lab/picoscope-4824a) |
 
 The camera dock in turn nests one submodule per camera brand
 (`basler-acA1440`, `zelux-cs165mu`), each an independent driver/API + test GUI.
@@ -59,7 +59,7 @@ The panel is a **tabbed shell** over every subsystem, all in one process:
 | *camera* | `/cameras/cam/<name>` | full camera control: exposure / gain / ROI / auto-exposure, recording, timelapse, presets |
 | Analysis | `/analysis` | droplet analysis over the dock's recordings (detect · track · distributions · longitudinal) |
 | Rigol DG822 | `/rigol` | signal generator: per-channel waveform, frequency, amplitude, arbitrary waveforms, output enable |
-| PicoScope 4824A | `/scope` | oscilloscope: channel ranges, live min/max envelope, streaming capture to HDF5 |
+| PicoScope 4824A | `/scope` | oscilloscope: a bench-scope view with auto / normal / single triggering and draggable level; a DAQ mode recording [usphere-DAQ](https://github.com/Moore-Lab/usphere-DAQ)-format HDF5 runs with waveform and ASD after each acquisition; a viewer for those files; and a streaming view with a live min/max envelope |
 
 A left rail lists the configured camera roster (a camera that drops keeps its
 place and its pane rather than vanishing), plus every mounted subsystem. Panes
@@ -99,7 +99,7 @@ mid-transfer can leave the scope held until it is physically unplugged.
 
 ```bash
 python -m pytest tests/ -q                       # the panel's own seam
-python -m pytest picoscope-4824a/tests/ -q       # the scope's CLI/page parity
+python -m pytest picoscope-4824a/tests/ -q       # the scope: parity, triggering, capture
 ```
 
 Both are hardware-free: they run against simulators, so they are safe to run while the
@@ -120,13 +120,17 @@ have hardware-validated drivers behind a shared `CameraBase` interface, with a s
 acquisition engine + hybrid recorder (records at full data rate) and per-camera test
 GUIs. The dock web app (`camera_dock.webapp`) streams and controls **multiple cameras**
 at once — live exposure/gain/ROI/auto-exposure, timestamped recording, and reproducible
-settings presets. A Hayear (ToupTek-OEM) camera driver is scaffolded, pending hardware.
+settings presets. An older Thorlabs DCx (IDS uEye hardware, driver token `ids`) runs on
+the rig beside the three Zelux. A Hayear (ToupTek-OEM) camera driver is scaffolded,
+pending hardware.
 
 Beyond cameras, two instrument subsystems are mounted in the panel: the **Rigol DG822**
-signal generator, and the **PicoScope 4824A** oscilloscope (streaming, a live min/max
-envelope, and capture to HDF5). Both have simulators, so the whole panel runs end to end
-with no hardware attached. The scope is validated against its simulator and the panel but
-has not yet been exercised against the physical unit.
+signal generator, and the **PicoScope 4824A** oscilloscope (a triggered bench-scope view,
+streaming with a live min/max envelope, and DAQ runs written in the usphere-DAQ file
+format, interchangeable with the ones the NI card writes). Both have simulators, so the
+whole panel runs end to end with no hardware attached. On the rig, the panel opens the
+physical 4824A, and its block capture and triggering have been run against it; the
+triggered-sweep view itself has so far run only on the simulator.
 
 Development is tracked per repo in `docs/session-log.md` (this repo's:
 [`docs/session-log.md`](docs/session-log.md)) — write to the log of the repo being

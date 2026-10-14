@@ -19,6 +19,64 @@ See the [README](../README.md) for project vision.
 
 ---
 
+## 2026-10-14 (later) — The Thorlabs DCx joins the panel's camera roster
+
+The dock gained an IDS uEye / Thorlabs DCx driver (`ids`, `dcc`) for the older DCx camera,
+C1285R12M s/n 4103060588. Design and hardware verification are in the dock's log. This
+repo's side:
+
+- `launch_daq.bat`: CAMERAS gains `ids:4103060588`; the comment names the `ids` token and
+  lists the DCx serial beside the Zelux ones. `panel.py`'s `cameras` help shows the token.
+- **Verified through the panel**, not only the dock: a side panel on :8032 with
+  `ids:4103060588 --rigol off --scope off` (the `daq-ids` launch config) brought the camera up
+  in the Home grid as `ids-4103060588`, 1280×1024 at 14.0 fps, no acquisition errors,
+  snapshot served. The frame was a flat grey, consistent with a capped or unaimed lens.
+- The production panel's roster is fixed at startup, so the camera appears there only after
+  a restart. Before restarting, the live panel was read: Zelux all idle, scope idle, Rigol
+  CH2 **on** (100 kHz sine, 5 Vpp). A restart switches outputs off, so the restart waits
+  on the owner.
+- README Status names the DCx.
+
+
+## 2026-10-14 — The scope gains a DAQ mode in the usphere file format
+
+The PicoScope subsystem can now record the way `Moore-Lab/usphere-DAQ` records, and read
+back what it wrote. Design and verification are in the scope repo's log. This repo's side:
+
+- `tests/test_panel_scope.py` — the pinned command count moves **34 → 42** deliberately
+  (five `daq-*`, three for the recordings library).
+- README: the subsystem and pane tables describe DAQ mode and the file viewer.
+
+**Why it matters here:** the files are interchangeable with the NI card's, so a run taken on
+this rig drops straight into the usphere analysis, and that project's own viewer opens it.
+The scope is no longer only an instrument panel — it is a second way to take the same data.
+
+
+## 2026-09-16 — Scope mode lands in the panel; the live rig's scope was probed
+
+The PicoScope subsystem gained a bench-scope view with auto / normal / single triggering.
+The design and verification are in the scope repo's log. This repo's side:
+
+- **Probing the live rig.** The production panel (`launch_daq.bat`, `--scope auto`) was
+  running and holding the real 4824A, idle: not streaming, not recording. Its existing API
+  was used to measure trigger behaviour before designing around it. First a read-only
+  status, then `trigger-set` and `capture` on channel A. These are input-only, the signal
+  generator was not touched, and the trigger configuration was read first and restored
+  exactly (verified equal afterwards). Nothing else on the rig was touched, and the panel
+  was not restarted.
+- `tests/test_panel_scope.py` — the pinned command count moves **29 → 34** deliberately (the
+  five `sweep-*` commands). New test: the panel's teardown releases a scope that is parked
+  in a normal-mode wait for a trigger that will never come. No timeout ends that wait, so
+  the teardown has to, and the test asserts it takes under 3 s.
+- README: the subsystem and pane tables describe the triggered view, and the Status no
+  longer claims the scope has never met the physical unit. Block capture and triggering
+  have; the sweep view has not.
+
+**Next:** restart the panel so scope mode runs on the real 4824A, which also picks up the
+wall-clock capture timeout. It needs a restart window, because the panel also runs the three
+Zelux cameras.
+
+
 ## 2026-09-09 (later) — Dock pushed; the plot verified in pixels; README and tests
 
 Closing out the reproducibility work, then the three things the scope wiring had left

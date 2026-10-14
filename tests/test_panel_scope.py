@@ -16,6 +16,7 @@ native driver or reaches for an attached scope, so this is safe to run while
 the rig is live.
 """
 import asyncio
+import time
 
 import pytest
 
@@ -83,6 +84,29 @@ def test_shutdown_releases_the_handle_with_a_stream_running(panel):
     asyncio.run(run())
 
 
+def test_shutdown_releases_a_scope_waiting_forever_for_a_trigger(panel):
+    """The worst teardown case scope mode adds: a normal-mode capture parked in
+    the driver on a trigger that will never come. No timeout ends that wait —
+    only the panel's teardown releasing it, before the handle is closed."""
+    ctrl = _controller(panel)
+
+    async def run():
+        async with panel.router.lifespan_context(panel):
+            # 3 V never crosses the simulator's 1.5 V tone: waits forever.
+            assert ctrl.start_sweep(mode="normal", level=3.0,
+                                    time_per_div=1e-3)["ok"]
+            await asyncio.sleep(0.4)
+            state = ctrl.sweep.state()
+            assert state["running"] and state["indicator"] == "wait", (
+                "scope never reached its endless wait; test proves nothing")
+        assert not ctrl.sweep.running, "sweep thread left running after shutdown"
+        assert not ctrl.scope.is_open, "handle not released after shutdown"
+
+    started = time.perf_counter()
+    asyncio.run(run())
+    assert time.perf_counter() - started < 3.0, "teardown waited on the trigger"
+
+
 def test_scope_off_mounts_a_stub_rather_than_leaving_a_404():
     """--scope off still needs something at /scope.
 
@@ -137,6 +161,8 @@ def test_mounting_preserves_the_whole_command_surface(panel):
     missing = [c.route for c in COMMANDS if c.route not in mounted]
 
     assert not missing, f"{len(missing)} command(s) lost when mounted: {missing}"
-    assert len(COMMANDS) == 29, (
+    # 29 until 2026-09-16 (the five sweep-* commands, scope mode), then 34
+    # until 2026-10-14 (daq-* and the files library, eight more).
+    assert len(COMMANDS) == 42, (
         "the registry changed size; update this number deliberately so the "
         "CLI/page/panel parity claim stays honest")
