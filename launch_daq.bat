@@ -38,11 +38,12 @@ REM  so a restart only needs the output switched back on. Do not close
 REM  the panel while a measurement is driving.
 REM
 REM  Edit the CAMERAS line below to change which cameras come up: a
-REM  driver token per camera (zelux, sim, or token:SERIAL). Unknown or
-REM  paused tokens still appear in the panel, marked unavailable.
+REM  driver token per camera (zelux, ids, sim, or token:SERIAL; "ids" is
+REM  the IDS uEye / Thorlabs DCx driver). Unknown or paused tokens still
+REM  appear in the panel, marked unavailable.
 REM  With several identical cameras attached, ALWAYS name the serial --
 REM  a bare "zelux" token is refused rather than binding an arbitrary
-REM  one. Serials on this rig: 32943, 29559, 35969.
+REM  one. Serials on this rig: Zelux 32943, 29559, 35969; DCx 4103060588.
 REM  (This list becomes a first-run seed once cameras can be added from
 REM  the panel itself; you won't need to edit this file after that.)
 REM
@@ -59,7 +60,7 @@ REM ===================================================================
 title xsphere-daq fast control
 cd /d "%~dp0"
 
-set "CAMERAS=zelux:32943 zelux:29559 zelux:35969"
+set "CAMERAS=zelux:32943 zelux:29559 zelux:35969 ids:4103060588"
 set "RIGOL=auto"
 set "SCOPE=auto"
 set "PORT=8000"
