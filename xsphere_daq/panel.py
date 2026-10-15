@@ -403,7 +403,8 @@ def main() -> None:
     parser.add_argument("cameras", nargs="+",
                         help="cameras to bring up: a driver token, or "
                              "token:SERIAL for a specific unit (e.g. zelux, "
-                             "zelux:12345, sim). Unknown or paused tokens still "
+                             "zelux:12345, ids:4103060588, sim). Unknown or "
+                             "paused tokens still "
                              "appear in the panel, marked unavailable.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)

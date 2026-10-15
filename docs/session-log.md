@@ -66,8 +66,18 @@ repo's side:
   snapshot served. The frame was a flat grey, consistent with a capped or unaimed lens.
 - The production panel's roster is fixed at startup, so the camera appears there only after
   a restart. Before restarting, the live panel was read: Zelux all idle, scope idle, Rigol
-  CH2 **on** (100 kHz sine, 5 Vpp). A restart switches outputs off, so the restart waits
-  on the owner.
+  CH2 **on** (100 kHz sine, 5 Vpp). A restart switches outputs off, so the owner was asked,
+  and approved a restart with CH2 switched back on afterwards.
+- **CH2 was not switched back on.** Read again just before shutdown, CH2 was already off
+  and at 1 kHz. Someone changed it on the instrument in the interim, and the reconnected
+  session read 1 kHz back from the DG822 itself. "Restore its settings" no longer meant
+  100 kHz, so both outputs were left off for the owner to decide. The owner then asked for
+  100 kHz / 5 Vpp, but by then CH2 had been switched on again at 1 kHz / 1 Vpp and was
+  driving. Someone was using it, so it was left as it was, at the owner's direction.
+- **Restarted** with POST /shutdown (clean exit in ~10 s, nothing to finalize), then
+  `launch_daq.bat`. The new panel (15:00) reports 4/4 cameras: three Zelux at ~28–30 fps
+  with their orientations kept, plus `ids-4103060588` at 14.0 fps with no errors. The
+  physical DG822 is connected with outputs off, and the physical 4824A is open.
 - README Status names the DCx.
 
 
