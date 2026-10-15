@@ -15,6 +15,8 @@ single process (one uvicorn, one browser window):
                  waveform setup, arbitrary waveforms, output enable
     /scope       PicoScope 4824A oscilloscope (picoscope_4824a.webapp): channel
                  setup, live min/max envelope, streaming capture to HDF5
+    /slow        the dashboard's slow-control subset (xsphere_daq.slowpanel):
+                 valves, chamber turbo, zone setpoint / PV — proxied to the Pi
 
 The shell keeps a tab bar across the top: Home, Analysis, and one tab per
 camera, created when that camera connects. Tabs hold their state (each is a
@@ -232,6 +234,37 @@ def _scope_app(spec: str):
         return _unavailable_app("PicoScope 4824A", f"{type(exc).__name__}: {exc}"), None
 
 
+def _slow_link(spec: str):
+    """The one link to slow control, from the --slow value, or None.
+
+    'auto' for the lab's xbox-pi, a URL, 'sim', or 'off'. Slow control stays a
+    separate system; this is a client of its public web API, nothing more (see
+    slowlink.py). One per panel, so everything that talks to slow control
+    polls the Pi through one cache.
+    """
+    try:
+        from . import slowlink
+        return slowlink.make(spec)
+    except Exception:                         # never sink the panel
+        return None
+
+
+def _slow_app(link):
+    """The dashboard's slow-control subset at /slow (slowpanel.py), or a stub.
+
+    The dashboard reads it to draw the valve, turbo and temperature cards, and
+    writes through it — only the states slowpanel.SETTABLE lists, with the
+    Pi's own locks still in front of the valves and the pump.
+    """
+    try:
+        from . import slowpanel
+        if link is None:
+            raise RuntimeError("the slow-control link could not be built")
+        return slowpanel.create_app(link)
+    except Exception as exc:                  # never sink the panel
+        return _unavailable_app("Slow control", f"{type(exc).__name__}: {exc}")
+
+
 def _scope_connect(ctrl, spec: str) -> None:
     """Open the scope. Never raises.
 
@@ -278,8 +311,14 @@ def _scope_safe_stop(ctrl) -> None:
         pass
 
 
-def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto"):
-    """Build the top-level FastAPI panel: shell at / + subsystems mounted under it."""
+def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
+                 slow: str = "off"):
+    """Build the top-level FastAPI panel: shell at / + subsystems mounted under it.
+
+    ``slow`` defaults to "off" here, unlike the instruments: "auto" reaches
+    across the network to another system, so a panel built in a test or a
+    script must ask for it. The command line (serve/main) defaults to "auto".
+    """
     from contextlib import asynccontextmanager
 
     from fastapi import FastAPI, HTTPException
@@ -289,6 +328,8 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto"):
     ana_app = _analysis_app()
     rig_app, rig_session = _rigol_app(rigol)
     scope_app, scope_ctrl = _scope_app(scope)
+    slow_link = _slow_link(slow)
+    slow_app = _slow_app(slow_link)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -387,11 +428,12 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto"):
     app.mount("/analysis", ana_app)
     app.mount("/rigol", rig_app)
     app.mount("/scope", scope_app)
+    app.mount("/slow", slow_app)
     return app
 
 
 def serve(camera_names, host: str = "127.0.0.1", port: int = 8000,
-          rigol: str = "auto", scope: str = "auto") -> None:
+          rigol: str = "auto", scope: str = "auto", slow: str = "auto") -> None:
     import uvicorn
     sessions = {}
     for tok in camera_names:
@@ -407,7 +449,7 @@ def serve(camera_names, host: str = "127.0.0.1", port: int = 8000,
     #
     # Built as a Server rather than uvicorn.run() so POST /shutdown can ask it to
     # exit (server.should_exit) — os.kill(SIGINT) is not reliable on Windows.
-    app = create_panel(sessions, rigol=rigol, scope=scope)
+    app = create_panel(sessions, rigol=rigol, scope=scope, slow=slow)
     config = uvicorn.Config(app, host=host, port=port, timeout_graceful_shutdown=5)
     server = uvicorn.Server(config)
     app.state.server = server
@@ -442,9 +484,17 @@ def main() -> None:
                              "(default), or 'off' to leave the subsystem out. "
                              "A scope that does not answer still gets a tab, "
                              "marked unavailable.")
+    parser.add_argument("--slow", default="auto", metavar="SPEC",
+                        help="the slow-control web app (xsphere-slow-control) "
+                             "the dashboard's slow-control cards read, and "
+                             "write through behind the Pi's own locks — LN2 "
+                             "and pneumatic valves, chamber turbo, zone "
+                             "setpoint / PV: 'auto' for http://xbox-pi:8088 "
+                             "(default), a URL, 'sim' for a simulated "
+                             "cryostat, or 'off'.")
     args = parser.parse_args()
     serve(args.cameras, host=args.host, port=args.port, rigol=args.rigol,
-          scope=args.scope)
+          scope=args.scope, slow=args.slow)
 
 
 if __name__ == "__main__":

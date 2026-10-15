@@ -94,9 +94,13 @@ class HttpSlowLink(SlowLink):
             err = "slow-control web app reports MQTT down"
         elif not states:
             err = "slow-control snapshot is empty (is the service running?)"
+        # "raw" is the web app's last payload per status topic. Some facts live
+        # only there — whether turbo control is allowed at all, when a lock
+        # was set — and the dashboard's slow-control cards (slowpanel.py) need
+        # them; everything else reads "states".
         return {"ok": not err, "error": err,
                 "age_s": None if age is None else round(float(age), 2),
-                "states": states}
+                "states": states, "raw": body.get("state") or {}}
 
     def snapshot(self) -> dict:
         with self._lock:
@@ -133,9 +137,23 @@ class SimSlowLink(SlowLink):
 
     ``tau_s`` is the zones' relaxation time; the real cube takes many minutes,
     the default here takes seconds so a settle step can be exercised.
+
+    It also models what the dashboard's slow-control cards drive (see
+    slowpanel.py): the LN2 solenoid valves and their autofill arming, the
+    pneumatic valves behind their lock, the chamber turbo behind its lock, and
+    per-zone setpoint / PV expressions — with the same state ids, ``control``
+    blocks and lock behaviour as the real one. As on the real Pi, a command the
+    lock refuses is accepted by the web API and simply has no effect (the
+    refusal is counted in the lock's raw status).
     """
 
     kind = "sim"
+
+    _VESSELS = ("cryostat", "primary_xe", "ballast")
+    _PV_DEFAULT = {"top": "rtd2", "bottom": "rtd3", "nozzle": "rtd1"}
+    # Valve sense, as the PLC driver applies it: ballast and bottle are
+    # normally open (relay energised = closed), the pump valve normally closed.
+    _NORMALLY_OPEN = {"ballast": True, "pump": False, "bottle": True}
 
     def __init__(self, base_k: float = 168.0, dv_k: float = -3.0, dl_k: float = 2.0,
                  fill_mbar: float = 980.0, tau_s: float = 3.0) -> None:
@@ -144,13 +162,56 @@ class SimSlowLink(SlowLink):
         self.fill_mbar = fill_mbar
         self.mode = "gradient"
         self.base, self.dv, self.dl = base_k, dv_k, dl_k
+        self.sp_expr = {z: "" for z in self._PV_DEFAULT}
+        self.pv_expr = dict(self._PV_DEFAULT)
+        self.pv = {"top": base_k, "bottom": base_k + dv_k, "nozzle": base_k + dl_k}
         self.pv = dict(self._setpoints())
+        self.valves = {v: {"open": False, "auto_open": False, "auto_close": True}
+                       for v in self._VESSELS}
+        self.pneumatic = dict(self._NORMALLY_OPEN)
+        self.pn_enabled, self.pn_refused, self.pn_since = False, 0, None
+        self.tc_enabled, self.tc_refused, self.tc_since = False, 0, None
+        self.turbo_mode, self.turbo_mode_utc, self.turbo_hz = "on", None, 1200.0
         self._t = time.monotonic()
         self.commands: list = []                  # every command, for tests
 
+    def _eval(self, expr: str) -> Optional[float]:
+        """A setpoint/PV expression over rtd1 (nozzle), rtd2 (top) and rtd3
+        (bottom), as the PLC driver evaluates them. None if it cannot."""
+        import ast
+        names = {"rtd1": self.pv["nozzle"], "rtd2": self.pv["top"],
+                 "rtd3": self.pv["bottom"]}
+
+        def ev(n):
+            if isinstance(n, ast.Expression):
+                return ev(n.body)
+            if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)):
+                return float(n.value)
+            if isinstance(n, ast.Name) and n.id in names:
+                return names[n.id]
+            if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.UAdd, ast.USub)):
+                v = ev(n.operand)
+                return v if isinstance(n.op, ast.UAdd) else -v
+            if isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Add, ast.Sub,
+                                                              ast.Mult, ast.Div)):
+                a, b = ev(n.left), ev(n.right)
+                return {ast.Add: a + b, ast.Sub: a - b, ast.Mult: a * b,
+                        ast.Div: a / b if b else math.nan}[type(n.op)]
+            raise ValueError(expr)
+        try:
+            v = ev(ast.parse(expr, mode="eval"))
+            return v if math.isfinite(v) else None
+        except Exception:
+            return None
+
     def _setpoints(self) -> Dict[str, float]:
-        return {"top": self.base, "bottom": self.base + self.dv,
-                "nozzle": self.base + self.dl}
+        sp = {"top": self.base, "bottom": self.base + self.dv,
+              "nozzle": self.base + self.dl}
+        for z, expr in self.sp_expr.items():
+            v = self._eval(expr) if expr else None
+            if v is not None:
+                sp[z] = v
+        return sp
 
     def _advance(self) -> None:
         now = time.monotonic()
@@ -158,6 +219,11 @@ class SimSlowLink(SlowLink):
         k = 1.0 - math.exp(-dt / self.tau_s) if self.tau_s > 0 else 1.0
         for z, sp in self._setpoints().items():
             self.pv[z] += (sp - self.pv[z]) * k
+        # The pump spins up or coasts down over a few seconds.
+        target = 0.0 if self.turbo_mode == "off" else 1200.0
+        self.turbo_hz += (target - self.turbo_hz) * (1.0 - math.exp(-dt / 4.0))
+        if abs(self.turbo_hz - target) < 1.0:
+            self.turbo_hz = target
 
     def _pressure(self) -> float:
         coldest = min(self.pv.values())
@@ -195,12 +261,89 @@ class SimSlowLink(SlowLink):
                 s[f"pid_{z}_output"] = st(50.0, "%", f"{z} heater output")
                 s[f"t_cube_{z}_cal"] = st(round(self.pv[z], 3), "K",
                                           f"Xe cube {z} (sim, calibrated)")
-            return {"ok": True, "error": "", "age_s": 0.0, "states": s}
+            self._dashboard_states(s, st)
+            return {"ok": True, "error": "", "age_s": 0.0, "states": s,
+                    "raw": self._raw(now)}
+
+    @staticmethod
+    def _ctl(rec: dict, topic: str, payload: dict, **extra) -> dict:
+        rec = dict(rec, control={"topic": "xsphere/commands/" + topic,
+                                 "payload": payload})
+        rec.update(extra)
+        return rec
+
+    def _dashboard_states(self, s: dict, st) -> None:
+        """The states slowpanel.py reads, shaped like the real registry's."""
+        c = self._ctl
+        for v, vs in self.valves.items():
+            s[f"valve_{v}"] = c(st(vs["open"], None, f"{v} LN2 valve (sim, open)"),
+                                f"valve/{v}/state", {"state": "$value01"}, kind="binary")
+            s[f"valve_{v}_desired"] = st(vs["open"], None, f"{v} commanded")
+            for a in ("auto_open", "auto_close"):
+                s[f"valve_{v}_{a}"] = c(st(vs[a], None, f"{v} {a} armed"),
+                                        f"valve/{v}/{a}", {"enabled": "$value"},
+                                        kind="binary")
+        for v, is_open in self.pneumatic.items():
+            s[f"pneumatic_{v}"] = c(st(is_open, None, f"pneumatic {v} (sim, open)"),
+                                    f"pneumatic/{v}/state", {"state": "$value01"},
+                                    kind="binary")
+            s[f"pneumatic_{v}_desired"] = st(is_open, None, f"pneumatic {v} commanded")
+            s[f"pneumatic_{v}_relay"] = st(is_open != self._NORMALLY_OPEN[v], None,
+                                           f"pneumatic {v} relay energised")
+        s["pneumatic_control_enabled"] = st(self.pn_enabled, None,
+                                            "pneumatic valve control enabled")
+        s["turbo_control_enabled"] = st(self.tc_enabled, None,
+                                        "turbo start / stop enabled")
+        hz = round(self.turbo_hz)
+        state = ("normal" if hz >= 1199 else "stopped" if hz == 0
+                 else "accelerating" if self.turbo_mode != "off" else "decelerating")
+        t = "turbo_ghs_"
+        s[t + "connected"] = st(True, None, "GHS turbo USB link up (sim)")
+        s[t + "state"] = st(state, None, "GHS turbo state")
+        s[t + "frequency"] = st(float(hz), "Hz", "GHS turbo rotor frequency")
+        s[t + "setpoint"] = st(1200.0, "Hz", "GHS turbo setpoint")
+        s[t + "mode"] = c(st(self.turbo_mode, None, "GHS turbo — who has it"),
+                          "turbo/ghs/mode", {"mode": "$value"}, kind="enum",
+                          values=["local", "on", "off"])
+        s[t + "power"] = st(round(12.0 + 0.04 * abs(1200 - hz), 1), "W", "GHS turbo power")
+        s[t + "fault"] = st(False, None, "GHS turbo error active")
+        s[t + "warning"] = st(False, None, "GHS turbo warning active")
+        s[t + "last_error"] = st("none (simulated pump)", None, "GHS turbo last error")
+        for z in self._PV_DEFAULT:
+            spe, pve = self.sp_expr[z], self.pv_expr[z]
+            s[f"pid_{z}_mode"] = st("auto", None, f"{z} PID mode")
+            s[f"pid_{z}_setpoint_expr"] = c(st(spe, None, f"{z} setpoint (K)"),
+                                            f"pid/{z}/setpoint_expr", {"expr": "$value"},
+                                            kind="text")
+            s[f"pid_{z}_setpoint_expr_value"] = st(self._eval(spe) if spe else None, "K")
+            s[f"pid_{z}_pv_expr"] = c(st(pve, None, f"{z} PV expression (K)"),
+                                      f"pid/{z}/pv_expr", {"expr": "$value"}, kind="text")
+            s[f"pid_{z}_pv_expr_value"] = st(self._eval(pve) if pve else None, "K")
+
+    def _raw(self, now: float) -> dict:
+        def r(payload):
+            return {"payload": payload, "ts": now}
+        return {
+            "xsphere/status/pneumatic_control": r({"enabled": int(self.pn_enabled),
+                                                   "refused": self.pn_refused,
+                                                   "since_utc": self.pn_since}),
+            "xsphere/status/turbo_control": r({"control_allowed": True,
+                                               "enabled": int(self.tc_enabled),
+                                               "refused": self.tc_refused,
+                                               "since_utc": self.tc_since}),
+            "xsphere/status/turbo/ghs": r({"mode": self.turbo_mode,
+                                           "mode_utc": self.turbo_mode_utc,
+                                           "keeps_command": True,
+                                           "label": "GHS turbo (simulated)"}),
+        }
 
     def command(self, topic: str, payload: dict) -> None:
+        from datetime import datetime, timezone
+        utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00")
         with self._lock:
             self._advance()
             self.commands.append((topic, dict(payload)))
+            parts = topic.split("/")[2:]          # after xsphere/commands/
             if topic == "xsphere/commands/gradient/base":
                 self.base = float(payload["value_k"])
             elif topic == "xsphere/commands/gradient/vertical":
@@ -209,8 +352,41 @@ class SimSlowLink(SlowLink):
                 self.dl = float(payload["delta_k"])
             elif topic == "xsphere/commands/gradient/mode":
                 self.mode = str(payload["mode"])
+            elif parts[:1] == ["valve"] and len(parts) == 3 and parts[1] in self.valves:
+                if parts[2] == "state":
+                    self.valves[parts[1]]["open"] = bool(payload["state"])
+                elif parts[2] in ("auto_open", "auto_close"):
+                    self.valves[parts[1]][parts[2]] = bool(payload["enabled"])
+                else:
+                    raise RuntimeError(f"the simulator does not model {topic}")
+            elif parts == ["pneumatic_control", "enable"]:
+                self.pn_enabled, self.pn_since = bool(payload["enabled"]), utc
+            elif (parts[:1] == ["pneumatic"] and len(parts) == 3
+                  and parts[1] in self.pneumatic and parts[2] == "state"):
+                if self.pn_enabled:               # the PLC driver's gate
+                    self.pneumatic[parts[1]] = bool(payload["state"])
+                else:
+                    self.pn_refused += 1
+            elif parts == ["turbo_control", "enable"]:
+                self.tc_enabled, self.tc_since = bool(payload["enabled"]), utc
+            elif parts == ["turbo", "ghs", "mode"]:
+                mode = str(payload["mode"])
+                if mode not in ("local", "on", "off"):
+                    raise RuntimeError(f"bad turbo mode {mode!r}")
+                if self.tc_enabled:               # the turbo driver's gate
+                    self.turbo_mode, self.turbo_mode_utc = mode, utc
+                else:
+                    self.tc_refused += 1
+            elif (parts[:1] == ["pid"] and len(parts) == 3
+                  and parts[1] in self.sp_expr and parts[2] in ("setpoint_expr", "pv_expr")):
+                expr = str(payload.get("expr", "")).strip()
+                (self.sp_expr if parts[2] == "setpoint_expr" else self.pv_expr)[parts[1]] = expr
             else:
                 raise RuntimeError(f"the simulator does not model {topic}")
+            if parts[:1] == ["gradient"]:
+                # The real gradient controller writes each zone's setpoint,
+                # which replaces any setpoint expression on that zone.
+                self.sp_expr = {z: "" for z in self.sp_expr}
 
 
 def make(spec: str) -> SlowLink:
