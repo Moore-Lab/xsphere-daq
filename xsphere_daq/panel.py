@@ -4,6 +4,9 @@ Composes the fast-control subsystems into one app so the whole rig runs from a
 single process (one uvicorn, one browser window):
 
     /            shell — persistent tabs over everything below
+    /dashboard   every camera and the generator on one screen, packed to fit
+                 the window (-> static/dashboard.html; built on the subsystems'
+                 own APIs)
     /cameras     camera dock (camera_dock.webapp): live streams, controls,
                  recording, timelapse, presets
     /analysis    droplet analysis (analysis.droplab.server): detect, track,
@@ -280,7 +283,7 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto"):
     from contextlib import asynccontextmanager
 
     from fastapi import FastAPI, HTTPException
-    from fastapi.responses import FileResponse
+    from fastapi.responses import FileResponse, RedirectResponse
 
     cam_app = webapp.create_app(sessions, manage_lifecycle=False)
     ana_app = _analysis_app()
@@ -322,6 +325,20 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto"):
     @app.get("/")
     def shell():
         return _page(os.path.join(_STATIC, "shell.html"))
+
+    # The dashboard (every camera and the generator on one screen) is a page in
+    # static/, served by static_file below like the shell's own assets. That is
+    # deliberate: it is read from disk per request, so it reaches a panel that
+    # was started before it existed — and restarting this panel switches the
+    # generator outputs off, which is not a price to pay for a new page. These
+    # are just memorable aliases for it.
+    @app.get("/dashboard")
+    def dashboard():
+        return RedirectResponse(url="static/dashboard.html")
+
+    @app.get("/dashboard/")
+    def dashboard_slash():
+        return RedirectResponse(url="../static/dashboard.html")
 
     @app.get("/static/{fname}")
     def static_file(fname: str):

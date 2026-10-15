@@ -19,6 +19,69 @@ See the [README](../README.md) for project vision.
 
 ---
 
+## 2026-10-15 — Dashboard: every camera and the generator on one screen
+
+The owner ran the experiment from four hand-tiled windows: the shell showing one
+camera, two popped-out camera pages and the Rigol page. Most of each window was empty,
+since a camera page is a stream plus a tall control column, and the Rigol cards are tall.
+New dashboard page (rail entry **Dashboard**, under Home) is the running view. It is
+client-side only, built on the APIs the subsystem pages already use.
+- **Where it lives.** `xsphere_daq/static/dashboard.html`, served by the existing
+  `/static/{fname}` route, with `/dashboard` and `/dashboard/` as redirect aliases.
+  It is static on purpose. The panel reads static files from disk per request, so the
+  page reaches a panel that was already running. A restart to add a route would also
+  switch the generator outputs off. The aliases themselves need the next restart.
+
+- **Packing.** Justified rows. `pack()` tries every split of the operator's tile
+  order into consecutive rows (2^(n-1), 8 for four cameras) and fits each to the stage.
+  Each tile's width follows its own aspect ratio, so the rig's portrait camera
+  (zelux-29559, rotated 90°, 1080×1440) sits beside the 4:3 Zelux cameras and the 5:4
+  DCx with no letterbox bars. Measured on the sim: view aspect matches image aspect to
+  ≤0.003. The score is the sum of √area. An earlier sum-of-log-area score favoured
+  evenness so strongly that three cameras went into one short row, leaving half the
+  height empty. Unused width goes to the controls column (320–720 px). When the
+  cameras are width-limited and a band under them buys ≥8% more score, the controls
+  move there and hug the cameras. For the real rig at 1920 wide in the shell the result
+  is 2+2 with a ~710 px column, both channel cards side by side.
+- **Camera tiles.** A slim bar shows state, fps and RECORDING, with ● rec, ⚙ and ↗.
+  Controls are built from `capabilities`, as on the camera page, and float over the
+  image on hover or when pinned. Exposure is entered in ms and gain in dB, both
+  converted to native units. Auto-exposure and snapshot are there too. Double-click
+  focuses one camera, and Esc returns.
+- **Generator cards.** Same contract as `rigol.js`: polls never overwrite a focused or
+  unapplied field, Enter applies one field via `/set`, *apply* sends the whole card,
+  and the card is disabled until the instrument answers. Only the field Enter sent is
+  marked clean, which avoids the `adopt()` bug the Rigol review flagged. Frequency
+  uses the same arithmetic parser, and other numbers parse strictly, so "5V" is
+  refused rather than read as 5. Noise and DC omit frequency and phase.
+- **Streams and connections.** The shell now calls `paneSuspend()`/`paneResume()` on a
+  pane that exports them, so a hidden dashboard drops its streams and stops polling the
+  generator. Verified: Home → four `src`s removed, back → fresh epochs. A window hidden
+  for over 5 s drops its streams too, so a quick alt-tab doesn't cycle them.
+  Browsers cap HTTP/1.1 at **six connections per host**, and each MJPEG holds one, so
+  four tiles plus the owner's two pop-outs would starve every poll and button.
+  `shell.js` exposes `shellPopped(id)`, and the dashboard does not stream a camera the
+  shell has popped out. That tile shows a "show that window" button instead. A page
+  opened by URL rather than popped out from this shell is not detectable, and the
+  README says so.
+- Rail order: Dashboard sits right under Home, so **each camera's Alt+digit moved down
+  by one**.
+- Verified in the browser against `sim sim:2 sim:3 sim:4 --rigol sim` (new
+  launch config `daq-sim-dash`, port 8033), with sim-2 rotated to portrait: typed and
+  slider control writes read back correctly (12.5 ms → 12500 µs; 20 dB → index 200);
+  apply / output / Enter-one-field / revert on the sim DG822 with CH2 untouched; record
+  start → encoding → idle (72 frames; test files deleted); disconnect → connect from
+  the tile; arrange hide/reorder/restore persisted; focus; collapse; phone width with no
+  horizontal scroll; no console errors.
+- **Checked read-only on the live rig** (port 8000, no restart, nothing clicked) at the
+  owner's 1707×910 pane size: 4/4 cameras packed 2+2, view aspect = image aspect for all
+  four (zelux-32943 1.455, zelux-29559 0.752/0.750, zelux-35969 1.332/1.333, DCx
+  1.249/1.250), controls column 681 px, and the DG822 cards matching the instrument
+  (both outputs off, CH1 113 kHz / 10 Vpp). The writing paths (controls, record,
+  generator) were exercised only on the simulators.
+- `tests/test_panel_dashboard.py` (6): route, uncached, assets, trailing-slash
+  redirect, and the shell↔dashboard hooks.
+
 ## 2026-10-14 (later) — Hardware loopback test: Rigol CH2 -> PicoScope E
 
 New `tests/test_hw_loopback.py`, from a closed-loop check of the generator and scope

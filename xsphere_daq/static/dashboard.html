@@ -1,0 +1,46 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dashboard — xsphere-daq</title>
+<!-- Served from /static/ beside its assets (see panel.py), hence the bare names. -->
+<link rel="stylesheet" href="dashboard.css">
+<link rel="icon" type="image/x-icon" href="../favicon.ico">
+<script>
+// Framed by the panel shell? Then its header already names the app, so this
+// page drops its own title. Popped out or opened directly, it keeps it.
+if (window.parent !== window) document.documentElement.classList.add("embedded");
+</script>
+</head>
+<body>
+<div id="dash">
+  <!-- Camera tiles, absolutely positioned by layout() in dashboard.js -->
+  <main id="stage">
+    <div id="empty" class="muted" hidden></div>
+  </main>
+
+  <aside id="side">
+    <div id="sidehead">
+      <b class="apptitle">xsphere-daq</b>
+      <span class="sub">dashboard</span>
+      <span id="status"></span>
+      <span class="spacer"></span>
+      <button id="arrange" class="ghost tiny"
+              title="hide, show and reorder tiles">arrange</button>
+      <button id="sidetoggle" class="icon" title="hide the controls column"
+              aria-label="hide the controls column">&raquo;</button>
+    </div>
+    <div id="arrangehelp" hidden>
+      Use &#9664; &#9654; to move a tile and &#10005; to hide it. The layout is saved in
+      this browser.
+      <div id="hiddenlist"></div>
+    </div>
+    <div id="panels"></div>
+  </aside>
+</div>
+
+<div id="toast"></div>
+<script src="dashboard.js"></script>
+</body>
+</html>

@@ -56,6 +56,7 @@ The panel is a **tabbed shell** over every subsystem, all in one process:
 | Tab | Mounted at | What it is |
 |-----|-----------|------------|
 | Home | `/` | camera grid — live thumbnails, connect / disconnect, open, pop out — plus **all-camera timelapse** |
+| Dashboard | `/static/dashboard.html` (alias `/dashboard`) | the running view: **every camera and the Rigol DG822 on one screen**, packed to fit the window (see below) |
 | *camera* | `/cameras/cam/<name>` | full camera control: exposure / gain / ROI / auto-exposure, recording, timelapse, presets |
 | Analysis | `/analysis` | droplet analysis over the dock's recordings (detect · track · distributions · longitudinal) |
 | Rigol DG822 | `/rigol` | signal generator: per-channel waveform, frequency, amplitude, arbitrary waveforms, output enable |
@@ -66,6 +67,24 @@ place and its pane rather than vanishing), plus every mounted subsystem. Panes
 keep their state while you switch between them, any pane can be popped out into
 its own window, and only the visible pane streams video — so a multi-camera rig
 costs one stream, not N. Future fast-control subsystems mount alongside.
+
+**Dashboard.** The full pages are for setting a subsystem up. The dashboard is for
+running the experiment: every camera and both generator channels in one window,
+with no dead space. Cameras are packed in justified rows: tiles in a row share a
+height and take widths from their own aspect ratio, so a camera rotated to portrait
+sits beside landscape ones without letterbox bars. The width the cameras cannot use
+goes to the controls column. When the cameras are width-limited, the controls move
+to a band underneath instead. Hover a tile for exposure, gain and the camera's other
+controls, plus auto-exposure and snapshot; ⚙ keeps them open. ● rec records with no
+limit, ↗ opens the camera's full page, and double-click fills the screen with one
+camera (Esc returns). Each generator card has waveform, frequency (arithmetic
+accepted, as on the generator page), amplitude, offset, phase and output on/off.
+Enter applies one field and *apply* sends the whole card. **arrange** hides and
+reorders tiles, saved per browser. For a whole monitor, pop it out (⧉ on its rail
+row) and press F11. Browsers allow six open connections to the panel, and each live
+camera holds one. The dashboard therefore does not stream a camera that is already
+popped out on its own, but don't keep other separately opened camera pages open
+beside it.
 
 **Long acquisitions.** Home's *timelapse* card captures one frame
 from **every connected camera at one shared rate** — a frame a minute for a week,

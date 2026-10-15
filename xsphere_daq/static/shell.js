@@ -29,6 +29,7 @@ const CAM_LIST = CAM_BASE + "/cameras";               // its camera-list endpoin
 const ANALYSIS_URL = ROOT + "/analysis/";
 const RIGOL_URL = ROOT + "/rigol/";                   // mounted DG822 generator
 const SCOPE_URL = ROOT + "/scope/";                   // mounted PicoScope 4824A
+const DASH_URL = ROOT + "/static/dashboard.html";     // every camera + generator
 const POLL_MS = 2000;
 const RAIL_KEY = "xsphere.rail.collapsed";
 
@@ -65,6 +66,11 @@ function livePopup(id) {
   if (w) popups.delete(id);
   return null;
 }
+// For the dashboard, which must not stream a camera that already streams in a
+// popped-out window: every MJPEG holds one of the browser's six connections
+// to this host, and a seventh stream starves every poll and button behind it.
+window.shellPopped = id => !!livePopup(id);
+window.shellFocusPopup = id => { const w = livePopup(id); if (w) w.focus(); };
 
 // -------------------------------------------------------------- the rail --
 /* Group order is fixed here, not by the order entries happen to be created:
@@ -344,6 +350,11 @@ function stopStreamWatch(e) {
 function suspendCamStream(e) {
   e.wantStream = false;
   const w = camWindow(e);
+  // A page that streams several cameras (the dashboard) owns its streams and
+  // only needs telling: it exports paneSuspend/paneResume for exactly this.
+  try {
+    if (w && typeof w.paneSuspend === "function") { w.paneSuspend(); return; }
+  } catch (err) { }
   if (!w || typeof w.resetStream !== "function") return;   // cannot restore -> don't touch
   try {
     const img = w.document.getElementById("stream");
@@ -368,6 +379,7 @@ function resumeCamStream(e) {
   const w = camWindow(e);
   if (!w) return;
   try {
+    if (typeof w.paneResume === "function") { w.paneResume(); return; }
     // Re-arm unconditionally: a stalled MJPEG keeps its src, so the old
     // "only if src is missing" test never fired for the case that needed it.
     if (typeof w.resetStream === "function") w.resetStream();
@@ -1123,6 +1135,11 @@ document.addEventListener("visibilitychange", () => {
 // ------------------------------------------------------------------ boot --
 addEntry({ id: "home", kind: "home", group: "Rig", label: "Home", url: null,
            icon: "&#8962;" });
+// The running view: every camera plus the generator, packed to fit. It sits
+// with Home because it is rig-wide, which moves each camera's Alt+digit down
+// by one. Pop it out to give it a whole monitor.
+addEntry({ id: "dashboard", kind: "dashboard", group: "Rig", label: "Dashboard",
+           url: DASH_URL, icon: "&#8862;" });
 addEntry({ id: "analysis", kind: "analysis", group: "Subsystems",
            label: "Droplet analysis", url: ANALYSIS_URL, icon: "&#9673;" });
 // After Droplet analysis, not before: Alt+digit follows visual order, so

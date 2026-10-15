@@ -1,0 +1,195 @@
+/* xsphere-daq dashboard — every camera and the generator on one screen.
+   Same visual language as the shell (shell.css) and the camera dock. */
+
+html, body { height:100%; }
+body { margin:0; background:#111; color:#ddd; font-family:system-ui,sans-serif;
+       font-size:13px; overflow:hidden; }
+
+button { background:#264; color:#dfd; border:1px solid #486; border-radius:4px;
+         padding:4px 9px; cursor:pointer; font-size:12px; }
+button:hover { background:#386; }
+button:disabled { opacity:.45; cursor:default; }
+button.ghost { background:#222; color:#bbb; border-color:#444; }
+button.ghost:hover { background:#333; }
+button.warn { background:#622; color:#fdd; border-color:#a55; }
+button.warn:hover { background:#833; }
+button.tiny { padding:2px 7px; font-size:11px; }
+button.icon { background:transparent; border-color:transparent; color:#999;
+              padding:1px 6px; font-size:14px; line-height:1; }
+button.icon:hover { background:#2a2a2a; color:#ddd; }
+button.on { background:#a33; border-color:#d66; color:#fff; }
+:focus-visible { outline:2px solid #4a8; outline-offset:1px; }
+input[type=text], select { background:#222; color:#ddd; border:1px solid #444;
+                           border-radius:3px; padding:2px 4px; font-size:12px;
+                           min-width:0; }
+input[type=text][data-dirty] , select[data-dirty] { border-color:#a75; background:#2a2216; }
+.muted { color:#666; }
+
+/* --------------------------------------------------------------- layout -- */
+#dash { display:flex; height:100%; }
+/* Tiles are placed absolutely by layout(): justified rows, so no tile carries
+   letterbox bars. Whatever width the cameras do not need goes to #side. */
+main#stage { position:relative; flex:1 1 auto; min-width:0; overflow:hidden; }
+#empty { position:absolute; inset:0; display:flex; align-items:center;
+         justify-content:center; text-align:center; padding:20px; }
+#empty[hidden] { display:none; }
+
+aside#side { flex:0 0 auto; width:340px; display:flex; flex-direction:column;
+             min-height:0; background:#0c0c0c; border-left:1px solid #242424; }
+#sidehead { display:flex; align-items:center; gap:6px; padding:5px 6px 5px 10px;
+            border-bottom:1px solid #1e1e1e; white-space:nowrap; flex:0 0 auto; }
+#sidehead .apptitle { font-size:14px; }
+#sidehead .sub { color:#888; font-size:12px; }
+.embedded #sidehead .apptitle { display:none; }
+#sidehead .spacer { flex:1 1 auto; }
+#status { color:#7cf; font-size:11px; overflow:hidden; text-overflow:ellipsis; }
+#status.err { color:#c77; }
+
+/* A band under the cameras instead, when layout() finds that buys bigger tiles:
+   it takes its natural height and the cards spread across. */
+#dash.bottom { flex-direction:column; }
+#dash.bottom main#stage { min-height:0; }
+#dash.bottom aside#side { width:auto; max-height:45%; border-left:0;
+                          border-top:1px solid #242424; }
+
+/* Collapsed: a thin strip that only offers the way back. */
+aside#side.collapsed { width:28px !important; }
+aside#side.collapsed #sidehead { flex-direction:column; padding:6px 2px; border:0; }
+aside#side.collapsed #sidehead > :not(#sidetoggle),
+aside#side.collapsed #arrangehelp,
+aside#side.collapsed #panels { display:none; }
+
+#arrangehelp { padding:8px 10px; color:#9ab; font-size:12px;
+               border-bottom:1px solid #1e1e1e; line-height:1.4; }
+#arrangehelp[hidden] { display:none; }
+#hiddenlist { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+#hiddenlist:empty { display:none; }
+
+#panels { flex:1 1 auto; overflow-y:auto; padding:8px; display:grid; gap:8px;
+          grid-template-columns:repeat(auto-fill, minmax(300px, 1fr));
+          align-content:start; }
+
+/* -------------------------------------------------------- camera tiles --- */
+.tile { position:absolute; display:flex; flex-direction:column;
+        background:#000; border:1px solid #2a2a2a; border-radius:4px;
+        overflow:hidden; box-sizing:border-box; }
+.tile[hidden] { display:none; }
+.tile.recording { border-color:#c33; box-shadow:0 0 0 1px #c33 inset; }
+.tile.stalled { border-color:#a75; }
+
+.tbar { flex:0 0 auto; height:22px; box-sizing:border-box; display:flex;
+        align-items:center; gap:6px; padding:0 3px 0 7px; background:#151515;
+        border-bottom:1px solid #222; white-space:nowrap; min-width:0; }
+.tbar .dot { width:8px; height:8px; border-radius:50%; background:#4a8; flex:0 0 auto; }
+.tbar .dot.off { background:#5a5a5a; }
+.tbar .dot.err { background:#c55; }
+.tbar .dot.warn { background:#fb3; }
+.tbar .dot.rec { background:#f55; animation:recblink 1.6s infinite; }
+.tbar .name { color:#dde; font-size:12px; flex:0 0 auto; max-width:55%;
+              overflow:hidden; text-overflow:ellipsis; }
+.tbar .tstat { color:#777; font-size:11px; flex:1 1 auto; overflow:hidden;
+               text-overflow:ellipsis; }
+.tile.recording .tbar .tstat { color:#f88; font-weight:600; }
+.tile.stalled .tbar .tstat { color:#fb3; }
+.tbar button { padding:0 6px; height:18px; font-size:11px; line-height:16px;
+               flex:0 0 auto; }
+.tbar .t-rec { background:#3a1414; border-color:#7a3333; color:#f99; }
+.tbar .t-rec:hover { background:#622; }
+.tbar .t-rec.on { background:#a33; border-color:#d66; color:#fff; }
+.tbar .t-pin.on { color:#7cf; background:#1d2a33; }
+.tbar .arr { display:none; gap:2px; }
+.arranging .tbar .arr { display:flex; }
+.arranging .tbar .t-rec, .arranging .tbar .t-pin, .arranging .tbar .t-open { display:none; }
+
+.view { position:relative; flex:1 1 auto; min-height:0; background:#000; }
+.view img { display:block; width:100%; height:100%; object-fit:contain; }
+.view .noimg { position:absolute; inset:0; display:flex; flex-direction:column;
+               gap:8px; align-items:center; justify-content:center; color:#666;
+               text-align:center; padding:10px; background:#0d0d0d; }
+.view .noimg[hidden] { display:none; }
+.view .noimg .why { color:#c77; font-size:12px; max-width:40ch; word-break:break-word; }
+.view .noimg .small { color:#777; font-size:11px; }
+.view .popnote .big { color:#9ab; }
+
+/* Camera controls float over the bottom of the image: they cost no screen
+   while you are watching, and appear on hover or stay pinned with the gear. */
+.ctl { position:absolute; left:0; right:0; bottom:0; max-height:100%;
+       overflow-y:auto; box-sizing:border-box; padding:6px 8px 7px;
+       background:rgba(10,10,10,.86); border-top:1px solid #333;
+       display:none; }
+.tile.ok:hover .ctl, .tile.ok.pinned .ctl { display:block; }
+.arranging .tile .ctl { display:none !important; }
+.ctlrows { display:grid; gap:3px 12px;
+           grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); }
+.ctlrow { display:grid; grid-template-columns:84px 1fr 64px; gap:6px;
+          align-items:center; }
+.ctlrow label { color:#aaa; font-size:11px; overflow:hidden; text-overflow:ellipsis;
+                white-space:nowrap; }
+.ctlrow input[type=range] { width:100%; margin:0; accent-color:#4a8; min-width:0; }
+.ctlrow input[type=text] { width:100%; box-sizing:border-box; text-align:right; }
+.ctlbtns { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px; }
+.ctlbtns .cmsg { color:#fc7; font-size:11px; overflow:hidden; text-overflow:ellipsis;
+                 white-space:nowrap; flex:1 1 0; min-width:0; }
+
+/* ----------------------------------------------------- generator panels -- */
+.panel { background:#171717; border:1px solid #2e2e2e; border-radius:5px;
+         padding:7px 8px 8px; min-width:0; }
+.panel[hidden] { display:none; }
+.panel.on { border-color:#a33; box-shadow:0 0 0 1px #a33 inset; }
+.phead { display:flex; align-items:center; gap:6px; margin-bottom:6px;
+         white-space:nowrap; min-width:0; }
+.phead .dot { width:8px; height:8px; border-radius:50%; background:#4a8; flex:0 0 auto; }
+.phead .dot.off { background:#5a5a5a; }
+.phead .dot.rec { background:#f55; animation:recblink 1.6s infinite; }
+.phead b { font-size:13px; }
+.panel.on .phead b { color:#fdd; }
+.phead .pmeta { color:#888; font-size:11px; flex:1 1 auto; overflow:hidden;
+                text-overflow:ellipsis; }
+.phead .out { flex:0 0 auto; }
+.phead .arr { display:none; gap:2px; }
+.arranging .phead .arr { display:flex; }
+
+.pgrid { display:grid; grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);
+         gap:4px 6px; align-items:center; }
+.pgrid label { color:#999; font-size:11px; white-space:nowrap; }
+.pgrid .pair { display:flex; gap:3px; align-items:center; min-width:0; }
+.pgrid .pair input { flex:1 1 auto; width:0; }
+.pgrid .pair select { flex:0 0 auto; }
+.pgrid .u { color:#777; font-size:11px; flex:0 0 auto; }
+.pgrid .eq { color:#7cf; font-size:11px; grid-column:span 2; overflow:hidden;
+             text-overflow:ellipsis; white-space:nowrap; }
+.pgrid .eq.err { color:#c77; }
+.pgrid [hidden] { display:none; }
+.pfoot { display:flex; align-items:center; gap:6px; margin-top:7px; min-width:0; }
+.pstat { color:#8a8; font-size:11px; flex:1 1 0; min-width:0; overflow:hidden;
+         text-overflow:ellipsis; white-space:nowrap; }
+.pstat.err { color:#c77; }
+.pwarn { margin-top:6px; color:#fb3; font-size:11px; white-space:pre-wrap; }
+.pwarn[hidden] { display:none; }
+.pnote { color:#c77; font-size:12px; margin-top:4px; }
+.pnote[hidden] { display:none; }
+.pnote a { color:#8cf; }
+
+@keyframes recblink { 0%,45% { opacity:1 } 60%,100% { opacity:.25 } }
+@media (prefers-reduced-motion: reduce) {
+  .tbar .dot.rec, .phead .dot.rec { animation:none; }
+}
+
+/* Lost contact: every value is last-known, so stop what animates. */
+body.stale .tbar .dot, body.stale .phead .dot { animation:none; filter:saturate(.35); }
+body.stale #stage { opacity:.7; }
+
+#toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%);
+         background:#432; color:#fda; border:1px solid #a75; border-radius:6px;
+         padding:8px 14px; display:none; z-index:10; max-width:80vw;
+         word-break:break-word; }
+
+/* Narrow (a phone, or a sliver of a window): stack the controls under the
+   cameras and let the page scroll. */
+@media (max-width: 700px) {
+  body { overflow:auto; }
+  #dash { flex-direction:column; height:auto; }
+  main#stage { flex:0 0 auto; height:70vh; }
+  aside#side { width:auto !important; border-left:0; border-top:1px solid #242424; }
+  #sidetoggle { display:none; }
+}
