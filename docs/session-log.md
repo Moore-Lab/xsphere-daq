@@ -19,6 +19,72 @@ See the [README](../README.md) for project vision.
 
 ---
 
+## 2026-10-15 (afternoon) — Dashboard: scope card, slow-control cards, CH1 only
+
+The owner asked for compact PicoScope control on the dashboard, and for the slow-control
+controls used while running: pneumatic valves, solenoid valves, the chamber turbo and
+temperature (setpoint and PV only, no PID gains). Generator CH2 is no longer wanted.
+
+- **Generator: CH1 only** (the nebulizer). CH2 stays on the generator page.
+- **Scope card.** A small bench scope over the 4824A's triggered-sweep API, using the
+  calls its own page makes: run / single / stop, time/div, trigger source, edge, level
+  and mode, and each input's on/off and range. It shows the min/max envelope with Vpp,
+  RMS and frequency. `channel-set` resets anything omitted (range to ±5 V, coupling to
+  DC), so the card always sends an input's whole configuration. When the scope page is
+  streaming, recording or in a DAQ run, the card says so and disables run.
+- **Slow control goes through a new proxy, `/slow` (`xsphere_daq/slowpanel.py`).** The
+  Pi's web app sends no CORS headers, so the browser cannot call it directly, and a
+  remote browser may not reach the lab network anyway. Reads are a trimmed snapshot of
+  the states the cards use, plus three raw status payloads: lock times, and whether
+  turbo control is allowed at all. A write is `POST /slow/api/set {id, value}`:
+  - only ids in `SETTABLE` are accepted, plus the two locks; anything else gets a 403;
+  - values are strictly typed: bools, the turbo's `local|on|off`, and expressions made
+    only of numbers, `rtd1-6`, `tc1-4`, `DF/DS/C<n>` and operators;
+  - empty is refused, because on the Pi an empty expression clears the zone;
+  - the topic and payload come from the Pi's own `control` block for that state, as its
+    control page builds them;
+  - the Pi's locks stay where they are. Pneumatic open/close and turbo on/off act only
+    while enabled, and the cards disable those buttons to match.
+- **What's deployed was read from the Pi itself** (GET `/api/state` and `/control`, read
+  only). The live service has turbo control (`turbo_control_enabled`, `turbo_ghs_mode`
+  `local|on|off`, `control_allowed`). That code is not on the slow-control checkout's
+  current branch. Lock topics: `xsphere/commands/{pneumatic,turbo}_control/enable`. Only
+  the GHS turbo is carried; the outer-vacuum turbo stays on the Pi's page. A setpoint
+  set in gradient mode is replaced at the next gradient command: the PLC driver writes
+  `repr(value_k)` over the expression. The temperature card says so in gradient mode.
+- **One link to slow control.** `panel.py` builds one slow-control link (`_slow_link`)
+  from `--slow`, used by everything that talks to slow control. In the working tree, the
+  experiment surface takes the same instance as `/slow`: one cache, one `--slow`. `slowlink.HttpSlowLink` passes the raw status through. The simulator
+  now models the LN₂ valves and autofill arming, the pneumatic valves behind their lock
+  (refusals counted), the turbo behind its lock (spin-up and coast-down), and
+  setpoint/PV expressions over `rtd1-3`, with the real state ids and `control` blocks.
+- **Cards.** Two to a row in a dense grid; the scope and the temperature table span the
+  column. All six fit the owner's 1707×910 pane without scrolling. Each kind of card
+  has one poll loop, running only while shown and visible: 0 requests with the pane
+  hidden, measured. Commands are confirmed by the next snapshot, not by their reply.
+  When the Pi is unreachable, the cards keep the last values and lock their controls.
+- **Verified** on the simulators (`daq-sim-dash`, now `--scope sim --slow sim`). Gas
+  lock: buttons locked, then enable, pump open (relay energised, normally closed), then
+  disable and locked again. LN₂ open and AO armed. Turbo: locked until enabled, then
+  off decelerated (706 Hz) and showed "held OFF since". Top setpoint `rtd3+2` gave
+  SET 167 = 165 + 2; nozzle PV from `rtd2`. Scope: run, B on, B ±2 V with A unchanged,
+  5 ms/div, level 0.5 V, all confirmed via `/scope/api/status`; then stop and single.
+  No console errors. Read-only on the live rig (not restarted): the real 4824A card
+  showed, and the slow-control cards said "restart the panel" with every control
+  disabled. **The slow-control writes have run only against the simulator.** The first
+  real use is after the next panel restart.
+- `tests/test_slowpanel.py` (25): allowlist, strict values, schema-built payloads, locks
+  refusing as on the Pi, the link down, a missing control block, raw passthrough, and
+  the panel mounting `/slow` on the shared link. Suite: 58 passed, 10 skipped (38 in
+  the committed tree, which does not include the experiment session's tests).
+- **Committed with only what it depends on from the experiment session:** `slowlink.py`
+  (as that session wrote it, then my changes as a separate commit), `saturation.py`, and
+  the `--slow` / `create_panel(slow=)` plumbing in `panel.py`. Still uncommitted: the
+  experiment surface itself (`experiment.py`, `rig.py`, `runs.py`, `shot.py`, the MCP
+  server, the Runs tab and its `panel.py` / `shell.js` / `.gitignore` / README hunks),
+  and the stream session's `?w=` tile change, which needs its own uncommitted dock
+  change. Each commit's tree was tested on its own.
+
 ## 2026-10-15 — Dashboard: every camera and the generator on one screen
 
 The owner ran the experiment from four hand-tiled windows: the shell showing one

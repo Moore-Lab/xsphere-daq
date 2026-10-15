@@ -65,9 +65,13 @@ aside#side.collapsed #panels { display:none; }
 #hiddenlist { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
 #hiddenlist:empty { display:none; }
 
+/* Small cards pair up two to a row once the column is wide enough; the wide
+   ones (scope, temperature table) take a row of their own, and dense flow
+   lets a later small card fill the gap a wide one leaves. */
 #panels { flex:1 1 auto; overflow-y:auto; padding:8px; display:grid; gap:8px;
-          grid-template-columns:repeat(auto-fill, minmax(300px, 1fr));
-          align-content:start; }
+          grid-template-columns:repeat(auto-fill, minmax(250px, 1fr));
+          grid-auto-flow:row dense; align-content:start; }
+.panel.wide { grid-column:1 / -1; }
 
 /* -------------------------------------------------------- camera tiles --- */
 .tile { position:absolute; display:flex; flex-direction:column;
@@ -169,6 +173,81 @@ aside#side.collapsed #panels { display:none; }
 .pnote { color:#c77; font-size:12px; margin-top:4px; }
 .pnote[hidden] { display:none; }
 .pnote a { color:#8cf; }
+
+.hint { color:#667; font-size:11px; margin-top:5px; }
+button.sel { background:#2c5a3e; border-color:#5a9; color:#fff; }
+button.ghost.on { background:#1d3a2a; border-color:#4a8; color:#bfe8d2; }
+
+/* ------------------------------------------------------------ scope card -- */
+.phead .ind { font-size:11px; font-weight:600; flex:0 0 auto; }
+.scv { display:block; width:100%; height:130px; border:1px solid #222;
+       border-radius:3px; background:#060606; }
+.srow { display:flex; gap:4px; align-items:center; margin-top:5px; flex-wrap:wrap; }
+.srow .u { color:#777; font-size:11px; }
+.srow .s-level { width:52px; }
+.schips { display:flex; gap:3px; margin-top:5px; flex-wrap:wrap; }
+.schips .chip { padding:1px 0; width:24px; font-size:11px; background:#1a1a1a;
+                color:#777; border-color:#333; }
+.schips .chip.on { background:color-mix(in srgb, var(--cc) 22%, #111);
+                   color:var(--cc); border-color:var(--cc); }
+.smeas { display:flex; flex-direction:column; gap:2px; margin-top:4px; }
+.mrow { display:flex; gap:6px; align-items:center; font-size:11px; color:#aaa;
+        min-width:0; }
+.mrow .sw { width:8px; height:8px; border-radius:2px; flex:0 0 auto; }
+.mrow select { padding:0 2px; font-size:11px; }
+.mrow .mv { color:#9ab; font-variant-numeric:tabular-nums; overflow:hidden;
+            text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.mrow.over .mv { color:#fb3; }
+
+/* ----------------------------------------------------- slow-control cards -- */
+.phead .phx { flex:0 0 auto; }
+/* A lock that is open (valve or turbo control enabled) is stated loudly: the
+   buttons below it act on hardware. Amber, as on the Pi's own control page. */
+.panel.slow.armed { border-color:#a75; box-shadow:0 0 0 1px #6a4a20 inset; }
+.lockrow { display:flex; align-items:center; gap:6px; font-size:11px; color:#888;
+           margin:2px 0 4px; }
+.lockrow .lk-txt { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis;
+                   white-space:nowrap; }
+.lockrow .lk-txt.warn { color:#fb3; font-weight:600; }
+.vrow { display:grid; grid-template-columns:minmax(0,1fr) 54px auto auto; gap:5px;
+        align-items:center; padding:2px 0; font-size:12px; }
+.vrow .vname { color:#bbb; font-size:11.5px; overflow:hidden; text-overflow:ellipsis;
+               white-space:nowrap; }
+.vrow .vst { display:flex; align-items:center; gap:4px; font-size:10px;
+             font-weight:600; color:#ccc; }
+.vrow .vtxt.stale { color:#fb3; }
+.vdot { width:9px; height:9px; border-radius:50%; border:1px solid #555; flex:0 0 auto;
+        box-sizing:border-box; }
+.vdot.open { background:#4a8; border-color:#4a8; }
+.vdot.shut { background:#3a3a3a; border-color:#555; }
+.vdot.bad { background:#c55; border-color:#c55; }
+.vdot.warnd { background:#fb3; border-color:#fb3; }
+.vrow .vbtns, .vrow .vauto { display:flex; gap:2px; }
+.vrow .vrel { color:#666; font-size:10.5px; white-space:nowrap; }
+.vrow .vbtns button { padding:1px 5px; }
+.vrow .vauto button { padding:1px 3px; font-size:10px; }
+.trow { display:flex; align-items:center; gap:6px; font-size:12px; padding:2px 0;
+        min-width:0; }
+.trow .spacer { flex:1 1 auto; }
+.trow .u-state { font-weight:600; font-size:11px; color:#ccc; }
+.trow .u-state.good { color:#8e8; }
+.trow .u-state.bad { color:#f77; }
+.trow .u-speed { color:#9ab; font-size:11px; font-variant-numeric:tabular-nums; }
+.trow .u-mode { color:#aaa; font-size:11px; overflow:hidden; text-overflow:ellipsis;
+                white-space:nowrap; min-width:0; }
+.trow .u-mode.warn { color:#fb3; }
+.u-fault { color:#fb3; font-size:11px; margin-top:3px; }
+.u-fault[hidden] { display:none; }
+.tgrid { display:grid; gap:3px 6px; align-items:center; font-size:12px;
+         grid-template-columns:auto auto auto auto minmax(0,1fr) minmax(0,.8fr); }
+.tgrid .th { color:#667; font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; }
+.tgrid .r { text-align:right; font-variant-numeric:tabular-nums; }
+.tgrid .tz { color:#bbb; }
+.tgrid .t-pv { color:#dde; }
+.tgrid .t-sp { color:#9ab; }
+.tgrid .t-out { color:#888; font-size:11px; }
+.tgrid input { width:100%; box-sizing:border-box; }
+.tgrid input::placeholder { color:#8a9; opacity:1; }
 
 @keyframes recblink { 0%,45% { opacity:1 } 60%,100% { opacity:.25 } }
 @media (prefers-reduced-motion: reduce) {

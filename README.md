@@ -56,7 +56,7 @@ The panel is a **tabbed shell** over every subsystem, all in one process:
 | Tab | Mounted at | What it is |
 |-----|-----------|------------|
 | Home | `/` | camera grid — live thumbnails, connect / disconnect, open, pop out — plus **all-camera timelapse** |
-| Dashboard | `/static/dashboard.html` (alias `/dashboard`) | the running view: **every camera and the Rigol DG822 on one screen**, packed to fit the window (see below) |
+| Dashboard | `/static/dashboard.html` (alias `/dashboard`) | the running view: **every camera, plus compact controls for the nebulizer (DG822 CH1), the PicoScope and slow control**, packed to fit the window (see below) |
 | *camera* | `/cameras/cam/<name>` | full camera control: exposure / gain / ROI / auto-exposure, recording, timelapse, presets |
 | Analysis | `/analysis` | droplet analysis over the dock's recordings (detect · track · distributions · longitudinal) |
 | Rigol DG822 | `/rigol` | signal generator: per-channel waveform, frequency, amplitude, arbitrary waveforms, output enable |
@@ -69,17 +69,40 @@ its own window, and only the visible pane streams video — so a multi-camera ri
 costs one stream, not N. Future fast-control subsystems mount alongside.
 
 **Dashboard.** The full pages are for setting a subsystem up. The dashboard is for
-running the experiment: every camera and both generator channels in one window,
-with no dead space. Cameras are packed in justified rows: tiles in a row share a
+running the experiment: every camera and the controls used while running, in one
+window with no dead space. Cameras are packed in justified rows: tiles in a row share a
 height and take widths from their own aspect ratio, so a camera rotated to portrait
 sits beside landscape ones without letterbox bars. The width the cameras cannot use
 goes to the controls column. When the cameras are width-limited, the controls move
 to a band underneath instead. Hover a tile for exposure, gain and the camera's other
 controls, plus auto-exposure and snapshot; ⚙ keeps them open. ● rec records with no
 limit, ↗ opens the camera's full page, and double-click fills the screen with one
-camera (Esc returns). Each generator card has waveform, frequency (arithmetic
-accepted, as on the generator page), amplitude, offset, phase and output on/off.
-Enter applies one field and *apply* sends the whole card. **arrange** hides and
+camera (Esc returns).
+
+The side column holds compact cards:
+- **Generator CH1** (the nebulizer): waveform, frequency (arithmetic accepted, as on
+  the generator page), amplitude, offset, phase and output on/off. Enter applies one
+  field and *apply* sends the whole card. CH2 is on the generator page.
+- **PicoScope**: a small bench scope with run, single and stop, time/div, trigger
+  source, edge, level and mode, and each input's on/off and range. It shows the
+  live envelope with Vpp, RMS and frequency. Streaming and DAQ runs stay on the
+  scope page, and the card says when one of them has the scope.
+- **Slow control**: four cards through the panel's proxy to the Pi (`/slow`, see
+  `xsphere_daq/slowpanel.py`).
+  - **Temperature**: PV, SET and output per zone. Type a setpoint or PV
+    expression (`165`, `rtd3+3`, `rtd2`) and press Enter. In gradient mode, a
+    gradient change overwrites zone setpoints.
+  - **Gas valves**: the pneumatic valves, open and close behind the Pi's own
+    lock (enable / disable).
+  - **LN₂ valves**: open and close, plus the PLC autofill arming (AO / AC).
+  - **Chamber turbo**: the GHS pump, on / off / release behind its lock.
+
+  The locks stay on the Pi, so a valve or the pump moves only while that control
+  is enabled, whoever asks. Only these controls can be written through `/slow`.
+  PID gains, interlocks, trackers, the heater supply and the sequencer stay on the
+  Pi's own page.
+
+**arrange** hides and
 reorders tiles, saved per browser. For a whole monitor, pop it out (⧉ on its rail
 row) and press F11. Browsers allow six open connections to the panel, and each live
 camera holds one. The dashboard therefore does not stream a camera that is already

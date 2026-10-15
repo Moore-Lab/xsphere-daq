@@ -1,12 +1,15 @@
-/* xsphere-daq dashboard — every camera and the signal generator on one screen.
+/* xsphere-daq dashboard — the cameras, and the controls used while running, on
+ * one screen.
  *
  * The rest of the panel gives each subsystem a full page, which is right for
  * setting one up and wasteful for running the experiment: a camera page is a
  * stream plus a tall control column, the generator page is two tall cards, and
  * watching them together meant four windows tiled by hand with most of each one
  * empty. This page is the running view. It composes the same mounted APIs the
- * subsystem pages use (camera dock at /cameras, DG822 at /rigol) and adds
- * nothing to the server.
+ * subsystem pages use (camera dock at /cameras, DG822 at /rigol, PicoScope at
+ * /scope) plus the panel's slow-control proxy at /slow (slowpanel.py), which
+ * carries a short list of the Pi's controls: the LN2 and pneumatic valves, the
+ * chamber turbo, and each heater zone's setpoint and PV.
  *
  * Cameras are packed as JUSTIFIED ROWS: every tile in a row shares a height and
  * takes a width in proportion to its own aspect ratio, so a portrait camera next
@@ -18,10 +21,11 @@
  * makes them clearly bigger.
  *
  * Camera controls float over the bottom of each image — on hover, or pinned with
- * the gear — so watching costs no screen. The generator gets one compact card
- * per channel: waveform, frequency, amplitude, offset, phase and the output.
- * Everything else (ROI, recording limits, arbitrary waveforms, timed runs) stays
- * on the full pages, one click away.
+ * the gear — so watching costs no screen. The side column carries compact
+ * cards: generator CH1 (the nebulizer), a small bench scope, and the
+ * slow-control cards. Everything else (ROI, recording limits, arbitrary
+ * waveforms, streaming, PID gains, interlocks, the sequencer) stays on the full
+ * pages, one click away.
  *
  * Streams follow the shell's rule that only what is on screen streams: the shell
  * calls paneSuspend()/paneResume() when this pane is hidden or shown, and a
@@ -33,6 +37,12 @@ const ROOT = location.pathname.replace(/\/static\/dashboard\.html$/, "");   // "
 const CAM_BASE = ROOT + "/cameras";
 const CAM_LIST = CAM_BASE + "/cameras";
 const RIGOL_API = ROOT + "/rigol/api";
+const SCOPE_API = ROOT + "/scope/api";
+const SLOW_API = ROOT + "/slow/api";   // the panel's proxy to slow control (slowpanel.py)
+const SCOPE_RUN_MS = 150;        // trace refresh while the scope is running
+const SCOPE_IDLE_MS = 1000;      // ... and while it is stopped
+const SCOPE_STATUS_MS = 2000;    // channels, and whether another mode holds it
+const SLOW_POLL_MS = 1500;       // slow control's own GUIs refresh at ~1.5 s
 const POLL_MS = 2000;            // camera roster — the shell's cadence
 const RIGOL_POLL_MS = 1000;      // the generator page's own cadence
 const CAPS_MS = 3000;            // control values, while a tile's controls show
@@ -179,7 +189,7 @@ function paintHiddenList() {
 function labelOf(id) {
   if (id.startsWith("cam:")) return id.slice(4);
   if (id.startsWith("rigol:")) return "Rigol CH" + id.slice(6);
-  return id;
+  return (panels.get(id) && panels.get(id).label) || id;
 }
 
 $("arrange").onclick = () => {
@@ -405,24 +415,24 @@ function rearmStreams() {
 window.paneSuspend = () => {
   suspended = true;
   syncStreams();
-  stopRigolPoll();
+  stopAllPolls();
 };
 window.paneResume = () => {
   suspended = false;
   rearmStreams();
   refresh();
-  startRigolPoll();
+  syncPolls();
 };
 
 document.addEventListener("visibilitychange", () => {
   clearTimeout(hideTimer);
   if (document.hidden) {
     hideTimer = setTimeout(() => { pageHidden = true; syncStreams(); }, HIDE_GRACE_MS);
-    stopRigolPoll();
+    stopAllPolls();
   } else {
     if (pageHidden) { pageHidden = false; syncStreams(); }
     refresh();
-    startRigolPoll();
+    syncPolls();
   }
 });
 
@@ -793,7 +803,6 @@ const WAVEFORMS = [
   ["sine", "Sine"], ["square", "Square"], ["pulse", "Pulse"], ["ramp", "Ramp"],
   ["noise", "Noise"], ["dc", "DC"], ["arbitrary", "Arbitrary"],
 ];
-let rigolLoop = 0;               // bumping it ends the running poll chain
 let rigolUp = false;             // the last /state said connected
 let rigolWhy = null;             // what the cards currently say about it
 let rigolSim = false;            // the panel is driving the simulator
@@ -966,7 +975,7 @@ function makeRigolPanel(n) {
     <div class="pnote" hidden></div>`;
   const q = s => el.querySelector(s);
   const p = {
-    id, n, el, dot: q(".dot"), meta: q(".pmeta"), out: q(".out"),
+    id, n, el, kind: "rigol", dot: q(".dot"), meta: q(".pmeta"), out: q(".out"),
     wave: q(".wave"), freq: q(".freq"), frequnit: q(".frequnit"), eq: q(".eq"),
     // input.off, not .off: the status dot carries class "off" while the
     // generator is down, and comes first in the card.
@@ -1061,9 +1070,42 @@ function placePanels() {
     p.el.hidden = isHidden(id);
     panelsEl.appendChild(p.el);          // re-appending reorders
   }
-  if (anyPanelShown()) startRigolPoll(); else stopRigolPoll();
+  syncPolls();
 }
-const anyPanelShown = () => [...panels.values()].some(p => !p.el.hidden);
+const panelsOf = kind => [...panels.values()].filter(p => p.kind === kind);
+const shownKind = kind => panelsOf(kind).some(p => !p.el.hidden);
+
+/* One poll loop per kind of card, each running only while a card of its kind
+   is shown, the shell is showing this pane and the window is visible. */
+function syncPolls() {
+  const live = !suspended && !document.hidden;
+  if (live && shownKind("rigol")) startRigolPoll(); else stopRigolPoll();
+  if (live && shownKind("scope")) startScopePoll(); else stopScopePoll();
+  if (live && shownKind("slow")) startSlowPoll(); else stopSlowPoll();
+}
+function stopAllPolls() { stopRigolPoll(); stopScopePoll(); stopSlowPoll(); }
+
+/** Wrap a loop body as a chained poll (never setInterval: a slow reply must
+ *  not stack polls up). start() is a no-op while it runs; stop() ends it. */
+function pollLoop(body) {
+  let gen = 0, running = false;
+  return {
+    start() {
+      if (running) return;
+      running = true;
+      const my = ++gen;
+      (async function tick() {
+        if (my !== gen) return;
+        let wait;
+        try { wait = await body(() => my !== gen); } catch (e) { wait = 2000; }
+        if (my !== gen) return;
+        setTimeout(tick, wait);
+      })();
+    },
+    stop() { running = false; gen++; },
+    kick() { if (running) { this.stop(); this.start(); } },   // poll now
+  };
+}
 
 async function rigolApply(p) {
   let body;
@@ -1171,7 +1213,7 @@ function setRigolEnabled(up, why) {
   if (up === rigolUp && why === rigolWhy) return;
   rigolUp = up;
   rigolWhy = why;
-  for (const p of panels.values()) {
+  for (const p of panelsOf("rigol")) {
     for (const el of p.el.querySelectorAll("input, select, button")) {
       if (el.closest(".arr") || el.dataset.busy) continue;
       el.disabled = !up;
@@ -1190,33 +1232,757 @@ function setRigolEnabled(up, why) {
   }
 }
 
-function startRigolPoll() {
-  if (suspended || document.hidden || !anyPanelShown()) return;
-  const my = ++rigolLoop;
-  (async function tick() {
-    if (my !== rigolLoop) return;
-    const r = await getJSON(RIGOL_API + "/state");
-    if (my !== rigolLoop) return;
-    if (!r.ok || !r.j || !r.j.channels) {
-      // A 404 here is the panel's stand-in page: generator off or unimportable.
-      setRigolEnabled(false, r.status === 404 ? "generator not available in this panel"
-                                              : "no reply from the generator");
-    } else {
-      const s = r.j;
-      rigolSim = !!s.sim;
-      setRigolEnabled(!!s.connected, s.connected ? "" :
-        (s.error ? "not connected: " + s.error : "generator not connected"));
-      for (const p of panels.values()) paintChannel(p, s.channels[String(p.n)], false);
-    }
-    // Chained, never setInterval: a slow reply must not stack polls up.
-    setTimeout(tick, RIGOL_POLL_MS);
-  })();
+const rigolPoll = pollLoop(async stale => {
+  const r = await getJSON(RIGOL_API + "/state");
+  if (stale()) return 0;
+  if (!r.ok || !r.j || !r.j.channels) {
+    // A 404 here is the panel's stand-in page: generator off or unimportable.
+    setRigolEnabled(false, r.status === 404 ? "generator not available in this panel"
+                                            : "no reply from the generator");
+  } else {
+    const s = r.j;
+    rigolSim = !!s.sim;
+    setRigolEnabled(!!s.connected, s.connected ? "" :
+      (s.error ? "not connected: " + s.error : "generator not connected"));
+    for (const p of panelsOf("rigol")) paintChannel(p, s.channels[String(p.n)], false);
+  }
+  return RIGOL_POLL_MS;
+});
+function startRigolPoll() { rigolPoll.start(); }
+function stopRigolPoll() { rigolPoll.stop(); }
+
+// ------------------------------------------------------------------ scope --
+// A small bench scope over the PicoScope's triggered-sweep API — the calls its
+// own page makes: run / single / stop, time/div, the trigger, and each input's
+// on/off and range. The trace is the min/max envelope the scope sends per bin.
+// Streaming, DAQ runs, recording and its generator stay on the scope page.
+const SCOPE_CH = ["A", "B", "C", "D", "E", "F", "G", "H"];
+const SCOPE_COLORS = ["#55ccff", "#ffdd66", "#ff8866", "#88ff88",
+                      "#cc99ff", "#66cccc", "#ffaa88", "#aaaaff"];   // scope.js COLORS
+const SCOPE_RANGES = ["R_10MV", "R_20MV", "R_50MV", "R_100MV", "R_200MV", "R_500MV",
+                      "R_1V", "R_2V", "R_5V", "R_10V", "R_20V", "R_50V"];
+const SCOPE_RANGE_LABEL = { R_10MV: "±10 mV", R_20MV: "±20 mV", R_50MV: "±50 mV",
+  R_100MV: "±100 mV", R_200MV: "±200 mV", R_500MV: "±500 mV", R_1V: "±1 V",
+  R_2V: "±2 V", R_5V: "±5 V", R_10V: "±10 V", R_20V: "±20 V", R_50V: "±50 V" };
+const SCOPE_TPD = [100e-9, 200e-9, 500e-9, 1e-6, 2e-6, 5e-6, 10e-6, 20e-6, 50e-6,
+  100e-6, 200e-6, 500e-6, 1e-3, 2e-3, 5e-3, 10e-3, 20e-3, 50e-3, 100e-3, 200e-3,
+  500e-3, 1];
+const SCOPE_INDICATOR = { "trig'd": ["Trig'd", "#8e8"], auto: ["Auto", "#fd8"],
+  wait: ["Wait", "#fd8"], armed: ["Armed", "#bbb"], "free-run": ["Free run", "#bbb"],
+  stop: ["Stop", "#f99"], error: ["Error", "#f99"] };
+let scope = null;
+
+function fmtSec(s) {
+  const a = Math.abs(s);
+  if (a >= 1) return sig(s, 3) + " s";
+  if (a >= 1e-3) return sig(s * 1e3, 3) + " ms";
+  if (a >= 1e-6) return sig(s * 1e6, 3) + " µs";
+  return sig(s * 1e9, 3) + " ns";
 }
-function stopRigolPoll() { rigolLoop++; }
+function fmtVolt(v) {
+  if (v == null || !isFinite(v)) return "—";
+  return Math.abs(v) >= 1 ? sig(v, 3) + " V" : sig(v * 1e3, 3) + " mV";
+}
+async function scopeCall(path, body) {
+  const r = body === undefined ? await getJSON(SCOPE_API + path)
+                               : await request(SCOPE_API + path, body);
+  if (!r.ok && r.j && r.j.error && !r.j.detail) r.j.detail = r.j.error;
+  return r;
+}
+
+function makeScopePanel() {
+  const id = "scope";
+  const el = document.createElement("section");
+  el.className = "panel scope wide";   // a trace wants the width more than a form
+  el.dataset.id = id;
+  el.innerHTML = `
+    <div class="phead">
+      <span class="dot off"></span><b>PicoScope</b>
+      <span class="pmeta"></span>
+      <span class="ind">—</span>
+      <button class="s-run tiny" title="run: repeated sweeps" disabled>run</button>
+      <button class="s-single ghost tiny" title="one triggered sweep" disabled>single</button>
+      <button class="s-stop warn tiny" title="stop the scope" disabled>stop</button>
+      <button class="icon s-open" title="open the scope page"
+              aria-label="open the scope page">&#8599;</button>
+      <span class="arr">
+        <button class="icon a-prev" title="move earlier" aria-label="move the scope earlier">&#9650;</button>
+        <button class="icon a-next" title="move later" aria-label="move the scope later">&#9660;</button>
+        <button class="icon a-hide" title="hide the scope" aria-label="hide the scope">&#10005;</button>
+      </span>
+    </div>
+    <canvas class="scv" role="img" aria-label="scope trace"></canvas>
+    <div class="srow">
+      <select class="s-tpd" aria-label="time per division">${SCOPE_TPD.map(t =>
+        `<option value="${t}">${fmtSec(t)}/div</option>`).join("")}</select>
+      <span class="u">trig</span>
+      <select class="s-src" aria-label="trigger source"></select>
+      <select class="s-dir" aria-label="trigger edge">
+        <option value="RISING" title="rising">&#8593;</option>
+        <option value="FALLING" title="falling">&#8595;</option>
+        <option value="RISING_OR_FALLING" title="either">&#8597;</option></select>
+      <input type="text" class="s-level" aria-label="trigger level, volts"
+             title="trigger level in volts; Enter sets">
+      <span class="u">V</span>
+      <select class="s-mode" aria-label="trigger mode">
+        <option value="auto">auto</option><option value="normal">normal</option></select>
+    </div>
+    <div class="schips"></div>
+    <div class="smeas"></div>
+    <div class="pfoot"><span class="pstat"></span></div>
+    <div class="pnote" hidden></div>`;
+  const q = s => el.querySelector(s);
+  scope = {
+    id, el, kind: "scope", label: "PicoScope", dot: q(".dot"), meta: q(".pmeta"),
+    ind: q(".ind"), run: q(".s-run"), single: q(".s-single"), stopBtn: q(".s-stop"),
+    canvas: q(".scv"), tpd: q(".s-tpd"), src: q(".s-src"), dir: q(".s-dir"),
+    level: q(".s-level"), mode: q(".s-mode"), chips: q(".schips"), meas: q(".smeas"),
+    stat: q(".pstat"), note: q(".pnote"),
+    up: false, busy: "", running: false, cfg: null, ch: {}, chSig: "", last: null,
+    lastId: -1, statusAt: 0, holdUntil: 0,
+  };
+  scope.line = (msg, isErr, hold) => {
+    if (!hold && Date.now() < scope.holdUntil) return;
+    scope.stat.textContent = msg || "";
+    scope.stat.title = msg || "";
+    scope.stat.classList.toggle("err", !!isErr);
+    if (hold) scope.holdUntil = Date.now() + 4000;
+  };
+  for (const s of [scope.level]) watch(s);
+
+  const act = async (path, body, what) => {
+    const r = await scopeCall(path, body);
+    if (!r.ok) scope.line(`${what}: ${errOf(r)}`, true, true);
+    scope.statusAt = 0;                  // re-read channels and state now
+    scopePoll.kick();
+    return r.ok;
+  };
+  scope.run.onclick = () => act("/sweep-start", { mode: scope.mode.value }, "run");
+  scope.single.onclick = () => scope.running
+    ? act("/sweep-set", { mode: "single" }, "single")
+    : act("/sweep-start", { mode: "single" }, "single");
+  scope.stopBtn.onclick = () => act("/sweep-stop", {}, "stop");
+  scope.tpd.onchange = () => act("/sweep-set", { time_per_div: Number(scope.tpd.value) }, "time/div");
+  scope.src.onchange = () => act("/sweep-set", { source: scope.src.value }, "trigger source");
+  scope.dir.onchange = () => act("/sweep-set", { direction: scope.dir.value }, "trigger edge");
+  scope.mode.onchange = () => act("/sweep-set", { mode: scope.mode.value }, "trigger mode");
+  scope.level.addEventListener("keydown", async ev => {
+    if (ev.key !== "Enter") return;
+    ev.preventDefault();
+    let v;
+    try { v = num(scope.level, "trigger level"); }
+    catch (e) { scope.line(e.message, true, true); return; }
+    if (await act("/sweep-set", { level: v }, "trigger level")) clean(scope.level);
+  });
+  q(".s-open").onclick = () => openFull("scope", ROOT + "/scope/");
+  q(".a-prev").onclick = () => moveId(id, -1, [...panels.keys()]);
+  q(".a-next").onclick = () => moveId(id, +1, [...panels.keys()]);
+  q(".a-hide").onclick = () => hideId(id);
+  new ResizeObserver(() => drawScope()).observe(scope.canvas);
+  panels.set(id, scope);
+  scopeEnable();
+  return scope;
+}
+
+/** Send one input's whole configuration: channel-set resets anything omitted
+ *  (range to ±5 V, coupling to DC), so every field rides along. */
+async function scopeChannel(ch, change) {
+  const c = Object.assign({}, scope.ch[ch] || {}, change);
+  const r = await scopeCall("/channel-set", {
+    channel: ch, enabled: !!c.enabled, range: c.range || "R_5V",
+    coupling: c.coupling || "DC", offset: c.analogue_offset || 0 });
+  if (!r.ok) scope.line(`${ch}: ${errOf(r)}`, true, true);
+  scope.statusAt = 0;
+  scopePoll.kick();
+}
+
+function buildScopeChannels() {
+  const sigNow = SCOPE_CH.map(ch => {
+    const c = scope.ch[ch] || {};
+    return `${ch}${c.enabled ? 1 : 0}${c.range}`;
+  }).join(",");
+  if (sigNow === scope.chSig) return;
+  scope.chSig = sigNow;
+  scope.chips.innerHTML = "";
+  SCOPE_CH.forEach((ch, i) => {
+    const c = scope.ch[ch] || {};
+    const b = document.createElement("button");
+    b.className = "chip" + (c.enabled ? " on" : "");
+    b.textContent = ch;
+    b.style.setProperty("--cc", SCOPE_COLORS[i]);
+    b.title = c.enabled ? `switch input ${ch} off` : `switch input ${ch} on`;
+    b.setAttribute("aria-pressed", c.enabled ? "true" : "false");
+    b.onclick = () => scopeChannel(ch, { enabled: !c.enabled });
+    scope.chips.appendChild(b);
+  });
+  scope.meas.innerHTML = "";
+  const on = SCOPE_CH.filter(ch => scope.ch[ch] && scope.ch[ch].enabled);
+  for (const ch of on) {
+    const row = document.createElement("div");
+    row.className = "mrow";
+    row.dataset.ch = ch;
+    row.innerHTML = `<span class="sw"></span><b>${ch}</b>
+      <select aria-label="input ${ch} range">${SCOPE_RANGES.map(r =>
+        `<option value="${r}">${SCOPE_RANGE_LABEL[r]}</option>`).join("")}</select>
+      <span class="mv"></span>`;
+    row.querySelector(".sw").style.background = SCOPE_COLORS[SCOPE_CH.indexOf(ch)];
+    const sel = row.querySelector("select");
+    sel.value = scope.ch[ch].range;
+    sel.onchange = () => scopeChannel(ch, { range: sel.value });
+    scope.meas.appendChild(row);
+  }
+  // The trigger can only use a switched-on input.
+  const cur = scope.cfg && scope.cfg.source;
+  scope.src.innerHTML = on.map(ch => `<option>${ch}</option>`).join("");
+  if (cur && on.includes(cur)) scope.src.value = cur;
+  scopeEnable();
+}
+
+function scopeEnable() {
+  const ok = scope.up && !scope.busy;
+  scope.run.disabled = !ok || scope.running;
+  scope.single.disabled = !ok;
+  scope.stopBtn.disabled = !scope.up || !scope.running;
+  for (const el of [scope.tpd, scope.src, scope.dir, scope.level, scope.mode,
+                    ...scope.el.querySelectorAll(".schips button, .smeas select")]) {
+    el.disabled = !ok;
+  }
+}
+
+function scopeDown(why) {
+  scope.up = false;
+  scope.running = false;
+  scope.dot.className = "dot off";
+  scope.ind.textContent = "—";
+  scope.ind.style.color = "";
+  scope.note.hidden = false;
+  scope.note.innerHTML = "";
+  scope.note.append(why + " — ");
+  const a = document.createElement("a");
+  a.href = ROOT + "/scope/";
+  a.textContent = "open the scope page";
+  a.onclick = ev => { ev.preventDefault(); openFull("scope", ROOT + "/scope/"); };
+  scope.note.appendChild(a);
+  scopeEnable();
+}
+
+function scopeStatus(s) {
+  if (!s.open) { scopeDown("the scope is not open"); return; }
+  scope.up = true;
+  // Another acquisition owns the device: the scope page's streaming, a DAQ
+  // run, or a recording. Run is refused then, so say so instead.
+  scope.busy = (s.stream && s.stream.running) ? "streaming"
+             : (s.daq && s.daq.running) ? "running a DAQ acquisition"
+             : (s.recorder && s.recorder.recording) ? "recording" : "";
+  scope.note.hidden = !scope.busy;
+  if (scope.busy) {
+    scope.note.textContent = `the scope is ${scope.busy} on its own page — the bench view is paused`;
+  }
+  const idt = s.identity || {};
+  scope.meta.textContent = s.simulated ? "SIMULATED" : (idt.variant || "4824A");
+  scope.ch = {};
+  for (const c of (s.device && s.device.channels) || []) scope.ch[c.channel] = c;
+  if (s.sweep) scopeSweepState(s.sweep);
+  buildScopeChannels();
+  scopeEnable();
+}
+
+function scopeSweepState(st) {
+  scope.running = !!st.running;
+  const cfg = st.config || {};
+  scope.cfg = cfg;
+  const idle = el => el !== document.activeElement;
+  if (cfg.time_per_div && idle(scope.tpd)) {
+    // Nearest offered step, so a value set elsewhere still shows sensibly.
+    let best = SCOPE_TPD[0];
+    for (const t of SCOPE_TPD) {
+      if (Math.abs(Math.log(t / cfg.time_per_div)) < Math.abs(Math.log(best / cfg.time_per_div))) best = t;
+    }
+    scope.tpd.value = String(best);
+  }
+  if (cfg.source && idle(scope.src)) scope.src.value = cfg.source;
+  if (cfg.direction && idle(scope.dir) && [...scope.dir.options].some(o => o.value === cfg.direction)) {
+    scope.dir.value = cfg.direction;
+  }
+  if (cfg.mode && idle(scope.mode) && (cfg.mode === "auto" || cfg.mode === "normal")) {
+    scope.mode.value = cfg.mode;
+  }
+  if (typeof cfg.level === "number") fill(scope.level, sig(cfg.level, 4));
+  const key = scope.running ? (st.indicator || "armed") : (st.error ? "error" : "stop");
+  const [text, color] = SCOPE_INDICATOR[key] || [key, "#bbb"];
+  scope.ind.textContent = text;
+  scope.ind.style.color = color;
+  scope.dot.className = "dot" + (scope.running ? "" : " off");
+  if (st.error) scope.line(st.error, true);
+  else if (scope.running && st.sweep_rate_hz != null) {
+    scope.line(`${sig(st.sweep_rate_hz, 3)} sweeps/s`
+               + (cfg.mode === "single" ? " · single" : ""));
+  } else scope.line(st.stopped_reason || "stopped");
+}
+
+function scopeTrace(t) {
+  if (t.state) scopeSweepState(t.state);
+  if (t.sweep) {
+    scope.last = t.sweep;
+    scope.lastId = t.sweep.id;
+    for (const row of scope.meas.querySelectorAll(".mrow")) {
+      const m = (t.sweep.measurements || {})[row.dataset.ch];
+      const over = (t.sweep.overflow || {})[row.dataset.ch];
+      row.querySelector(".mv").textContent = !m ? "" :
+        `Vpp ${fmtVolt(m.vpp)} · rms ${fmtVolt(m.rms)}`
+        + (m.freq_hz ? ` · ${fmtFreq(m.freq_hz)}` : "") + (over ? " · OVER RANGE" : "");
+      row.classList.toggle("over", !!over);
+    }
+    drawScope();
+  }
+}
+
+function drawScope() {
+  if (!scope) return;
+  const c = scope.canvas, dpr = window.devicePixelRatio || 1;
+  const W = Math.round(c.clientWidth * dpr), H = Math.round(c.clientHeight * dpr);
+  if (!W || !H) return;
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  const g = c.getContext("2d");
+  g.fillStyle = "#060606";
+  g.fillRect(0, 0, W, H);
+  g.lineWidth = 1;
+  for (let i = 1; i < 10; i++) {                       // 10 x 8 graticule
+    g.strokeStyle = i === 5 ? "#2c2c2c" : "#1a1a1a";
+    g.beginPath(); g.moveTo(Math.round(i * W / 10) + .5, 0);
+    g.lineTo(Math.round(i * W / 10) + .5, H); g.stroke();
+  }
+  for (let j = 1; j < 8; j++) {
+    g.strokeStyle = j === 4 ? "#2c2c2c" : "#1a1a1a";
+    g.beginPath(); g.moveTo(0, Math.round(j * H / 8) + .5);
+    g.lineTo(W, Math.round(j * H / 8) + .5); g.stroke();
+  }
+  const sw = scope.last;
+  if (!sw) {
+    g.fillStyle = "#555";
+    g.font = `${11 * dpr}px system-ui, sans-serif`;
+    g.fillText(scope.up ? "no trace yet — run" : "no scope", 8 * dpr, 16 * dpr);
+    return;
+  }
+  for (const ch of sw.channels || []) {
+    const tr = (sw.traces || {})[ch];
+    if (!tr || !tr.min || !tr.min.length) continue;
+    const rv = (sw.ranges || {})[ch] || 1, n = tr.min.length;
+    const col = SCOPE_COLORS[SCOPE_CH.indexOf(ch)] || "#ccc";
+    const y = v => H / 2 - v / rv * (H / 2);
+    const x = i => n > 1 ? i * (W - 1) / (n - 1) : 0;
+    g.beginPath();
+    for (let i = 0; i < n; i++) g.lineTo(x(i), y(tr.max[i]));
+    for (let i = n - 1; i >= 0; i--) g.lineTo(x(i), y(tr.min[i]));
+    g.closePath();
+    g.fillStyle = col + "66";
+    g.fill();
+    g.strokeStyle = col;
+    g.lineWidth = Math.max(1, dpr);
+    g.stroke();
+  }
+  const cfg = scope.cfg;
+  if (cfg) {                                           // trigger position and level
+    const xp = Math.round((cfg.position == null ? 50 : cfg.position) / 100 * W) + .5;
+    g.strokeStyle = "#444";
+    g.setLineDash([3 * dpr, 3 * dpr]);
+    g.beginPath(); g.moveTo(xp, 0); g.lineTo(xp, H); g.stroke();
+    g.setLineDash([]);
+    const rv = (sw.ranges || {})[cfg.source];
+    if (rv && typeof cfg.level === "number") {
+      const yl = H / 2 - cfg.level / rv * (H / 2), s = 5 * dpr;
+      g.fillStyle = SCOPE_COLORS[SCOPE_CH.indexOf(cfg.source)] || "#ccc";
+      g.beginPath(); g.moveTo(W, yl); g.lineTo(W - s * 1.6, yl - s); g.lineTo(W - s * 1.6, yl + s);
+      g.closePath(); g.fill();
+    }
+  }
+}
+
+const scopePoll = pollLoop(async stale => {
+  if (Date.now() - scope.statusAt > SCOPE_STATUS_MS) {
+    scope.statusAt = Date.now();
+    const r = await scopeCall("/status");
+    if (stale()) return 0;
+    if (!r.ok || !r.j || !r.j.device) {
+      // A 404 or 503 page is the panel's stand-in: scope off or no driver.
+      scopeDown(r.status === 404 || r.status === 503 ? "scope not available in this panel"
+                                                     : `scope: ${errOf(r)}`);
+      return SCOPE_STATUS_MS;
+    }
+    scopeStatus(r.j);
+  }
+  if (!scope.up) return SCOPE_STATUS_MS;
+  const bins = Math.max(200, Math.min(1000, Math.round(scope.canvas.clientWidth || 400)));
+  const r = await scopeCall(`/sweep-trace?since=${scope.lastId}&max_points=${bins}`);
+  if (stale()) return 0;
+  if (r.ok && r.j) scopeTrace(r.j);
+  scopeEnable();
+  return scope.running ? SCOPE_RUN_MS : SCOPE_IDLE_MS;
+});
+function startScopePoll() { scopePoll.start(); }
+function stopScopePoll() { scopePoll.stop(); }
+
+// ----------------------------------------------------------- slow control --
+// Cards for the few slow-control controls used while running, through the
+// panel's proxy (/slow, slowpanel.py) to the Pi's web API. The Pi's locks stay
+// where they are: pneumatic open / close and turbo on / off act only while
+// that control is enabled, and these buttons are disabled to match, exactly as
+// on the Pi's own control page. A command is acknowledged by the next
+// snapshot, not by its reply — the Pi publishes it and the driver acts.
+const SLOW_LN2 = [["cryostat", "cryostat", "XV3 — cryostat LN₂ vessel"],
+                  ["primary_xe", "primary Xe", "XV2 — primary Xe bottle"],
+                  ["ballast", "ballast", "XV1 — ballast bottle"]];
+const SLOW_GAS = [["ballast", "ballast", "normally open (Y105)"],
+                  ["pump", "pump", "normally closed (Y106)"],
+                  ["bottle", "bottle", "normally open (Y107)"]];
+const SLOW_ZONES = ["top", "bottom", "nozzle"];
+const slow = { up: false, why: "", states: {}, raw: {}, link: null, cards: {} };
+
+const sv = id => slow.states[id] || null;
+const known = rec => !!rec && rec.value !== null && rec.value !== undefined
+                     && rec.freshness !== "invalid";
+function slowNum(id, dp) {
+  const r = sv(id);
+  return known(r) && typeof r.value === "number" ? r.value.toFixed(dp) : "—";
+}
+function slowPageUrl() {
+  const l = slow.link || {};
+  return l.kind === "http" && l.url ? l.url + "/control" : null;
+}
+
+function makeSlowCard(id, label, title, body) {
+  const el = document.createElement("section");
+  el.className = "panel slow";
+  el.dataset.id = id;
+  el.innerHTML = `
+    <div class="phead">
+      <span class="dot off"></span><b>${title}</b>
+      <span class="pmeta"></span>
+      <span class="phx"></span>
+      <span class="arr">
+        <button class="icon a-prev" title="move earlier" aria-label="move ${label} earlier">&#9650;</button>
+        <button class="icon a-next" title="move later" aria-label="move ${label} later">&#9660;</button>
+        <button class="icon a-hide" title="hide" aria-label="hide ${label}">&#10005;</button>
+      </span>
+    </div>
+    ${body}
+    <div class="pfoot"><span class="pstat"></span></div>
+    <div class="pnote" hidden></div>`;
+  const q = s => el.querySelector(s);
+  const card = { id, kind: "slow", label, el, q, dot: q(".dot"), meta: q(".pmeta"),
+                 hx: q(".phx"), stat: q(".pstat"), note: q(".pnote"), holdUntil: 0 };
+  card.line = (msg, isErr, hold) => {
+    if (!hold && Date.now() < card.holdUntil) return;
+    card.stat.textContent = msg || "";
+    card.stat.title = msg || "";
+    card.stat.classList.toggle("err", !!isErr);
+    if (hold) card.holdUntil = Date.now() + 5000;
+  };
+  q(".a-prev").onclick = () => moveId(id, -1, [...panels.keys()]);
+  q(".a-next").onclick = () => moveId(id, +1, [...panels.keys()]);
+  q(".a-hide").onclick = () => hideId(id);
+  panels.set(id, card);
+  slow.cards[id] = card;
+  return card;
+}
+
+/** Ask the proxy to set one state. The button stays disabled until the reply,
+ *  and a poll follows shortly so the card shows what the Pi actually did. */
+async function slowSet(card, btn, sid, value, what) {
+  if (btn) { btn.disabled = true; btn.dataset.busy = "1"; }
+  card.line(`sending ${what}…`, false, true);
+  const r = await request(SLOW_API + "/set", { id: sid, value });
+  if (btn) delete btn.dataset.busy;
+  if (!r.ok) card.line(`${what}: ${errOf(r)}`, true, true);
+  else card.line(`sent: ${what}`, false, true);
+  setTimeout(() => slowPoll.kick(), 400);
+  paintSlow();
+  return r.ok;
+}
+
+function valveRow(cls, sid, name, title, label, extra) {
+  return `<div class="vrow ${cls}" data-sid="${sid}">
+    <span class="vname" title="${title}">${name}</span>
+    <span class="vst"><span class="vdot"></span><span class="vtxt">—</span></span>
+    <span class="vbtns"><button class="tiny v-open" aria-label="open the ${label}">open</button><button
+      class="tiny v-close" aria-label="close the ${label}">close</button></span>
+    ${extra || ""}
+  </div>`;
+}
+
+function makeSlowPanels() {
+  // Temperature: per zone, PV / SET / heater output, and the two expressions.
+  const tcard = makeSlowCard("slow:temps", "temperature", "Temperature", `
+    <div class="tgrid">
+      <span class="th">zone</span><span class="th r">PV K</span><span class="th r">SET K</span>
+      <span class="th r">out</span><span class="th">setpoint</span><span class="th">PV from</span>
+      ${SLOW_ZONES.map(z => `
+        <span class="tz">${z}</span><span class="r t-pv" data-z="${z}">—</span>
+        <span class="r t-sp" data-z="${z}">—</span><span class="r t-out" data-z="${z}">—</span>
+        <input type="text" class="t-spe" data-z="${z}" spellcheck="false"
+               aria-label="${z} zone setpoint, kelvin or expression">
+        <input type="text" class="t-pve" data-z="${z}" spellcheck="false"
+               aria-label="${z} zone process variable expression">`).join("")}
+    </div>
+    <div class="hint t-hint"></div>`);
+  tcard.el.classList.add("wide");      // six columns: it takes a row to itself
+  for (const inp of tcard.el.querySelectorAll(".t-spe, .t-pve")) {
+    watch(inp);
+    inp.addEventListener("keydown", async ev => {
+      if (ev.key === "Escape") { inp.value = ""; clean(inp); return; }
+      if (ev.key !== "Enter") return;
+      ev.preventDefault();
+      const v = inp.value.trim();
+      if (!v) return;                    // an empty Enter never clears a zone
+      const z = inp.dataset.z, isSp = inp.classList.contains("t-spe");
+      const ok = await slowSet(tcard, inp, `pid_${z}_${isSp ? "setpoint_expr" : "pv_expr"}`,
+                               v, `${z} ${isSp ? "setpoint" : "PV"} → ${v}`);
+      if (ok) { inp.value = ""; clean(inp); }
+    });
+  }
+
+  // Pneumatic (gas handling) valves, behind the PLC driver's lock.
+  const gcard = makeSlowCard("slow:gas", "gas valves", "Gas valves", `
+    <div class="lockrow"><span class="lk-txt">—</span>
+      <button class="tiny ghost lk-btn">—</button></div>
+    ${SLOW_GAS.map(([v, name, sense]) => valveRow("gas", `pneumatic_${v}`, name, sense,
+      `${name} gas valve`,
+      `<span class="vrel" title="the relay behind the valve">—</span>`)).join("")}`);
+  // LN2 solenoid valves, with the PLC ladder's autofill arming.
+  const lcard = makeSlowCard("slow:ln2", "LN2 valves", "LN₂ valves", `
+    ${SLOW_LN2.map(([v, name, full]) => valveRow("ln2", `valve_${v}`, name, full,
+      `${name} LN₂ valve`,
+      `<span class="vauto"><button class="tiny ghost v-ao" aria-label="${name} auto-open"
+         title="auto-open: the PLC opens it when the level is low">AO</button><button
+         class="tiny ghost v-ac" aria-label="${name} auto-close"
+         title="auto-close: the PLC closes it when the level is high">AC</button></span>`)).join("")}
+    <div class="hint">AO / AC: the PLC's autofill arming (lit = armed)</div>`);
+  for (const card of [gcard, lcard]) {
+    for (const row of card.el.querySelectorAll(".vrow")) {
+      const sid = row.dataset.sid, name = row.querySelector(".vname").textContent;
+      row.querySelector(".v-open").onclick = ev =>
+        slowSet(card, ev.currentTarget, sid, true, `${name} → open`);
+      row.querySelector(".v-close").onclick = ev =>
+        slowSet(card, ev.currentTarget, sid, false, `${name} → close`);
+      for (const [cls, suffix, word] of [[".v-ao", "_auto_open", "auto-open"],
+                                         [".v-ac", "_auto_close", "auto-close"]]) {
+        const b = row.querySelector(cls);
+        if (!b) continue;
+        b.onclick = ev => {
+          const cur = sv(sid + suffix), on = !(known(cur) && cur.value === true);
+          slowSet(card, ev.currentTarget, sid + suffix, on,
+                  `${name} ${word} ${on ? "armed" : "disarmed"}`);
+        };
+      }
+    }
+  }
+  gcard.q(".lk-btn").onclick = ev => {
+    const on = !(known(sv("pneumatic_control_enabled")) && sv("pneumatic_control_enabled").value);
+    slowSet(gcard, ev.currentTarget, "pneumatic_control_enabled", on,
+            on ? "enable gas valve control" : "disable gas valve control");
+  };
+
+  // The chamber's turbo (GHS: gas handling + science chamber), behind its lock.
+  const ucard = makeSlowCard("slow:turbo", "chamber turbo", "Chamber turbo", `
+    <div class="trow"><span class="tdot vdot"></span><span class="u-state">—</span>
+      <span class="u-speed"></span></div>
+    <div class="trow"><span class="u-mode">—</span><span class="spacer"></span>
+      <button class="tiny u-on" aria-label="chamber turbo on">on</button><button
+        class="tiny u-off" aria-label="chamber turbo off">off</button>
+      <button class="tiny ghost u-local" title="hand the pump back to its stand (TURBOLAB / X1)">release</button></div>
+    <div class="lockrow"><span class="lk-txt">—</span>
+      <button class="tiny ghost lk-btn">—</button></div>
+    <div class="u-fault" hidden></div>`);
+  for (const [cls, mode] of [[".u-on", "on"], [".u-off", "off"], [".u-local", "local"]]) {
+    ucard.q(cls).onclick = ev => slowSet(ucard, ev.currentTarget, "turbo_ghs_mode", mode,
+                                         `chamber turbo → ${mode === "local" ? "release" : mode}`);
+  }
+  ucard.q(".lk-btn").onclick = ev => {
+    const on = !(known(sv("turbo_control_enabled")) && sv("turbo_control_enabled").value);
+    slowSet(ucard, ev.currentTarget, "turbo_control_enabled", on,
+            on ? "enable turbo control" : "disable turbo control");
+  };
+  paintSlow();
+}
+
+function setDisabled(el, off) { if (!el.dataset.busy) el.disabled = off; }
+
+function paintValveRows(card, gateOpen) {
+  for (const row of card.el.querySelectorAll(".vrow")) {
+    const sid = row.dataset.sid, act = sv(sid), des = sv(sid + "_desired");
+    const k = known(act);
+    row.querySelector(".vdot").className = "vdot" + (!k ? "" : act.value ? " open" : " shut");
+    const txt = row.querySelector(".vtxt");
+    txt.textContent = !k ? "?" : act.value ? "OPEN" : "CLOSED";
+    txt.classList.toggle("stale", !!act && act.freshness === "stale");
+    const dk = known(des);
+    const bo = row.querySelector(".v-open"), bc = row.querySelector(".v-close");
+    bo.classList.toggle("sel", dk && des.value === true);
+    bc.classList.toggle("sel", dk && des.value === false);
+    setDisabled(bo, !slow.up || !gateOpen);
+    setDisabled(bc, !slow.up || !gateOpen);
+    const rel = row.querySelector(".vrel");
+    if (rel) {
+      const r = sv(sid + "_relay");
+      rel.textContent = known(r) ? (r.value ? "relay on" : "relay off") : "";
+    }
+    for (const [cls, suffix] of [[".v-ao", "_auto_open"], [".v-ac", "_auto_close"]]) {
+      const b = row.querySelector(cls);
+      if (!b) continue;
+      const a = sv(sid + suffix);
+      b.classList.toggle("on", known(a) && a.value === true);
+      b.setAttribute("aria-pressed", known(a) && a.value === true ? "true" : "false");
+      setDisabled(b, !slow.up);
+    }
+  }
+}
+
+/** A lock row: its state in words, and the one button that flips it. */
+function paintLock(card, sid, what, allowed) {
+  const rec = sv(sid), k = known(rec), on = k && rec.value === true;
+  const txt = card.q(".lk-txt"), btn = card.q(".lk-btn");
+  if (allowed === false) txt.textContent = `${what}: read-only on the Pi (allow_control is off)`;
+  else if (!k) txt.textContent = `${what}: ? — no word from the Pi, locked`;
+  else if (on) txt.textContent = `⚠ ${what} ENABLED`;
+  else txt.textContent = `${what} locked`;
+  txt.classList.toggle("warn", on);
+  btn.textContent = on ? "disable" : "enable";
+  btn.setAttribute("aria-label", `${on ? "disable" : "enable"} ${what}`);
+  btn.classList.toggle("on", on);
+  setDisabled(btn, !slow.up || allowed === false || !k);
+  card.el.classList.toggle("armed", on);
+  return on && allowed !== false;
+}
+
+function paintSlow() {
+  const c = slow.cards;
+  for (const card of Object.values(c)) {
+    card.dot.className = "dot" + (slow.up ? "" : " off");
+    card.note.hidden = slow.up;
+    if (!slow.up) {
+      card.note.innerHTML = "";
+      card.note.append(slow.why || "waiting for slow control");
+      const url = slowPageUrl();
+      if (url) {
+        card.note.append(" — ");
+        const a = document.createElement("a");
+        a.href = url;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = "open the slow-control page";
+        card.note.appendChild(a);
+      }
+    }
+  }
+  if (c["slow:gas"]) {
+    const gate = paintLock(c["slow:gas"], "pneumatic_control_enabled", "valve control");
+    paintValveRows(c["slow:gas"], gate);
+  }
+  if (c["slow:ln2"]) paintValveRows(c["slow:ln2"], true);
+
+  const u = c["slow:turbo"];
+  if (u) {
+    const raw = slow.raw.turbo_control || {};
+    const allowed = raw.control_allowed === false ? false : true;
+    const gate = paintLock(u, "turbo_control_enabled", "turbo control",
+                           raw.control_allowed === false ? false : undefined);
+    const con = sv("turbo_ghs_connected"), up = known(con) && con.value === true;
+    const st = sv("turbo_ghs_state"), live = up && known(st);
+    const state = live ? String(st.value) : null;
+    u.q(".tdot").className = "tdot vdot" + (state === "normal" ? " open"
+                                             : state === "error" ? " bad" : state ? " warnd" : "");
+    const se = u.q(".u-state");
+    se.textContent = !known(con) ? "no data" : !up ? "⚠ NOT CONNECTED" : state ? state.toUpperCase() : "?";
+    se.className = "u-state" + (state === "normal" ? " good" : state === "error" || (known(con) && !up) ? " bad" : "");
+    const hz = sv("turbo_ghs_frequency"), w = sv("turbo_ghs_power");
+    u.q(".u-speed").textContent = live && known(hz)
+      ? `${Math.round(hz.value)} Hz` + (known(w) ? ` · ${Number(w.value).toFixed(1)} W` : "") : "";
+    const mode = sv("turbo_ghs_mode"), mv = known(mode) ? mode.value : null;
+    const since = (slow.raw.turbo_ghs || {}).mode_utc;
+    const at = since ? " since " + new Date(since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    u.q(".u-mode").textContent = mv === "on" ? "held ON" + at
+      : mv === "off" ? "held OFF" + at : mv === "local" ? "released — its stand decides" : "mode ?";
+    u.q(".u-mode").classList.toggle("warn", mv === "off");
+    u.q(".u-on").classList.toggle("sel", mv === "on");
+    u.q(".u-off").classList.toggle("sel", mv === "off");
+    setDisabled(u.q(".u-on"), !(slow.up && allowed && gate && up));
+    setDisabled(u.q(".u-off"), !(slow.up && allowed && gate && up));
+    setDisabled(u.q(".u-local"), !(slow.up && allowed && gate && (mv === "on" || mv === "off")));
+    const f = sv("turbo_ghs_fault"), wn = sv("turbo_ghs_warning"), le = sv("turbo_ghs_last_error");
+    const bad = (known(f) && f.value) || (known(wn) && wn.value);
+    const fe = u.q(".u-fault");
+    fe.hidden = !bad;
+    if (bad) fe.textContent = `${known(f) && f.value ? "error" : "warning"} active`
+                              + (known(le) ? ` — last: ${le.value}` : "");
+  }
+
+  const t = c["slow:temps"];
+  if (t) {
+    const gm = sv("gradient_mode"), p = sv("p_xe_cube");
+    t.meta.textContent = [known(gm) ? `${gm.value} mode` : "",
+                          known(p) ? `Xe cube ${Number(p.value).toFixed(0)} mbar` : ""]
+                         .filter(Boolean).join(" · ");
+    t.meta.title = t.meta.textContent;
+    for (const z of SLOW_ZONES) {
+      const cell = cls => t.el.querySelector(`${cls}[data-z="${z}"]`);
+      cell(".t-pv").textContent = slowNum(`pid_${z}_pv`, 2);
+      cell(".t-sp").textContent = slowNum(`pid_${z}_setpoint`, 2);
+      const out = sv(`pid_${z}_output`), mode = sv(`pid_${z}_mode`);
+      cell(".t-out").textContent = (known(out) ? `${Number(out.value).toFixed(0)}%` : "—")
+        + (known(mode) && mode.value === "manual" ? " M" : "");
+      cell(".t-out").title = known(mode) ? `PID mode: ${mode.value}` : "";
+      for (const [cls, ex, exv] of [[".t-spe", "setpoint_expr", "setpoint_expr_value"],
+                                    [".t-pve", "pv_expr", "pv_expr_value"]]) {
+        const inp = cell(cls), e = sv(`pid_${z}_${ex}`), ev = sv(`pid_${z}_${exv}`);
+        if (document.activeElement !== inp && !inp.value) {
+          inp.placeholder = known(e) && e.value !== "" ? String(e.value) : "—";
+        }
+        inp.title = (known(e) && e.value !== "" ? `now: ${e.value}` : "no expression")
+          + (known(ev) && typeof ev.value === "number" ? ` = ${ev.value.toFixed(2)} K` : "")
+          + " · type a new one and press Enter";
+        setDisabled(inp, !slow.up);
+      }
+    }
+    t.q(".t-hint").textContent = "Enter sets (K, or an expression: 165, rtd3+3)."
+      + (known(gm) && gm.value === "gradient"
+         ? " Gradient mode: a gradient change overwrites zone setpoints." : "");
+  }
+}
+
+function slowDown(why) {
+  slow.up = false;
+  slow.why = why;
+}
+
+const slowPoll = pollLoop(async stale => {
+  const r = await getJSON(SLOW_API + "/state");
+  if (stale()) return 0;
+  if (r.status === 404) {
+    slowDown("the slow-control link is new: restart the panel to get it");
+  } else if (!r.ok || !r.j || !r.j.states) {
+    slowDown(r.status === 503 ? "slow control is not available in this panel" : errOf(r));
+  } else {
+    // Keep the last values on screen when the Pi goes quiet, but lock the
+    // controls: a button must never act on a picture that may be stale.
+    slow.states = r.j.states;
+    slow.raw = r.j.raw || {};
+    slow.link = r.j.link || null;
+    if (r.j.ok) { slow.up = true; slow.why = ""; }
+    else slowDown((slow.link && slow.link.kind === "off") ? "slow control is off (--slow off)"
+                  : `slow control: ${r.j.error || "unavailable"}`);
+  }
+  paintSlow();
+  return SLOW_POLL_MS;
+});
+function startSlowPoll() { slowPoll.start(); }
+function stopSlowPoll() { slowPoll.stop(); }
 
 // ------------------------------------------------------------------ boot --
+// CH1 only: it is the nebulizer, and CH2 is not used while running. Its full
+// setup, and CH2, are on the generator page.
 makeRigolPanel(1);
-makeRigolPanel(2);
+makeScopePanel();
+makeSlowPanels();
 rigolUp = null;                  // force the first paint: fail closed until it answers
 setRigolEnabled(false, "waiting for the generator");
 if (pref.sideShut) setSideShut(true);
