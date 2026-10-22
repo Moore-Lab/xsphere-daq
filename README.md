@@ -61,6 +61,7 @@ The panel is a **tabbed shell** over every subsystem, all in one process:
 | Analysis | `/analysis` | droplet analysis over the dock's recordings (detect · track · distributions · longitudinal) |
 | Rigol DG822 | `/rigol` | signal generator: per-channel waveform, frequency, amplitude, arbitrary waveforms, output enable |
 | PicoScope 4824A | `/scope` | oscilloscope: a bench-scope view with auto / normal / single triggering and draggable level; a DAQ mode recording [usphere-DAQ](https://github.com/Moore-Lab/usphere-DAQ)-format HDF5 runs with waveform and ASD after each acquisition; a viewer for those files; and a streaming view with a live min/max envelope |
+| Experiment | `/experiment` | whether the rig is **ready to nebulize** (liquid xenon possible, readings believable, your thresholds met), the cube's saturation picture from slow control, and a **journal** of nebulizer bursts: each captured on every camera, filed with its conditions and mist timings. The AI fires bursts too, only when ready and while you have armed it. Also run lists, for scripted sequences you approve. See [the Experiment tab and the AI](docs/experiment-runs.md) |
 
 A left rail lists the configured camera roster (a camera that drops keeps its
 place and its pane rather than vanishing), plus every mounted subsystem. Panes
@@ -136,6 +137,32 @@ Use the button for the instruments' sake too. Shutdown switches the generator ou
 **off** — an output left driving the experiment with nothing left to stop it is a hazard —
 and releases the PicoScope driver cleanly, which matters because a process killed
 mid-transfer can leave the scope held until it is physically unplugged.
+
+## The Experiment tab, and the AI at the bench
+
+The **Experiment** tab is where the experiment is run rather than set up. It shows the
+cube's saturation picture: pressure, dew point, and how far each wall sits above it.
+That comes from the slow control system, read over its own web API (`--slow`, default
+`http://xbox-pi:8088`; it stays a separate system). Below it is a **journal** of
+nebulizer bursts. Each burst is captured on every camera, filed with the conditions
+it was taken at, and reduced to how long the mist lived (`t_decay_1e`, `t_clear`,
+*persisting*), with contact sheets.
+
+An AI joins as an extra pair of eyes, through an MCP server (`xsphere_daq/agent_mcp.py`,
+registered for Claude Code by the repo's `.mcp.json`). You run the experiment and its
+procedures. The AI fires a short burst, watches the mist, says what it sees, and asks
+to see it again. It can nebulize only when the panel judges the rig **ready** and you
+have **armed** it, within the per-burst maximum and total budget you choose.
+- **Ready** means liquid xenon is physically possible, the readings are believable
+  (interlock placeholders and stuck sensors are flagged), and your thresholds in
+  `experiment.json` → `readiness` are met. Until you fill those in, the AI cannot burst.
+- **Arming**, approvals and your own bursts need the **operator key**, kept in
+  `%USERPROFILE%\.xsphere\operator.key` (made on the panel's first start; the console
+  names the file but never shows the key).
+
+The AI writes its readings into the journal next to the bursts, so there is nothing to
+export afterwards. Scripted *run lists* also exist, for sequences you ask for, and run
+only once you approve them. Details: [docs/experiment-runs.md](docs/experiment-runs.md).
 
 ## Tests
 

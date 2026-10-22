@@ -28,3 +28,7 @@ Thumbs.db
 # Claude Code local tooling (matches xsphere-camera-dock/.gitignore).
 # .claude/launch.json holds machine-specific interpreter paths.
 .claude/
+
+# Run lists and what they recorded (xsphere_daq.runs): data, not code
+runs/
+runs-sim/

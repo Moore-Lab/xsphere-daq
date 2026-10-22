@@ -30,6 +30,7 @@ const ANALYSIS_URL = ROOT + "/analysis/";
 const RIGOL_URL = ROOT + "/rigol/";                   // mounted DG822 generator
 const SCOPE_URL = ROOT + "/scope/";                   // mounted PicoScope 4824A
 const DASH_URL = ROOT + "/static/dashboard.html";     // every camera + generator
+const RUNS_URL = ROOT + "/experiment/";              // run lists: plan, approve, run
 const POLL_MS = 2000;
 const RAIL_KEY = "xsphere.rail.collapsed";
 
@@ -1154,6 +1155,11 @@ addEntry({ id: "rigol", kind: "rigol", group: "Subsystems",
 // render rather than tofu at the collapsed rail's 12px.
 addEntry({ id: "scope", kind: "scope", group: "Subsystems",
            label: "PicoScope 4824A", url: SCOPE_URL, icon: "&#9101;" });
+// The experiment: the cube's saturation picture, nebulizer bursts (yours, or
+// the AI's while you have armed it) filed with their conditions in a journal,
+// and run lists. Last, so no learnt Alt+digit moves.
+addEntry({ id: "runs", kind: "runs", group: "Subsystems",
+           label: "Experiment", url: RUNS_URL, icon: "&#9776;" });
 
 window.addEventListener("hashchange", () => {
   const id = location.hash.slice(1);

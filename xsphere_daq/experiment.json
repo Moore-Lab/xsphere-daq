@@ -1,0 +1,139 @@
+{
+  "_about": [
+    "The experiment surface: which cameras, signals and controls matter for running",
+    "the experiment, and the hard limits on what a run list may do. One file feeds the",
+    "Runs page, the /experiment API and the AI's tools, so adding a signal here shows",
+    "it to both. Limits are enforced by the panel when a run list is checked AND again",
+    "when each step executes. Edit, then restart the panel to apply."
+  ],
+
+  "cameras": [
+    {"role": "closeup", "camera": "zelux-32943", "label": "trap close-up"},
+    {"role": "wide", "camera": "zelux-29559", "label": "wide view of the trap"},
+    {"role": "topdown", "camera": "zelux-35969", "label": "top-down"},
+    {"role": "scatter", "camera": "ids-4103060588", "label": "beam scattered off the droplet"}
+  ],
+
+  "nebulizer": {
+    "rigol_channel": 1,
+    "max_seconds": 30,
+    "label": "nebulizer (DG822 CH1)"
+  },
+
+  "saturation": {
+    "gas": "xenon",
+    "pressure": "p_xe_cube",
+    "walls": {
+      "top": "t_cube_top_cal",
+      "bottom": "t_cube_bottom_cal",
+      "nozzle": "t_cube_nozzle_cal"
+    }
+  },
+
+  "signals": [
+    {"id": "p_xe_cube", "group": "pressure"},
+    {"id": "t_cube_top_cal", "group": "cube"},
+    {"id": "t_cube_bottom_cal", "group": "cube"},
+    {"id": "t_cube_nozzle_cal", "group": "cube"},
+    {"id": "dt_vertical_meas", "group": "cube"},
+    {"id": "dt_longitudinal_meas", "group": "cube"},
+    {"id": "dt_cube_fb", "group": "cube"},
+    {"id": "dt_cube_lr", "group": "cube"},
+    {"id": "dt_nipple", "group": "cube"},
+    {"id": "gradient_mode", "group": "gradient"},
+    {"id": "gradient_base", "group": "gradient"},
+    {"id": "gradient_dv", "group": "gradient"},
+    {"id": "gradient_dl", "group": "gradient"},
+    {"id": "pid_top_error", "group": "pid"},
+    {"id": "pid_bottom_error", "group": "pid"},
+    {"id": "pid_nozzle_error", "group": "pid"},
+    {"id": "pid_top_output", "group": "pid"},
+    {"id": "pid_bottom_output", "group": "pid"},
+    {"id": "pid_nozzle_output", "group": "pid"},
+    {"id": "t_top_clamp", "group": "cryostat"},
+    {"id": "t_bottom_clamp", "group": "cryostat"},
+    {"id": "t_lnvessel_base", "group": "cryostat"},
+    {"id": "level_cryostat_probe", "group": "cryostat"},
+    {"id": "interlocks_ok", "group": "health"},
+    {"id": "pv_interlock_tripped", "group": "health"},
+    {"id": "service_alive", "group": "health"}
+  ],
+
+  "settle": {
+    "errors": ["pid_top_error", "pid_bottom_error", "pid_nozzle_error"]
+  },
+
+  "requires": {
+    "gradient_mode": "gradient"
+  },
+
+  "zone_limits_k": {
+    "min": 162.0,
+    "max": 180.0,
+    "_why": "Every zone setpoint a run list implies (top = base, bottom = base + dv, nozzle = base + dl) must lie in this band. The floor sits above xenon's 161.4 K triple point, below which it freezes."
+  },
+
+  "controls": {
+    "gradient.base": {
+      "kind": "slow", "topic": "xsphere/commands/gradient/base", "key": "value_k",
+      "readback": "gradient_base", "unit": "K", "min": 162.0, "max": 175.0, "max_step": 1.0,
+      "label": "base setpoint (top zone)"
+    },
+    "gradient.dv": {
+      "kind": "slow", "topic": "xsphere/commands/gradient/vertical", "key": "delta_k",
+      "readback": "gradient_dv", "unit": "K", "min": -5.0, "max": 5.0, "max_step": 1.0,
+      "label": "vertical ΔT setpoint (bottom − top)"
+    },
+    "gradient.dl": {
+      "kind": "slow", "topic": "xsphere/commands/gradient/longitudinal", "key": "delta_k",
+      "readback": "gradient_dl", "unit": "K", "min": -5.0, "max": 5.0, "max_step": 1.0,
+      "label": "longitudinal ΔT setpoint (nozzle − top)"
+    },
+    "nebulizer.frequency": {
+      "kind": "rigol", "param": "frequency", "unit": "Hz",
+      "min": 100000.0, "max": 130000.0, "max_step": 5000.0,
+      "label": "nebulizer drive frequency"
+    },
+    "nebulizer.amplitude": {
+      "kind": "rigol", "param": "amplitude", "unit": "Vpp",
+      "min": 1.0, "max": 10.0, "max_step": 2.0,
+      "label": "nebulizer drive amplitude"
+    }
+  },
+
+  "bench": {
+    "_why": "Defaults offered when the operator arms AI bursts (bench.py). Nebulizing long enough puts xenon on the walls, so the total budget is the limit that matters; the operator can change all four when arming. budget_s is also the most a single run list may nebulize in total.",
+    "arm_minutes": 60,
+    "max_burst_s": 3,
+    "budget_s": 30,
+    "min_gap_s": 15
+  },
+
+  "readiness": {
+    "_why": "When the rig is fit to nebulize (readiness.py). The AI may burst, and a run list may nebulize, only when every item passes. Besides these thresholds the panel always requires: slow control fresh, interlocks ok, no implausible reading, liquid xenon physically possible (above the 816 mbar triple point, walls below the 289.7 K critical temperature), generator connected with the output off. A null threshold FAILS its item, so nothing nebulizes on the AI's say-so until the operator has filled these in.",
+    "pressure_mbar": {"min": null, "max": null},
+    "wall_k": {"min": null, "max": null},
+    "max_coldest_superheat_k": null,
+    "max_wall_spread_k": null,
+    "lnvessel_signal": "t_lnvessel_base",
+    "lnvessel_base_max_k": null,
+    "max_age_s": 15
+  },
+
+  "plausibility": {
+    "_why": "Readings flagged as not believable (readiness.py): PID zones at the slow-control PV interlock's safe surrogates (PV 500 K, setpoint 3 K); measured values unchanged for stuck_minutes; temperatures outside range_k.",
+    "pid_surrogate_pv_k": 500.0,
+    "pid_surrogate_sp_k": 3.0,
+    "stuck_minutes": 30,
+    "range_k": [3.0, 400.0]
+  },
+
+  "shot_defaults": {
+    "pre_s": 2.0,
+    "nebulize_s": 3.0,
+    "post_s": 15.0,
+    "record": true,
+    "sample_hz": 20.0,
+    "cameras": ["closeup", "wide", "topdown", "scatter"]
+  }
+}

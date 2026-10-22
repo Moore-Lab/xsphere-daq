@@ -19,6 +19,170 @@ See the [README](../README.md) for project vision.
 
 ---
 
+## 2026-10-22 (later) — Readiness gate, operator key, and the bypasses closed
+
+The owner asked whether the AI really understands how to run the experiment, and what
+it can read and write. A read-only audit followed: nine agents, every claim checked
+three ways, nothing written to the rig. It found the API real but its guards resting on
+the AI not using them:
+- `by=operator` on `/api/burst` skipped arming.
+- Approve, arm and hand-over were open to any caller on the LAN.
+- Run-list shots nebulized with no budget.
+- Nothing checked that liquid xenon could exist before a burst.
+- The saturation summary called a warm, empty cube "undersaturated".
+- Interlock placeholder values (PID PV 500 K / SP 3 K, so "error" 497 K) passed as data.
+
+The owner asked for the bypasses closed, a readiness check with thresholds they will
+give, an honest warm-cube summary, implausible readings flagged, and a commit.
+Reference: [docs/experiment-runs.md](experiment-runs.md).
+
+- **`saturation.py`**: first asks whether liquid can exist (P above the 816 mbar triple
+  point, walls below the 289.7 K critical temperature). If not, regime `no_liquid` and
+  no dew point or superheat. It also flags walls below 161.4 K as freezing, and guards
+  the fit against nonsense wall readings.
+- **`readiness.py` (new)**:
+  - **Flags.** PID interlock surrogates block. A cube wall or the pressure frozen for
+    30 min blocks; other frozen sensors, such as the LN2-vessel RTD with its 0.1 K
+    steps, only warn. Out-of-range temperatures are flagged.
+  - **Built-in checks.** The slow-control snapshot must be current. Its true age is
+    taken from the Pi's own clock, because a frozen snapshot looked fresh. Interlocks
+    must be live, no blocking flag, liquid possible, and the generator's CH1 read from
+    the instrument and off.
+  - **Your thresholds** go in `experiment.json` → `readiness`. They ship **null**, and
+    null fails, so the AI cannot burst until you fill them in.
+- **Operator key** (`experiment.py`): `X-Operator-Key` is required for arming,
+  approving or rejecting, hand-over, operator-sourced run lists and operator bursts,
+  and an override needs it too.
+  - Without the key, a request is the AI's whatever its `by` says, and a run list's
+    author is its verified source.
+  - The key lives in `~/.xsphere/operator.key` and is never printed (the console shows
+    the path and a fingerprint). Simulated panels keep their own key in `runs-sim/`.
+    The file is BOM-tolerant and must be ASCII.
+- **Bursts and run lists decide at the instant of firing** (`shot.run_shot(pre_fire=)`).
+  The review showed readiness could be checked, then the nebulizer fire up to ~2 min
+  later (recorder wait plus pre-roll) with the record saying READY.
+  - The AI's budget is spent only when it actually fires. A refusal is journaled.
+    `CannotStart` costs nothing, and a stop pressed during the checks is honoured.
+  - Run lists may nebulize at most `bench.budget_s` in total. AI run lists need
+    arming, spend its budget and wait out its gap. Hand-over no longer arms
+    nebulizing.
+- **Adversarial review** (25 agents, read-only): 17 confirmed findings, 15 of them
+  distinct, all fixed and each pinned by a test. 5 were refuted. 4 more went
+  unverified when the verifier pool filled; 3 of those are fixed (history CSV, an older
+  panel's state, showing overrides) and 1 was a docstring, corrected.
+- **Housekeeping**: a sim panel started during development had created and printed a
+  key at `~/.xsphere/operator.key`. The live panel never used it, so it was deleted
+  unread; the rig's panel makes a fresh one at its next start. `slowlink.py` (shared with
+  the dashboard session) gained the true snapshot age and stamps its cache after
+  the fetch.
+- **Tests**: `test_experiment.py` 57; the panel suite is 97 passed and 10 skipped.
+  Verified through MCP on `daq-sim-ai`: status leads with NOT READY and every reason, a
+  burst is refused, and the console shows only a fingerprint. In the browser: the
+  readiness card, the key prompt, and a wrong key refused.
+- **Not done**:
+  - The live panel needs a restart for any of this.
+  - The thresholds are the owner's to give.
+  - The metrics fix (`shot.py`) is on branch `claude/silly-hermann-780670`, not
+    merged.
+
+## 2026-10-22 — First AI-at-the-bench session: rig warm, no burst; a null watch audits the shot metrics
+
+The brief, written from the 15 Oct state (cold cube, 1239 mbar), asked for a first real
+nebulizer burst. At 00:10 the cube was at room temperature: walls 299.6–302 K, 210.6 mbar
+(dew point 141.85 K, about +158 K superheat on every wall), LN2 vessel base 295.75 K. No
+liquid xenon can be at the nebulizer, so no burst was made (bursts weren't armed either).
+Instead, a 10 s `watch` with nothing fired (`watch_20261022_001113`) served as a null
+baseline for the metrics. A note is in the journal.
+
+- **Camera roles were swapped** (the owner, from live frames). `wide` is zelux-29559, the
+  rotated side-on view of the trap, and `topdown` is zelux-35969. Fixed in
+  `experiment.json`; it applies at the next panel restart. The earlier "confirmed by the
+  owner" mapping in this log was wrong. Records made before the restart, this watch
+  included, carry the old labels.
+- **The spot threshold false-triggers on a static scene.** The real wide view's spot curve
+  crossed baseline + 5σ (1.90 DN) in 2 of 176 samples, peaking at 2.12 DN at 3.5 s, so the
+  shot recorded `detected: true` with nothing fired. There are two causes:
+  - σ comes from about 20 pre-roll samples that also built the median baseline, so it is
+    in-sample and too small (0.13 DN pre-roll vs 0.20 DN after).
+  - spot is a max over the frame, a heavy-tailed statistic, so 5σ from a short sample
+    does not give a 5σ false-alarm rate.
+
+  Suggested fix: a robust σ (MAD) against a leave-one-out or held-out baseline, and/or
+  requiring a few consecutive samples above threshold.
+- **The diffuse threshold is the 0.3 DN floor, not 5σ**, on every camera. 5σ is only
+  0.002–0.01 DN, because a mean of |I−B| over ~10^5 px is very quiet. The out-of-sample
+  bias by itself (post minus pre mean) is +0.02 DN on the real wide view, about 10σ, so
+  without the floor diffuse would trigger on every shot. With the floor, a haze has to move
+  the whole-frame mean by 0.3 DN: mist covering 5 % of the frame needs about 6 DN locally.
+  That is fine for a dense plume and probably blind to faint mist near the trap alone.
+- **Region.** Both curves use the whole frame. On the real wide view most of the picture is
+  saturated structure and a bright blob at left, whose edges shimmer in |I−B| (visible in
+  the diff sheet) and feed spot. The region that matters is around the trap centre and the
+  fall path below the nozzle. A per-camera ROI in `experiment.json` that also excludes
+  saturated pixels would raise diffuse sensitivity by the area ratio and drop the edge hits.
+  Not implemented.
+- **`t_clear` can come before the event.** It takes the first 0.5 s under threshold after
+  off, even when that is before the peak: this watch has `t_clear` 0.11 s and `t_rise`
+  3.51 s. It should search from the peak (or the last crossing). Not fixed.
+- **Closeup and scatter can't be judged yet.** Closeup is near-black (mean 2.4 DN) and
+  scatter is flat grey (21.8 DN): no illumination or beam was on.
+- **Slow-control readings to check:**
+  - all three PID errors read exactly 497.0 K at 0 % output, a sentinel rather than an
+    error;
+  - `t_top_clamp` holds at 200.75 K while everything else is about 300 K;
+  - `t_bottom_clamp` reads exactly 298.15 K;
+  - `dt_cube_fb`, `dt_cube_lr` and `dt_nipple` stay within ±0.003 K;
+  - 4 of 61 `history` rows are empty (slow-control dropouts).
+
+## 2026-10-15 (evening) — The AI at the bench: one burst, watch, comment, again
+
+The owner corrected the morning's framing. Run lists that change temperature and
+pressure assume the AI can run the experiment, but it can't: there is too much
+procedure, e.g. nebulizing for a while puts xenon on the walls, and getting it off
+takes a specific procedure. The intended use is an extra pair of eyes. The AI fires
+one nebulizer burst, watches the mist form, fall and evaporate, forms an opinion, and
+says "give it a try again, I want to see"; the owner changes the conditions their way.
+And, in their words, it should be like the AI sitting beside them, with no exporting
+of video plus slow-control data plus descriptions. Reference rewritten:
+[docs/experiment-runs.md](experiment-runs.md).
+
+- **`bench.py`**: bursts, watches and a journal (`runs/journal.jsonl`). The AI can
+  burst only while the operator has **armed** it, with a per-burst maximum, a total
+  nebulizing budget, a minimum gap and an expiry, defaulting to 3 s, 30 s, 15 s and
+  60 min from `experiment.json` → `bench`. The budget is the guard against walls
+  full of xenon. The budget is charged when a burst is attempted, not when it
+  succeeds, because a failed burst may still have nebulized. The operator's own
+  burst needs no arming. Bursts, watches and run lists share one `action_lock`, so
+  they never collide.
+- **`shot.py`** now keeps a **film**: every camera at 10 frames/s, 480 px JPEG, in
+  `frames/<role>/`. Contact sheets are composed from it (denser just after the
+  nebulizer stops), and `filmstrip` composes any window afterwards, as frames or as
+  |I − B|. Earlier, only nine moments chosen in advance were kept.
+- **MCP**: `nebulize_and_watch` returns, in a single call, the conditions,
+  per-camera timings and the wide and close-up sheets. Also new: `watch`,
+  `filmstrip`, `note` and `journal`. The instructions now say the operator runs the
+  experiment and the AI watches, interprets and suggests. They give xenon anchors:
+  heat-conduction-limited evaporation means a 10 µm droplet lives about 1 s per kelvin
+  of superheat, and Stokes settling is about 1 cm/s at 10 µm. There is still no tool
+  to arm, approve or hand over.
+- **The tab is now "Experiment"**: an AI-bursts card (arm/disarm, your own burst,
+  watch 10 s, stop), a Journal view (captures with conditions and timings; notes from
+  either side; click for sheets) and run lists moved to a second tab. `[hidden]` is
+  forced in the CSS because flex rows override it.
+- **Verified** on `daq-sim-ai`, via MCP over stdio:
+  - an unarmed burst was refused;
+  - after arming over HTTP, a 1.5 s burst returned in 11 s with conditions, timings
+    and two sheets;
+  - the filmstrip, a note, the gap refusal, a watch and the journal read-back all
+    worked.
+
+  In the browser: the arm card, the journal and a capture's detail view, with no
+  console errors. Tests: `test_experiment.py` has 28; the panel suite is 66 passed
+  and 10 skipped.
+- **Still not on the rig.** The production panel needs a restart, which waits on the
+  owner. The 03:05 close-up timelapse has finished; at 17:20 the cameras were idle and
+  both generator outputs were off. CH1 is set to 113 kHz, 10 Vpp, −5 V offset.
+
 ## 2026-10-15 (afternoon) — Dashboard: scope card, slow-control cards, CH1 only
 
 The owner asked for compact PicoScope control on the dashboard, and for the slow-control
@@ -84,6 +248,66 @@ temperature (setpoint and PV only, no PID gains). Generator CH2 is no longer wan
   server, the Runs tab and its `panel.py` / `shell.js` / `.gitignore` / README hunks),
   and the stream session's `?w=` tile change, which needs its own uncommitted dock
   change. Each commit's tree was tested on its own.
+- **Restarted the live panel (17:05), at the owner's request.** Before: all four cameras
+  idle (no recording, no timelapse), both DG822 outputs off, scope idle. POST /shutdown
+  closed the port in ~2 s and the process exited ~10 s later. It was relaunched from the
+  xSphere DAQ desktop shortcut and was answering after ~6 s. After: 4/4 cameras at
+  30/30/30/14 fps with orientations kept, the physical DG822 (outputs still off) and
+  4824A open, and `/slow` reading the Pi (61 states, <1 s old). The dashboard's
+  slow-control cards are live: the Pi had gas-valve control enabled with all three
+  valves open, and the turbo was held on at 1200 Hz with its lock closed. The panel runs
+  the working tree, so this restart also brought up other sessions' uncommitted work for
+  the first time on the rig: the dock's real-time ffmpeg recorder, the experiment / Runs
+  surface, and the tiles' `?w=` streams (seen in use: w=720, 480 for the portrait
+  camera).
+
+## 2026-10-15 — Run lists: the AI plans, the operator approves, the panel executes
+
+The owner asked for an AI that can see the experiment and take data while nebulizing,
+to find conditions where the vapour is saturated and a droplet stays trapped. Asked how
+much authority the AI should have, the owner chose **run lists**: the AI writes a
+script, a person approves it, the DAQ executes it, and handing over is a time-limited
+auto-approve. Reference: [docs/experiment-runs.md](experiment-runs.md).
+
+- **New `/experiment` sub-app and Runs tab** (`experiment.py`, `static/runs.*`, last in
+  the rail so no Alt+digit moves). It shows conditions, the run queue with approve, reject
+  and abort, a hand-over window, results with contact sheets, and a paste box.
+- **`experiment.json`** holds the curated surface: camera roles (closeup 32943, wide
+  35969, topdown 29559, scatter ids-4103060588, confirmed by the owner from live frames),
+  the nebulizer (DG822 CH1, which the owner named), slow-control signals, and the only
+  controls a run list may set (gradient base/dv/dl, nebulizer frequency/amplitude), each
+  with min/max/max_step. Zone limits are 162–180 K, kept above xenon's triple point.
+- **Slow control is read, not integrated** (`slowlink.py`). It is a client of the slow
+  control's own `/api/state` and `/api/cmd` at xbox-pi:8088, and nothing on that side
+  changed. `--slow auto|sim|off|URL` (the CLI defaults to auto; `create_panel` defaults
+  to off, so tests never reach across the network). Commands are sent only by the
+  executor, for an approved run list.
+- **Saturation** (`saturation.py`) uses the NIST xenon Antoine fit (Michels & Wassenaar,
+  161.7–184.7 K), checked against the 165.02 K boiling point and the 161.38 K triple
+  point. Read live this morning: 980 mbar gives a dew point of 164.40 K, with walls at
+  165.7, 168.3 and 170.7 K, so every wall is 1.3–6.3 K superheated. That is consistent
+  with mist that vanishes as it falls.
+- **Shot** (`shot.py`): uses the dock's recorder with a server-side limit, the
+  generator's timed output (so a dead executor cannot leave the nebulizer on), and
+  20 Hz in-process sampling. Each camera gives diffuse and spot curves with t_rise,
+  t_peak, t_decay_1e, t_clear and a persisting flag. Contact sheets are raw plus
+  |I − B|.
+- **AI side** (`agent_mcp.py`, `.mcp.json`): a stdio MCP server, stdlib only, with
+  status, look, history, manifest, check, submit, results, shot images and abort. It has
+  no approve tool.
+- **Verified** on simulators (`daq-sim-ai`, :8034): through MCP over stdio, submit led
+  to pending, then the Runs tab approved it, then set (read back −2.000), settle (6 s),
+  shot (metrics and sheets), all done. A run submitted under hand-over started at once;
+  `abort_run` stopped it and skipped the rest; after take-back, submissions waited
+  again. In the browser, approving found a bug: the detail pane repainted every 2 s and
+  replaced the button under the pointer. It now repaints only when the record changes.
+  The sim cryostat also caught a wrong summary: walls at −0.0 and +5 K from the dew point
+  read "near saturation". It now says the warm side is undersaturated.
+  `tests/test_experiment.py` has 20 tests; the panel suite is 33 passed and 10 skipped
+  (the opt-in loopback).
+- **Not yet run on the rig.** The production panel predates this and needs a restart to
+  serve `/experiment`. A restart switches the generator outputs off, so it waits on the
+  owner. The shot metrics have not met real mist yet.
 
 ## 2026-10-15 — Dashboard: every camera and the generator on one screen
 

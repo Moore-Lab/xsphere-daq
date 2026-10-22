@@ -1,0 +1,99 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>experiment — xsphere-daq</title>
+<link rel="stylesheet" href="static/runs.css">
+<link rel="icon" type="image/x-icon" href="../favicon.ico">
+<script>
+if (window.parent !== window) document.documentElement.classList.add("embedded");
+</script>
+</head>
+<body>
+<header id="top">
+  <b>xsphere-daq</b><span class="sub">experiment</span>
+  <span id="status"></span>
+</header>
+
+<section id="cond" aria-label="conditions">
+  <div class="card wide" id="c-ready"><h3>Ready to nebulize?</h3><div class="body"></div></div>
+  <div class="card" id="c-sat"><h3>Saturation</h3><div class="body"></div></div>
+  <div class="card" id="c-walls"><h3>Cube walls</h3><div class="body"></div></div>
+  <div class="card" id="c-grad"><h3>Gradient</h3><div class="body"></div></div>
+  <div class="card" id="c-neb"><h3>Nebulizer &amp; cameras</h3><div class="body"></div></div>
+  <div class="card wide" id="c-arm"><h3>AI bursts</h3><div class="body">
+    <div id="arm-state" class="muted">—</div>
+    <div class="row arm-form" id="arm-form">
+      <label>for <input id="arm-min" type="number" min="5" max="720" step="5"> min</label>
+      <label>≤ <input id="arm-max" type="number" min="0.1" step="0.5"> s each</label>
+      <label><input id="arm-budget" type="number" min="1" step="1"> s in all</label>
+      <label><input id="arm-gap" type="number" min="0" step="1"> s apart</label>
+      <button id="arm-on" class="warn tiny"
+              title="let the AI fire bursts within these limits">arm</button>
+    </div>
+    <div class="row">
+      <button id="arm-off" class="ghost tiny" hidden>disarm</button>
+      <span class="grow"></span>
+      <label title="your own burst: filed in the journal like the AI's">
+        <input id="op-neb" type="number" value="1" min="0.1" step="0.5"> s</label>
+      <button id="op-burst" class="tiny">burst</button>
+      <button id="op-watch" class="ghost tiny"
+              title="capture 10 s without nebulizing (for a burst by hand)">watch 10 s</button>
+      <button id="stop" class="warn tiny" title="stop any capture or run now; nebulizer off">stop</button>
+    </div>
+  </div></div>
+</section>
+
+<main id="main">
+  <aside id="list">
+    <div class="tabs" role="tablist">
+      <button id="tab-journal" class="tab on" role="tab">Journal</button>
+      <button id="tab-runs" class="tab" role="tab">Run lists</button>
+    </div>
+
+    <div id="journal-panel">
+      <div class="row notebox">
+        <input id="j-note" type="text" placeholder="note: what you changed, what you saw…"
+               aria-label="add a note to the journal">
+        <button id="j-add" class="ghost tiny">add</button>
+      </div>
+      <div id="journal"></div>
+    </div>
+
+    <div id="runs-panel" hidden>
+      <div class="listhead"><h3>Run lists</h3>
+        <button id="paste-toggle" class="ghost tiny" title="submit a run list by hand">+ paste</button></div>
+      <div class="handover">
+        <span id="hand-state" class="muted">—</span>
+        <div class="row">
+          <select id="hand-min" aria-label="hand-over duration">
+            <option value="30">30 min</option><option value="60" selected>1 h</option>
+            <option value="120">2 h</option><option value="240">4 h</option>
+            <option value="480">8 h</option><option value="720">12 h</option>
+          </select>
+          <button id="hand-on" class="warn tiny"
+                  title="run lists the AI submits are approved on arrival until this expires">hand over</button>
+          <button id="hand-off" class="ghost tiny" hidden>take back</button>
+        </div>
+      </div>
+      <div id="paste" hidden>
+        <textarea id="paste-text" spellcheck="false"
+          placeholder='{"title": "...", "rationale": "...", "steps": [{"do": "shot", "label": "baseline"}]}'></textarea>
+        <div class="row">
+          <button id="paste-check" class="ghost tiny">check</button>
+          <button id="paste-submit" class="tiny">submit for approval</button>
+        </div>
+        <pre id="paste-out" class="muted"></pre>
+      </div>
+      <div id="runs"></div>
+    </div>
+  </aside>
+  <section id="detail"><p class="muted pad">Select a burst in the journal, or a run list.</p></section>
+</main>
+
+<div id="toast"></div>
+<script src="static/runs.js"></script>
+<script src="static/bench.js"></script>
+</body>
+</html>

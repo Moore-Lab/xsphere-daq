@@ -15,6 +15,12 @@ single process (one uvicorn, one browser window):
                  waveform setup, arbitrary waveforms, output enable
     /scope       PicoScope 4824A oscilloscope (picoscope_4824a.webapp): channel
                  setup, live min/max envelope, streaming capture to HDF5
+    /experiment  the experiment surface (xsphere_daq.experiment): whether the
+                 rig is ready to nebulize, slow-control conditions and vapour
+                 saturation, nebulizer bursts (the operator's, or the AI's
+                 while armed) filed with their conditions in a journal, and
+                 run lists the operator approves. The Experiment tab, and the
+                 API the AI's tools (xsphere_daq.agent_mcp) talk to
     /slow        the dashboard's slow-control subset (xsphere_daq.slowpanel):
                  valves, chamber turbo, zone setpoint / PV — proxied to the Pi
 
@@ -249,6 +255,35 @@ def _slow_link(spec: str):
         return None
 
 
+def _experiment_app(sessions: dict, rig_session, link, runs_dir: str,
+                    roles: str = "", key_file: str = None):
+    """The experiment surface and its run executor, or a stub saying why not.
+
+    ``link`` is the slow-control link (_slow_link) it reads conditions from
+    and, for approved run lists only, writes a few setpoints to.
+
+    Returns ``(app, start, stop)``. Same never-sink-the-panel contract as the
+    instruments: a bad experiment.json becomes a tab that explains itself.
+    """
+    try:
+        from . import experiment, rig as rigmod
+        if link is None:
+            raise RuntimeError("the slow-control link could not be built")
+        rig = rigmod.Rig(sessions, rig_session, link)
+        rig.override_roles(roles)
+        app = experiment.create_app(rig, runs_dir, key_file=key_file)
+        # The Experiment tab asks for the key once per browser (operator-only
+        # actions: arming AI bursts, approving run lists, your own bursts).
+        # Where it is and a fingerprint, never the key itself: an AI that
+        # starts a panel reads this console.
+        print(f"Experiment tab operator key: in {app.state.operator_key_file}"
+              f" (fingerprint {app.state.operator_key_fingerprint})", flush=True)
+        return app, app.state.start, app.state.stop
+    except Exception as exc:                  # never sink the panel
+        stub = _unavailable_app("Experiment / runs", f"{type(exc).__name__}: {exc}")
+        return stub, (lambda: None), (lambda: None)
+
+
 def _slow_app(link):
     """The dashboard's slow-control subset at /slow (slowpanel.py), or a stub.
 
@@ -312,7 +347,7 @@ def _scope_safe_stop(ctrl) -> None:
 
 
 def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
-                 slow: str = "off"):
+                 slow: str = "off", runs_dir: str = "", roles: str = ""):
     """Build the top-level FastAPI panel: shell at / + subsystems mounted under it.
 
     ``slow`` defaults to "off" here, unlike the instruments: "auto" reaches
@@ -330,15 +365,28 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
     scope_app, scope_ctrl = _scope_app(scope)
     slow_link = _slow_link(slow)
     slow_app = _slow_app(slow_link)
+    exp_app, exp_start, exp_stop = _experiment_app(
+        sessions, rig_session, slow_link,
+        # A simulated cryostat keeps its runs apart, so test runs never land in
+        # the real run history the operator and the AI read from.
+        runs_dir or os.path.join(_REPO, "runs-sim" if slow == "sim" else "runs"), roles,
+        # ...and its own operator key, so a panel started for testing can never
+        # load, create or reveal the one that unlocks the rig.
+        key_file=os.path.join(_REPO, "runs-sim", "operator.key") if slow == "sim" else None)
 
     @asynccontextmanager
     async def lifespan(app):
         webapp.start_all(sessions)            # bring the rig up
         _rigol_connect(rig_session)
         _scope_connect(scope_ctrl, scope)
+        exp_start()                           # conditions history + run executor
         try:
             yield
         finally:
+            # A run list in progress is aborted before anything else goes: its
+            # executor switches the nebulizer off as it stops, and must not be
+            # left driving instruments that are being torn down under it.
+            exp_stop()
             # Outputs off first: it is the only step here that clears a physical
             # hazard, so it must not queue behind another subsystem's teardown.
             _rigol_safe_stop(rig_session)
@@ -428,12 +476,14 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
     app.mount("/analysis", ana_app)
     app.mount("/rigol", rig_app)
     app.mount("/scope", scope_app)
+    app.mount("/experiment", exp_app)
     app.mount("/slow", slow_app)
     return app
 
 
 def serve(camera_names, host: str = "127.0.0.1", port: int = 8000,
-          rigol: str = "auto", scope: str = "auto", slow: str = "auto") -> None:
+          rigol: str = "auto", scope: str = "auto", slow: str = "auto",
+          roles: str = "") -> None:
     import uvicorn
     sessions = {}
     for tok in camera_names:
@@ -449,7 +499,7 @@ def serve(camera_names, host: str = "127.0.0.1", port: int = 8000,
     #
     # Built as a Server rather than uvicorn.run() so POST /shutdown can ask it to
     # exit (server.should_exit) — os.kill(SIGINT) is not reliable on Windows.
-    app = create_panel(sessions, rigol=rigol, scope=scope, slow=slow)
+    app = create_panel(sessions, rigol=rigol, scope=scope, slow=slow, roles=roles)
     config = uvicorn.Config(app, host=host, port=port, timeout_graceful_shutdown=5)
     server = uvicorn.Server(config)
     app.state.server = server
@@ -485,16 +535,23 @@ def main() -> None:
                              "A scope that does not answer still gets a tab, "
                              "marked unavailable.")
     parser.add_argument("--slow", default="auto", metavar="SPEC",
-                        help="the slow-control web app (xsphere-slow-control) "
-                             "the dashboard's slow-control cards read, and "
-                             "write through behind the Pi's own locks — LN2 "
-                             "and pneumatic valves, chamber turbo, zone "
-                             "setpoint / PV: 'auto' for http://xbox-pi:8088 "
+                        help="the slow-control web app the Experiment tab reads "
+                             "conditions from (pressure, cube temperatures, "
+                             "gradients): 'auto' for http://xbox-pi:8088 "
                              "(default), a URL, 'sim' for a simulated "
-                             "cryostat, or 'off'.")
+                             "cryostat, or 'off'. An APPROVED run list may "
+                             "set the setpoints listed in experiment.json, "
+                             "within its limits; the dashboard's slow-control "
+                             "cards (LN2 and pneumatic valves, chamber turbo, "
+                             "zone setpoint / PV) write through it too, behind "
+                             "the Pi's own locks.")
+    parser.add_argument("--roles", default="", metavar="ROLE=CAM,...",
+                        help="point experiment roles at other cameras than "
+                             "experiment.json says, e.g. "
+                             "'wide=sim,scatter=sim-2' for a simulated panel.")
     args = parser.parse_args()
     serve(args.cameras, host=args.host, port=args.port, rigol=args.rigol,
-          scope=args.scope, slow=args.slow)
+          scope=args.scope, slow=args.slow, roles=args.roles)
 
 
 if __name__ == "__main__":

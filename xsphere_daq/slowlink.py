@@ -35,6 +35,11 @@ from typing import Dict, Optional
 from . import saturation
 
 DEFAULT_URL = "http://xbox-pi:8088"
+# The Pi's StateStore republishes its snapshot about every second; one older than
+# this means the service has stopped, and none of its readings is current.
+STALE_SNAPSHOT_S = 10.0
+# An unreachable Pi costs a 3 s timeout per fetch: try again at most this often.
+FAILED_CACHE_S = 3.0
 
 
 class SlowLink:
@@ -88,12 +93,27 @@ class HttpSlowLink(SlowLink):
             body = json.loads(r.read().decode("utf-8"))
         snap = body.get("snapshot") or {}
         states = snap.get("states") or {}
-        age = body.get("snapshot_age")
+        # The snapshot's real age, on the Pi's own clock. Not "snapshot_age"
+        # alone, which restarts when the web app reconnects to MQTT and is handed
+        # the retained, possibly hours-old snapshot; and not the states' own
+        # age_s, which are relative to the snapshot and stay ~1 s in a frozen one.
+        gen, now_pi = snap.get("generated_at"), body.get("now")
+        if isinstance(gen, (int, float)) and isinstance(now_pi, (int, float)):
+            age = float(now_pi) - float(gen)
+        else:
+            age = body.get("snapshot_age")
         err = ""
         if not body.get("mqtt_connected", True):
             err = "slow-control web app reports MQTT down"
         elif not states:
             err = "slow-control snapshot is empty (is the service running?)"
+        elif age is not None and age > STALE_SNAPSHOT_S:
+            err = (f"slow-control snapshot is {age:.0f} s old: is the slow-control "
+                   f"service running?")
+        if err and states:
+            # Whatever the states say about themselves, none of them is current.
+            states = {k: {**v, "freshness": "stale"} if isinstance(v, dict) else v
+                      for k, v in states.items()}
         # "raw" is the web app's last payload per status topic. Some facts live
         # only there — whether turbo control is allowed at all, when a lock
         # was set — and the dashboard's slow-control cards (slowpanel.py) need
@@ -105,14 +125,18 @@ class HttpSlowLink(SlowLink):
     def snapshot(self) -> dict:
         with self._lock:
             now = time.monotonic()
-            if self._cache is not None and now - self._cache_at < self.cache_s:
+            ttl = self.cache_s if (self._cache or {}).get("states") \
+                else max(self.cache_s, FAILED_CACHE_S)
+            if self._cache is not None and now - self._cache_at < ttl:
                 return self._cache
             try:
                 snap = self._fetch()
             except Exception as exc:              # unreachable, timeout, bad JSON
                 snap = {"ok": False, "age_s": None, "states": {},
                         "error": f"{self.url}: {type(exc).__name__}: {exc}"}
-            self._cache, self._cache_at = snap, now
+            # Stamped when the fetch ENDS: callers that queued on the lock behind
+            # a slow fetch then share its result instead of each fetching again.
+            self._cache, self._cache_at = snap, time.monotonic()
             return snap
 
     def command(self, topic: str, payload: dict) -> None:
