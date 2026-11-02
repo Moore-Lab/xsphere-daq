@@ -7,3 +7,6 @@
 [submodule "xsphere-rigol-dg822"]
 	path = xsphere-rigol-dg822
 	url = https://github.com/Moore-Lab/RIGOLDG822_controller.git
+[submodule "thorlabs-mc2000b"]
+	path = thorlabs-mc2000b
+	url = https://github.com/Moore-Lab/thorlabs-mc2000b.git
