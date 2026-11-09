@@ -54,8 +54,51 @@ FILM_WIDTH = 480
 FILM_HZ = 10.0
 SHEET_TILE = 320
 THRESH_SIGMA = 5.0
-THRESH_FLOOR_DN = 0.3
+THRESH_FLOOR_DN = 0.3                   # haze (mean change): a few tenths of a DN is real
+THRESH_FLOOR_SPOT_DN = 3.0              # a point: below this it is noise or JPEG grain
 CLEAR_HOLD_S = 0.5
+# Image drift (the cryostat contracting during an LN2 fill moved the close-up
+# view 10 um in 2 min) must not read as something appearing: each frame is
+# compared with the baseline slid onto it. The slide is the phase-correlation
+# shift, accepted only when the correlation is confident and the shift moved
+# plausibly little since the last accepted one (real drift is slow).
+FLOORS = {"diffuse": THRESH_FLOOR_DN, "spot": THRESH_FLOOR_SPOT_DN}
+REG_MIN_RESPONSE = 0.5
+REG_MAX_FRACTION = 0.1                  # of the frame size: beyond that it is not drift
+REG_STEP_PX = 1.0                       # analysis px a shift may move per sample...
+REG_RATE_PX_S = 0.2                     # ...plus this per second since the last one
+
+
+def align(ref: np.ndarray, img: np.ndarray, win: Optional[np.ndarray] = None,
+          prev: Optional[tuple] = None, max_step: Optional[float] = None):
+    """``ref`` slid onto ``img`` by their phase-correlation translation, and the
+    shift used (dx, dy). The shift is ``prev`` (default none) when the estimate
+    is weak, implausibly large, or jumped more than ``max_step`` from ``prev``."""
+    h, w = img.shape[:2]
+    if win is None:
+        win = cv2.createHanningWindow((w, h), cv2.CV_32F)
+    shift = prev or (0.0, 0.0)
+    try:
+        (dx, dy), resp = cv2.phaseCorrelate(ref.astype(np.float32), img.astype(np.float32), win)
+    except cv2.error:
+        resp = 0.0
+    if (resp >= REG_MIN_RESPONSE and abs(dx) <= REG_MAX_FRACTION * w
+            and abs(dy) <= REG_MAX_FRACTION * h
+            and (max_step is None or math.hypot(dx - shift[0], dy - shift[1]) <= max_step)):
+        shift = (float(dx), float(dy))
+    if abs(shift[0]) < 0.02 and abs(shift[1]) < 0.02:
+        return ref, shift
+    m = np.float32([[1, 0, shift[0]], [0, 1, shift[1]]])
+    return cv2.warpAffine(ref, m, (w, h), flags=cv2.INTER_LINEAR,
+                          borderMode=cv2.BORDER_REPLICATE), shift
+
+
+def _crop(d: np.ndarray, shift: tuple) -> np.ndarray:
+    """Drop the border a slide smeared, so it is not counted as a change."""
+    m = int(math.ceil(max(abs(shift[0]), abs(shift[1])))) + 2
+    if d.shape[0] > 4 * m and d.shape[1] > 4 * m:
+        return d[m:-m, m:-m]
+    return d
 
 
 def _round(v, n=3):
@@ -72,8 +115,13 @@ class Sampler:
     """One camera through one shot -> curves + a film."""
 
     def __init__(self, role: str, label: str, dn_scale: float, to8: Callable,
-                 film_hz: float = FILM_HZ) -> None:
+                 film_hz: float = FILM_HZ, register: bool = True) -> None:
         self.role, self.label = role, label
+        self.register = bool(register)
+        self.shift = (0.0, 0.0)                       # the baseline's slide, analysis px
+        self._shift_t: Optional[float] = None
+        self._win: Optional[np.ndarray] = None
+        self.scale = 1.0                              # native px per analysis px
         self.dn_scale = float(dn_scale) or 1.0        # raw counts per 8-bit DN
         self.to8 = to8
         self.t_on: Optional[float] = None             # set when the shot fires
@@ -87,17 +135,48 @@ class Sampler:
         self.film: List[tuple] = []                   # [(t, jpeg bytes)]
         self._film_dt = 1.0 / film_hz if film_hz > 0 else 0.0
         self._film_last = -1e9
+        # Live, while the shot runs: is anything there now? Thresholds come from
+        # the pre-roll once the baseline exists; "active" is the median of the
+        # last three samples above either curve's threshold, so one noisy frame
+        # neither starts nor ends an event.
+        self.base: Dict[str, float] = {}
+        self.thr: Dict[str, float] = {}
+        self._recent: List[tuple] = []
+        self.last_active: Optional[float] = None
+        self.live: dict = {"t": None, "active": False, "diffuse": None, "spot": None}
 
     def _small(self, data: np.ndarray) -> np.ndarray:
         h, w = data.shape[:2]
         if self.size is None:
             sw = min(ANALYSIS_WIDTH, w)
             self.size = (sw, max(1, int(round(h * sw / w))))
+            self.scale = w / float(sw)
         small = cv2.resize(data, self.size, interpolation=cv2.INTER_AREA)
         return small.astype(np.float32) / self.dn_scale
 
-    def _stats(self, small: np.ndarray):
-        d = small - self.B
+    def base_for(self, small: np.ndarray, t: Optional[float] = None) -> np.ndarray:
+        """The baseline slid onto this frame (image drift removed), updating the
+        running shift; the plain baseline when registration is off."""
+        if not self.register or self.B is None:
+            return self.B
+        if self._win is None:
+            h, w = self.B.shape[:2]
+            self._win = cv2.createHanningWindow((w, h), cv2.CV_32F)
+        dt = 0.0 if (t is None or self._shift_t is None) else max(0.0, t - self._shift_t)
+        base, shift = align(self.B, small, self._win, prev=self.shift,
+                            max_step=REG_STEP_PX + REG_RATE_PX_S * dt)
+        if shift != self.shift:
+            self._shift_t = t
+        self.shift = shift
+        return base
+
+    def drift_px(self) -> List[float]:
+        """The current slide of the scene since the baseline, in native camera px."""
+        return [round(self.shift[0] * self.scale, 2), round(self.shift[1] * self.scale, 2)]
+
+    def _stats(self, small: np.ndarray, t: Optional[float] = None):
+        base = self.base_for(small, t)
+        d = _crop(small - base, self.shift)
         blur = cv2.GaussianBlur(d, (5, 5), 0)
         return float(np.mean(np.abs(d))), float(blur.max())
 
@@ -105,9 +184,30 @@ class Sampler:
         if not self._pre:
             return
         self.B = np.median(np.stack(self._pre), axis=0).astype(np.float32)
+        n = len(self._pre)
         for i, small in enumerate(self._pre):         # back-fill the pre-roll
             self.diffuse[i], self.spot[i] = self._stats(small)
         self._pre = []
+        for name, vals in (("diffuse", self.diffuse[:n]), ("spot", self.spot[:n])):
+            x = np.asarray([v for v in vals if v is not None], dtype=float)
+            if len(x):
+                self.base[name] = float(x.mean())
+                noise = float(x.std()) if len(x) > 1 else 0.0
+                self.thr[name] = self.base[name] + max(THRESH_SIGMA * noise, FLOORS[name])
+
+    def _track(self, t: float, dfu: float, spt: float) -> None:
+        self._recent = (self._recent + [(dfu, spt)])[-3:]
+        md = float(np.median([r[0] for r in self._recent]))
+        ms = float(np.median([r[1] for r in self._recent]))
+        active = bool((self.thr and md > self.thr.get("diffuse", float("inf")))
+                      or (self.thr and ms > self.thr.get("spot", float("inf"))))
+        if active:
+            self.last_active = t
+        self.live = {"t": round(t, 3), "active": active,
+                     "diffuse": _round(dfu - self.base.get("diffuse", 0.0)),
+                     "spot": _round(spt - self.base.get("spot", 0.0)),
+                     "last_active": _round(self.last_active),
+                     "drift_px": self.drift_px()}
 
     def add(self, t: float, data: np.ndarray) -> None:
         small = self._small(data)
@@ -121,9 +221,10 @@ class Sampler:
             self.diffuse.append(None)
             self.spot.append(None)
         else:
-            dfu, spt = self._stats(small)
+            dfu, spt = self._stats(small, t)
             self.diffuse.append(dfu)
             self.spot.append(spt)
+            self._track(t, dfu, spt)
         if t - self._film_last >= self._film_dt * 0.95:
             self._film_last = t
             img = self.to8(data)
@@ -147,7 +248,8 @@ class Sampler:
 
 
 def summarize(t: np.ndarray, x: np.ndarray, t_on: Optional[float],
-              t_off: Optional[float], t_end: float) -> dict:
+              t_off: Optional[float], t_end: float,
+              floor: float = THRESH_FLOOR_DN) -> dict:
     """Reduce one curve to the shot's numbers. Never raises."""
     out: dict = {"n": int(len(t))}
     ok = np.isfinite(x)
@@ -160,7 +262,7 @@ def summarize(t: np.ndarray, x: np.ndarray, t_on: Optional[float],
         out["note"] = "pre-roll too short for a clean baseline"
     base = float(np.mean(x[pre]))
     noise = float(np.std(x[pre])) if pre.sum() > 1 else 0.0
-    thr = base + max(THRESH_SIGMA * noise, THRESH_FLOOR_DN)
+    thr = base + max(THRESH_SIGMA * noise, floor)
     out.update({"baseline": _round(base), "noise": _round(noise, 4),
                 "threshold": _round(thr)})
     after_on = ok & (t >= t_on)
@@ -335,8 +437,9 @@ def jpeg(img: np.ndarray, quality: int = 88) -> bytes:
 
 
 def write_outputs(s: Sampler, out_dir: str, title: str, t_on: float, t_off: float,
-                  nebulized: bool) -> Dict[str, str]:
-    """Film, time series and the two standing contact sheets for one camera."""
+                  nebulized: bool, times: Optional[Sequence[float]] = None) -> Dict[str, str]:
+    """Film, time series and the two standing contact sheets for one camera
+    (at ``times``, or a shot's standing moments)."""
     files = {}
     t, dfu, spt = s.arrays()
     name = f"{s.role}_timeseries.csv"
@@ -352,7 +455,7 @@ def write_outputs(s: Sampler, out_dir: str, title: str, t_on: float, t_off: floa
         return files
     files["film"] = write_film(s, out_dir, t_on, t_off, nebulized)
     for kind, diff in (("sheet", False), ("diff", True)):
-        img = compose(out_dir, s.role, None, diff=diff, title=title)
+        img = compose(out_dir, s.role, times, diff=diff, title=title)
         if img is not None:
             files[kind] = f"{s.role}_{kind}.jpg"
             with open(os.path.join(out_dir, files[kind]), "wb") as fh:
@@ -375,7 +478,9 @@ def _wait_recorders_idle(sessions: dict, timeout: float, abort: threading.Event)
 
 def run_shot(rig, spec: dict, out_dir: str, abort: threading.Event,
              log: Callable[[str], None] = lambda m: None,
-             pre_fire: Optional[Callable[[], Optional[dict]]] = None) -> dict:
+             pre_fire: Optional[Callable[[], Optional[dict]]] = None,
+             finish: Optional[threading.Event] = None,
+             live: Optional[dict] = None) -> dict:
     """Execute one shot (nebulize_s may be 0: a watch). Returns the shot record,
     also written to ``out_dir/shot.json``. Raises CannotStart when the shot
     cannot begin at all; the nebulizer is switched off on every exit path after
@@ -385,12 +490,24 @@ def run_shot(rig, spec: dict, out_dir: str, abort: threading.Event,
     wait for the recorders and the pre-roll (which together can take minutes).
     If it raises, nothing is fired: the capture is still filed, with
     ``refused``, and then that exception is re-raised. Whatever it returns is
-    kept as ``readiness_at_fire``."""
+    kept as ``readiness_at_fire``.
+
+    Ending early, the way a person watching would. ``post_s`` is the most the
+    shot will run after off, not a commitment:
+      * ``spec["until_quiet_s"]``: end once every camera in ``spec["quiet_on"]``
+        (default all) has shown nothing above its pre-roll threshold for that
+        long, measured from off at the earliest;
+      * ``finish`` (set by whoever is watching): end now and file normally.
+    ``record["ended"]`` says which: "full", "quiet", "observer", "aborted" or
+    "refused". ``live`` (a dict the caller holds) is kept current while the shot
+    runs: elapsed time, phase, and each camera's activity now."""
     os.makedirs(out_dir, exist_ok=True)
     pre = float(spec["pre_s"])
     neb = float(spec["nebulize_s"])
     post = float(spec["post_s"])
     hz = float(spec.get("sample_hz", 20.0))
+    quiet_s = spec.get("until_quiet_s")
+    quiet_s = float(quiet_s) if quiet_s else None
     title = spec.get("label") or os.path.basename(out_dir)
     warnings: List[str] = []
 
@@ -428,21 +545,40 @@ def run_shot(rig, spec: dict, out_dir: str, abort: threading.Event,
     for role, s in sessions.items():
         bit = int(getattr(s, "bit_depth", 8) or 8)
         r = rig.role(role) or {}
-        samplers[role] = Sampler(role, r.get("label", ""), 2 ** max(bit - 8, 0), s.to8)
+        samplers[role] = Sampler(role, r.get("label", ""), 2 ** max(bit - 8, 0), s.to8,
+                                 register=spec.get("register", True))
     last_idx = {role: -1 for role in sessions}
+    quiet_roles = [r for r in (spec.get("quiet_on") or list(sessions)) if r in samplers]
     t_on: Optional[float] = None
     t_off: Optional[float] = None
     t_end = pre + neb + post
     fired, aborted, error = False, False, ""
+    ended = "full"
     refused: Optional[BaseException] = None
     at_fire = None
     period = 1.0 / max(1.0, hz)
+
+    def publish(now: float) -> None:
+        if live is None:
+            return
+        phase = ("pre-roll" if not fired else "on" if t_off is not None and now < t_off
+                 else "after off")
+        qf = None
+        if fired and t_off is not None and quiet_roles:
+            qf = min(now - max(t_off, samplers[r].last_active or t_off) for r in quiet_roles)
+        live.update({"elapsed_s": round(now, 2), "phase": phase,
+                     "t_on": _round(t_on), "t_off": _round(t_off), "max_end_s": round(t_end, 2),
+                     "until_quiet_s": quiet_s, "quiet_for_s": _round(max(0.0, qf), 2)
+                     if qf is not None else None,
+                     "cameras": {r: dict(s.live) for r, s in samplers.items()}})
+
     try:
         while True:
             tick = perf_counter()
             now = tick - t0
             if abort.is_set():
                 aborted = True
+                ended = "aborted"
                 log("shot aborted")
                 break
             if not fired and now >= pre:
@@ -451,6 +587,7 @@ def run_shot(rig, spec: dict, out_dir: str, abort: threading.Event,
                         at_fire = pre_fire()
                     except Exception as exc:          # no-go: nothing is fired
                         refused = exc
+                        ended = "refused"
                         log(f"not fired: {exc}")
                         break
                 fired = True
@@ -466,6 +603,20 @@ def run_shot(rig, spec: dict, out_dir: str, abort: threading.Event,
                 t_end = t_off + post
                 for smp in samplers.values():
                     smp.t_on = t_on
+            if fired and finish is not None and finish.is_set():
+                ended = "observer"
+                t_end = now
+                log("ended by the observer")
+                break
+            if fired and quiet_s and t_off is not None and now >= t_off + quiet_s and (
+                    not spec.get("quiet_needs_event")
+                    or any(samplers[r].last_active is not None for r in quiet_roles)) and all(
+                    now - max(t_off, samplers[r].last_active or t_off) >= quiet_s
+                    for r in quiet_roles):
+                ended = "quiet"
+                t_end = now
+                log(f"quiet for {quiet_s:g} s: ended")
+                break
             if now >= t_end:
                 break
             for role, s in sessions.items():
@@ -479,12 +630,15 @@ def run_shot(rig, spec: dict, out_dir: str, abort: threading.Event,
                     samplers[role].add(ft, f.data)
                 except Exception as exc:          # a geometry change mid-shot, say
                     warnings.append(f"{role}: frame skipped ({exc})")
+            publish(now)
             time.sleep(max(0.0, period - (perf_counter() - tick)))
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
+        ended = "error"
         log(f"shot failed: {error}")
     finally:
-        if aborted or error:
+        if aborted or error or (ended == "observer" and t_off is not None
+                                and perf_counter() - t0 < t_off):
             rig.nebulizer_off()
         for role in recordings:
             try:
@@ -511,8 +665,9 @@ def run_shot(rig, spec: dict, out_dir: str, abort: threading.Event,
             "samples": n,
             "sample_hz": _round(n / dur, 1) if dur > 0 else None,
             "film_frames": len(smp.film),
-            "diffuse": summarize(t, dfu, t_on, t_off, t_end),
-            "spot": summarize(t, spt, t_on, t_off, t_end),
+            "drift_px": smp.drift_px(),               # scene slide by the end, native px
+            "diffuse": summarize(t, dfu, t_on, t_off, t_end, FLOORS["diffuse"]),
+            "spot": summarize(t, spt, t_on, t_off, t_end, FLOORS["spot"]),
             "recording": recordings.get(role),
             "files": files,
         }
@@ -520,9 +675,11 @@ def run_shot(rig, spec: dict, out_dir: str, abort: threading.Event,
         "label": spec.get("label", ""),
         "started": started,
         "spec": {k: spec[k] for k in ("pre_s", "nebulize_s", "post_s", "cameras",
-                                      "record", "sample_hz") if k in spec},
+                                      "record", "sample_hz", "until_quiet_s", "quiet_on")
+                 if k in spec},
         "timeline_s": {"nebulizer_on": _round(t_on), "nebulizer_off": _round(t_off),
                        "end": _round(t_end)},
+        "ended": ended,
         "aborted": aborted, "error": error, "warnings": warnings,
         "refused": None if refused is None else str(refused),
         "readiness_at_fire": at_fire,
@@ -537,6 +694,180 @@ def run_shot(rig, spec: dict, out_dir: str, abort: threading.Event,
         raise refused
     if error:
         raise RuntimeError(error)
+    return record
+
+
+# --------------------------------------------------------------- monitor --
+MONITOR_FRAMES = 3                                     # frames per snapshot
+MONITOR_MAX_MIN = 12 * 60
+MONITOR_SPOT_FLOOR_DN = 3.0                            # a point change smaller is noise
+
+
+def run_monitor(rig, spec: dict, out_dir: str, stop: threading.Event,
+                live: Optional[dict] = None,
+                log: Callable[[str], None] = lambda m: None) -> dict:
+    """Watch a long run the way a person glances over: every ``every_s`` take a
+    short snapshot of every camera (MONITOR_FRAMES frames), no video. Each
+    snapshot is compared with the first one ("since start") and with the one
+    before ("since last"); a camera is "changing" when the latter is above
+    5 sigma of the within-snapshot frame noise (or 0.3 DN). Runs until ``stop``
+    or ``minutes``. The film (one frame per snapshot per camera) is written in
+    the shot format, so a filmstrip works on it (rel="start")."""
+    os.makedirs(out_dir, exist_ok=True)
+    every = max(1.0, float(spec.get("every_s", 20.0)))
+    dur = min(float(spec.get("minutes", 60.0)), MONITOR_MAX_MIN) * 60.0
+    title = spec.get("label") or os.path.basename(out_dir)
+    sessions = {}
+    warnings: List[str] = []
+    for role in spec["cameras"]:
+        s = rig.session(role)
+        if s is None or not s.ok:
+            warnings.append(f"{role}: camera not available")
+        else:
+            sessions[role] = s
+    if not sessions:
+        raise CannotStart("none of the monitor's cameras is available")
+    samplers = {}
+    for role, s in sessions.items():
+        bit = int(getattr(s, "bit_depth", 8) or 8)
+        r = rig.role(role) or {}
+        # One film frame per snapshot: the film clock only lets a frame through
+        # every half interval.
+        samplers[role] = Sampler(role, r.get("label", ""), 2 ** max(bit - 8, 0), s.to8,
+                                 film_hz=2.0 / every)
+    last_idx = {role: -1 for role in sessions}
+    prev: Dict[str, np.ndarray] = {}
+    hist: Dict[str, List[tuple]] = {role: [] for role in sessions}
+    rows: List[dict] = []
+    started = datetime.now().astimezone().isoformat(timespec="milliseconds")
+    t0 = perf_counter()
+    t_first = None
+    ended = "full"
+    k = 0
+    while True:
+        if stop.is_set():
+            ended = "observer"
+            break
+        snap_t = perf_counter() - t0
+        if snap_t > dur:
+            break
+        got: Dict[str, List[np.ndarray]] = {r: [] for r in sessions}
+        deadline = perf_counter() + 2.0
+        while perf_counter() < deadline and any(len(v) < MONITOR_FRAMES for v in got.values()):
+            for role, s in sessions.items():
+                if len(got[role]) >= MONITOR_FRAMES:
+                    continue
+                f, idx = s.engine.latest()
+                if f is None or idx == last_idx[role]:
+                    continue
+                last_idx[role] = idx
+                t = perf_counter() - t0
+                try:
+                    samplers[role].add(t, f.data)
+                    got[role].append(samplers[role]._small(f.data))
+                except Exception as exc:
+                    warnings.append(f"{role}: frame skipped ({exc})")
+            time.sleep(0.02)
+        if t_first is None:
+            t_first = perf_counter() - t0             # the first snapshot is the reference
+            for smp in samplers.values():
+                smp.t_on = t_first
+        cond = {}
+        try:
+            sat = rig.saturation()
+            cond = {"p_mbar": sat.get("p_mbar"), "tsat_k": sat.get("tsat_k"),
+                    "walls": {n: w.get("t_k") for n, w in (sat.get("walls") or {}).items()}}
+        except Exception:
+            pass
+        row = {"k": k, "t": round(snap_t, 2), "conditions": cond, "cameras": {}}
+        for role, frames in got.items():
+            if not frames:
+                row["cameras"][role] = {"frames": 0}
+                continue
+            med = np.median(np.stack(frames), axis=0)
+            noise = 0.0
+            if len(frames) > 1:
+                noise = float(np.std([float(np.mean(np.abs(frames[i] - frames[i - 1])))
+                                      for i in range(1, len(frames))]))
+            thr = max(THRESH_SIGMA * noise, THRESH_FLOOR_DN)
+            c = {"frames": len(frames)}
+            smp = samplers[role]
+            if smp.B is not None:
+                # Against the first snapshot slid onto this one: drift is reported
+                # as drift, not counted as change.
+                base = smp.base_for(med, snap_t)
+                dd = _crop(med - base, smp.shift)
+                c["since_start"] = {"diffuse": _round(float(np.mean(np.abs(dd)))),
+                                    "spot": _round(float(cv2.GaussianBlur(
+                                        dd.astype(np.float32), (5, 5), 0).max())),
+                                    "drift_px": smp.drift_px()}
+            if role in prev:
+                pb, psh = align(prev[role], med, None, prev=None,
+                                max_step=REG_STEP_PX + REG_RATE_PX_S * every)
+                dl = _crop(med - pb, psh)
+                d = float(np.mean(np.abs(dl)))
+                sp = float(cv2.GaussianBlur(dl.astype(np.float32), (5, 5), 0).max())
+                c["since_last"] = {"diffuse": _round(d), "spot": _round(sp),
+                                   "drift_px": [round(psh[0] * smp.scale, 2),
+                                                round(psh[1] * smp.scale, 2)]}
+                # Changing = more than this camera usually changes between
+                # snapshots (drift, flicker, a moving scene), not merely more
+                # than the frame noise within one snapshot.
+                # Either a haze (the mean change) or a point (the brightest local
+                # change: one droplet barely moves the mean) out of the ordinary.
+                usual = hist[role][-10:]
+                if len(usual) < 2:                    # still learning what usual is
+                    c["changing"] = False
+                    c["learning"] = True
+                else:
+                    ud = float(np.median([u[0] for u in usual]))
+                    us = float(np.median([u[1] for u in usual]))
+                    c["changing"] = bool((d > thr and d > 3.0 * ud)
+                                         or (sp > MONITOR_SPOT_FLOOR_DN and sp > 3.0 * us))
+                hist[role].append((d, sp))
+            prev[role] = med
+            row["cameras"][role] = c
+        rows.append(row)
+        if live is not None:
+            live.update({"elapsed_s": round(snap_t, 1), "snapshots": k + 1,
+                         "every_s": every, "max_s": dur, "last": row,
+                         "changing": sorted(r for r, c in row["cameras"].items()
+                                            if c.get("changing"))})
+        k += 1
+        nxt = snap_t + every
+        if stop.wait(max(0.0, nxt - (perf_counter() - t0))):
+            ended = "observer"
+            break
+    t_end = perf_counter() - t0
+    t_ref = t_first if t_first is not None else 0.0
+    picks = [r["t"] for r in rows]
+    if len(picks) > 12:
+        picks = [picks[int(round(i * (len(picks) - 1) / 11))] for i in range(12)]
+    files = {}
+    for role, smp in samplers.items():
+        smp.finish()
+        try:
+            files[role] = write_outputs(smp, out_dir, title, t_ref, t_ref, False,
+                                        times=picks or None)
+        except Exception as exc:
+            warnings.append(f"{role}: outputs not written ({exc})")
+    with open(os.path.join(out_dir, "snapshots.json"), "w", encoding="utf-8") as fh:
+        json.dump(rows, fh, indent=1, default=str)
+    record = {"label": spec.get("label", ""), "started": started, "kind": "monitor",
+              "spec": {k2: spec[k2] for k2 in ("every_s", "minutes", "cameras") if k2 in spec},
+              "timeline_s": {"nebulizer_on": None, "nebulizer_off": None,
+                             "end": _round(t_end)},
+              "ended": ended, "snapshots": len(rows), "warnings": warnings,
+              "changing_at": [{"t": r["t"], "cameras": sorted(
+                  ro for ro, c in r["cameras"].items() if c.get("changing"))}
+                  for r in rows if any(c.get("changing") for c in r["cameras"].values())],
+              "conditions_first": rows[0]["conditions"] if rows else None,
+              "conditions_last": rows[-1]["conditions"] if rows else None,
+              "cameras": {r: {"camera": (rig.role(r) or {}).get("camera", r),
+                              "files": files.get(r, {})} for r in samplers}}
+    with open(os.path.join(out_dir, "shot.json"), "w", encoding="utf-8") as fh:
+        json.dump(record, fh, indent=1, default=str)
+    log(f"monitor ended ({ended}) after {len(rows)} snapshots")
     return record
 
 
@@ -566,4 +897,7 @@ def _lean(cond: dict) -> dict:
         "slow_ok": slow.get("ok"), "slow_error": slow.get("error"),
         "signals": {k: v.get("value") for k, v in (slow.get("signals") or {}).items()},
         "saturation": cond.get("saturation"),
+        # Whether the beam was being chopped, at what and locked to what:
+        # without it a record cannot be read against REF OUT on scope input E.
+        "chopper": cond.get("chopper"),
     }

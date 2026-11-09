@@ -9,3 +9,7 @@
 # for real hardware). Same deal as the generator: without these the /scope tab
 # still loads and explains itself, and --scope sim needs only numpy.
 -r picoscope-4824a/requirements.txt
+# The MC2000B optical chopper (fastapi/uvicorn for its page, already here; pyserial
+# optional: on Windows it has its own Win32 serial port). Without it the /chopper tab
+# still loads and explains itself, and --chopper sim needs nothing.
+-r thorlabs-mc2000b/requirements.txt

@@ -20,6 +20,13 @@ is filed with the conditions it was taken at.
               minutes      when the arming expires by itself
             Nebulizing for long enough puts xenon on the walls, which takes a
             procedure to undo, so the budget is the guard that matters.
+            Arming is the operator's "AI access" switch (one button on the
+            dashboard and on the Experiment tab, with the default limits).
+            It also VOUCHES for the conditions: readiness thresholds the
+            operator has not set stop blocking the AI while access is on.
+            Thresholds they did set still bind, and so do the built-in checks
+            (slow control answering, readings fresh and believable,
+            interlocks, liquid physically possible, generator ready).
             The operator's own burst needs no arming. It needs the operator
             key (experiment.py), and it may override a failed readiness check
             (the override is filed in the journal). Who is calling is decided
@@ -51,6 +58,11 @@ from . import shot as shotmod
 
 MAX_ARM_MIN = 12 * 60
 MAX_WATCH_S = 120.0
+# A burst ends this long after every camera has gone quiet (post_s is only the
+# most it runs): as soon as the event is over, the way a person watching would.
+QUIET_S = 3.0
+# Long runs are watched by snapshots this often, not by one long video.
+MONITOR_EVERY_S = 20.0
 
 
 def _now_iso() -> str:
@@ -81,7 +93,14 @@ class Bench:
         self.journal_path = os.path.join(root, "journal.jsonl")
         self._jlock = threading.Lock()
         self._abort = threading.Event()
+        self._finish = threading.Event()              # "seen enough": end and file
         self.current: Optional[str] = None
+        self._live: dict = {}                         # the running capture, as it runs
+        self.last_done: Optional[dict] = None         # how the last capture ended
+        self._mon_stop = threading.Event()
+        self._mon_thread: Optional[threading.Thread] = None
+        self._mon_live: dict = {}
+        self._mon_last: Optional[dict] = None
         defaults = (rig.config.get("bench") or {})
         self.defaults = {
             "minutes": float(defaults.get("arm_minutes", 60)),
@@ -90,7 +109,8 @@ class Bench:
             "min_gap_s": float(defaults.get("min_gap_s", 15)),
         }
         self.arm_state = {"until": 0.0, "max_burst_s": 0.0, "budget_s": 0.0,
-                          "min_gap_s": 0.0, "used_s": 0.0, "bursts": 0, "by": ""}
+                          "min_gap_s": 0.0, "used_s": 0.0, "bursts": 0, "by": "",
+                          "vouch": False}
         self.last_burst_end = 0.0
 
     # ---------------------------------------------------------------- arming --
@@ -98,6 +118,7 @@ class Bench:
         a = dict(self.arm_state)
         left = a["until"] - time.time()
         a["armed"] = left > 0
+        a["on"] = a["armed"]                          # "AI access" on the dashboard
         a["minutes_left"] = round(max(0.0, left) / 60.0, 1)
         a["budget_left_s"] = round(max(0.0, a["budget_s"] - a["used_s"]), 2)
         gap = self.last_burst_end + a["min_gap_s"] - time.time()
@@ -106,7 +127,7 @@ class Bench:
         return a
 
     def arm(self, minutes: float, max_burst_s: float, budget_s: float,
-            min_gap_s: float, by: str = "operator") -> dict:
+            min_gap_s: float, by: str = "operator", vouch: bool = True) -> dict:
         minutes, max_burst_s = float(minutes), float(max_burst_s)
         budget_s, min_gap_s = float(budget_s), float(min_gap_s)
         if minutes <= 0:
@@ -120,11 +141,42 @@ class Bench:
             raise ValueError("min_gap_s must be within 0-3600 s")
         self.arm_state = {"until": time.time() + min(minutes, MAX_ARM_MIN) * 60.0,
                           "max_burst_s": max_burst_s, "budget_s": budget_s,
-                          "min_gap_s": min_gap_s, "used_s": 0.0, "bursts": 0, "by": by}
-        self.journal("arm", by, text=(f"AI bursts armed for {minutes:g} min: up to "
+                          "min_gap_s": min_gap_s, "used_s": 0.0, "bursts": 0, "by": by,
+                          "vouch": bool(vouch)}
+        self.journal("arm", by, text=(f"AI access on for {minutes:g} min: bursts up to "
                                       f"{max_burst_s:g} s each, {budget_s:g} s in all, "
-                                      f"{min_gap_s:g} s apart"))
+                                      f"{min_gap_s:g} s apart"
+                                      + ("; the operator vouches for unset thresholds"
+                                         if vouch else "")))
         return self.arming()
+
+    def vouched(self, ready: dict) -> bool:
+        """True when the only thing keeping ``ready`` from READY is thresholds the
+        operator has not set, and their AI access (with vouching) is on. A check
+        that fails, built in or set, is never vouched for."""
+        a = self.arming()
+        return bool(a["armed"] and a.get("vouch") and not ready.get("ready")
+                    and not ready.get("failing") and ready.get("unset"))
+
+    def ai_may_fire(self, ready: dict) -> bool:
+        return bool(ready.get("ready")) or self.vouched(ready)
+
+    def ai_verdict(self, ready: dict) -> dict:
+        """May the AI burst right now, and if not, why: arming, limits, readiness."""
+        try:
+            self._check_ai_burst(min(0.1, self.arming()["max_burst_s"] or 0.1))
+        except NotArmed as exc:
+            return {"allowed": False, "why": str(exc)}
+        if ready.get("ready"):
+            return {"allowed": True, "why": "AI access on and the rig is READY"}
+        if self.vouched(ready):
+            return {"allowed": True,
+                    "why": "AI access on; the operator vouches for the thresholds they "
+                           "have not set (" + ", ".join(ready.get("unset") or []) + "), "
+                           "and every built-in check passes"}
+        return {"allowed": False,
+                "why": "not ready: " + ", ".join(ready.get("failing") or [])
+                       + (" failing" if ready.get("failing") else "")}
 
     def disarm(self, by: str = "operator") -> dict:
         was = self.arming()
@@ -145,8 +197,9 @@ class Bench:
     def _check_ai_burst(self, seconds: float) -> None:
         a = self.arming()
         if not a["armed"]:
-            raise NotArmed("AI bursts are not armed. Ask the operator to arm them on "
-                           "the Experiment tab (they choose the limits).")
+            raise NotArmed("AI bursts are not armed: AI access is off. Ask the operator "
+                           "to turn on AI access (the button on the dashboard, or arm "
+                           "on the Experiment tab with their own limits).")
         if seconds > a["max_burst_s"] + 1e-9:
             raise NotArmed(f"{seconds:g} s is longer than the armed maximum of "
                            f"{a['max_burst_s']:g} s per burst")
@@ -161,7 +214,9 @@ class Bench:
     def burst(self, nebulize_s: float, *, operator: bool = False, override: bool = False,
               pre_s: float = 1.5, post_s: float = 12.0,
               cameras: Optional[List[str]] = None, record: bool = True,
-              note: str = "") -> dict:
+              note: str = "", wait: bool = True,
+              until_quiet_s: Optional[float] = QUIET_S,
+              quiet_on: Optional[List[str]] = None) -> dict:
         """One burst. ``operator`` must come from a verified operator key, never
         from what the request says about itself. The AI needs arming and a
         READY rig; the operator needs a READY rig unless ``override``.
@@ -180,7 +235,7 @@ class Bench:
             ready = self.rig.readiness()
             if not operator:
                 self._check_ai_burst(nebulize_s)
-                if not ready["ready"]:
+                if not self.ai_may_fire(ready):
                     raise NotReady(ready)
                 if spend:
                     self.arm_state["used_s"] += nebulize_s
@@ -188,27 +243,36 @@ class Bench:
             elif not ready["ready"] and not override:
                 raise NotReady(ready)
             if spend:
-                decided.update(ready, override=bool(operator and not ready["ready"]))
+                decided.update(ready, override=bool(operator and not ready["ready"]),
+                               vouched=bool(not operator and not ready["ready"]))
             return ready
 
         return self._capture("burst", nebulize_s, by="operator" if operator else "ai",
                              pre_s=pre_s, post_s=post_s, cameras=cameras, record=record,
                              note=note, gate=lambda: check(False),
-                             pre_fire=lambda: check(True), decided=decided)
+                             pre_fire=lambda: check(True), decided=decided, wait=wait,
+                             until_quiet_s=until_quiet_s, quiet_on=quiet_on)
 
     def watch(self, seconds: float, *, operator: bool = False,
               cameras: Optional[List[str]] = None, record: bool = False,
-              note: str = "") -> dict:
+              note: str = "", wait: bool = True, until_quiet_s: Optional[float] = None,
+              quiet_on: Optional[List[str]] = None) -> dict:
+        """A capture with nothing fired. With ``until_quiet_s`` it ends that long
+        after the last thing seen, but only once something has been seen: a
+        watch is usually waiting for the operator's hand burst."""
         seconds = float(seconds)
         if not 2.0 <= seconds <= MAX_WATCH_S:
             raise ValueError(f"watch for 2-{MAX_WATCH_S:g} s")
         return self._capture("watch", 0.0, by="operator" if operator else "ai",
                              pre_s=1.0, post_s=seconds - 1.0, cameras=cameras,
-                             record=record, note=note)
+                             record=record, note=note, wait=wait,
+                             until_quiet_s=until_quiet_s, quiet_on=quiet_on)
 
     def _capture(self, kind: str, neb: float, *, by: str, pre_s: float, post_s: float,
                  cameras, record: bool, note: str, gate=None, pre_fire=None,
-                 decided: Optional[dict] = None) -> dict:
+                 decided: Optional[dict] = None, wait: bool = True,
+                 until_quiet_s: Optional[float] = None,
+                 quiet_on: Optional[List[str]] = None) -> dict:
         roles = [r.get("role") for r in self.rig.roles]
         cams = list(cameras) if cameras else roles
         bad = [c for c in cams if c not in roles]
@@ -216,6 +280,11 @@ class Bench:
             raise ValueError(f"unknown camera role(s) {bad}; roles: {roles}")
         if not 0.5 <= float(pre_s) <= 10 or not 0 <= float(post_s) <= MAX_WATCH_S:
             raise ValueError("pre_s within 0.5-10 s, post_s within 0-120 s")
+        bad = [c for c in (quiet_on or []) if c not in cams]
+        if bad:
+            raise ValueError(f"quiet_on names camera(s) not in this capture: {bad}")
+        if until_quiet_s is not None and not 0.5 <= float(until_quiet_s) <= MAX_WATCH_S:
+            raise ValueError("until_quiet_s within 0.5-120 s (or none: run to post_s)")
         if not self.rig.action_lock.acquire(blocking=False):
             raise Busy("busy: a run list or another capture is using the cameras and "
                        "nebulizer; try again when it finishes")
@@ -224,22 +293,56 @@ class Bench:
             # capture, so a stop pressed while the checks below run is neither
             # wiped nor reported as "nothing running".
             self._abort.clear()
+            self._finish.clear()
             oid = datetime.now().strftime(f"{kind}_%Y%m%d_%H%M%S")
             out = os.path.join(self.obs_root, oid)
             self.current = oid
+            self._live = {"id": oid, "kind": kind, "by": by, "note": note,
+                          "started": _now_iso(), "phase": "starting"}
             # Checked under the lock, so two requests cannot both pass a check
             # that only one of them may.
             if gate is not None:
                 gate()
             spec = {"pre_s": float(pre_s), "nebulize_s": neb, "post_s": float(post_s),
                     "cameras": cams, "record": bool(record), "sample_hz": 20.0,
-                    "label": oid}
+                    "label": oid, "until_quiet_s": until_quiet_s, "quiet_on": quiet_on,
+                    "quiet_needs_event": kind == "watch"}
+        except BaseException:
+            self.current = None
+            self.rig.action_lock.release()
+            raise
+        if wait:
+            return self._run(kind, oid, out, spec, by, note, pre_fire, decided)
+
+        def background():
             try:
-                rec = shotmod.run_shot(self.rig, spec, out, self._abort, pre_fire=pre_fire)
+                self._run(kind, oid, out, spec, by, note, pre_fire, decided)
+            except Exception:                         # _run filed it in last_done
+                pass
+
+        threading.Thread(target=background, name=f"bench-{oid}", daemon=True).start()
+        return {"id": oid, "kind": kind, "by": by, "running": True,
+                "max_s": round(float(pre_s) + neb + float(post_s), 2),
+                "until_quiet_s": until_quiet_s}
+
+    def _run(self, kind: str, oid: str, out: str, spec: dict, by: str, note: str,
+             pre_fire, decided: Optional[dict]) -> dict:
+        """Run a capture that _capture has claimed (the lock is held) and file it.
+        Releases the lock however it ends; the outcome lands in ``last_done``."""
+        try:
+            try:
+                rec = shotmod.run_shot(self.rig, spec, out, self._abort, pre_fire=pre_fire,
+                                       finish=self._finish, live=self._live)
             except (NotReady, NotArmed) as exc:
                 # Refused at the instant of firing: nothing fired, nothing spent.
                 self.journal("refused", by, obs=oid,
                              text=f"{kind} not fired: {exc}")
+                self.last_done = {"id": oid, "kind": kind, "by": by, "ended": "refused",
+                                  "error": str(exc)}
+                raise
+            except Exception as exc:
+                self.last_done = {"id": oid, "kind": kind, "by": by, "ended": "error",
+                                  "error": f"{type(exc).__name__}: {exc}"}
                 raise
             finally:
                 if kind == "burst" and decided:
@@ -250,11 +353,15 @@ class Bench:
                                     "failing": decided.get("failing"),
                                     "unset": decided.get("unset"),
                                     "override": bool(decided.get("override")),
+                                    "vouched": bool(decided.get("vouched")),
                                     "checked": "at firing",
                                     "summary": decided.get("summary")}
             with open(os.path.join(out, "shot.json"), "w", encoding="utf-8") as fh:
                 json.dump(rec, fh, indent=1, default=str)
             self.journal(kind, by, obs=oid, text=note, record=rec)
+            self.last_done = {"id": oid, "kind": kind, "by": by, "ended": rec.get("ended"),
+                              "end_s": (rec.get("timeline_s") or {}).get("end"),
+                              "metrics": shotmod.digest(rec), "error": None}
             return rec
         finally:
             self.current = None
@@ -262,7 +369,128 @@ class Bench:
 
     def stop(self) -> None:
         self._abort.set()
+        self._mon_stop.set()
         self.rig.nebulizer_off()
+
+    def finish(self) -> bool:
+        """End the running capture now and file it normally (not aborted): the
+        observer has seen enough. True when something was running."""
+        running = self.current is not None
+        self._finish.set()
+        return running
+
+    def live(self) -> dict:
+        """What a person glancing over would want: the running capture (phase,
+        elapsed, each camera's activity now and how long all have been quiet),
+        the last one's outcome, and any monitor."""
+        cur = dict(self._live) if self.current else None
+        return {"capturing": self.current, "capture": cur, "last": self.last_done,
+                "monitor": self.monitor_status()}
+
+    # -------------------------------------------------------------- monitor --
+    def monitor_start(self, minutes: float = 30.0, every_s: float = MONITOR_EVERY_S,
+                      cameras: Optional[List[str]] = None, by: str = "ai",
+                      note: str = "") -> dict:
+        """Snapshots of every camera every ``every_s`` for a run of minutes or
+        more, without video (shot.run_monitor). Runs beside bursts: it only
+        reads frames, so it does not take the action lock."""
+        if self._mon_thread is not None and self._mon_thread.is_alive():
+            raise Busy(f"a monitor is already running ({self._mon_live.get('id')}); "
+                       "stop it first")
+        minutes, every_s = float(minutes), float(every_s)
+        if not 0 < minutes <= shotmod.MONITOR_MAX_MIN:
+            raise ValueError(f"minutes within 0-{shotmod.MONITOR_MAX_MIN}")
+        if not 1.0 <= every_s <= 600:
+            raise ValueError("every_s within 1-600 s")
+        roles = [r.get("role") for r in self.rig.roles]
+        cams = list(cameras) if cameras else roles
+        bad = [c for c in cams if c not in roles]
+        if bad:
+            raise ValueError(f"unknown camera role(s) {bad}; roles: {roles}")
+        oid = datetime.now().strftime("monitor_%Y%m%d_%H%M%S")
+        out = os.path.join(self.obs_root, oid)
+        spec = {"every_s": every_s, "minutes": minutes, "cameras": cams, "label": oid}
+        self._mon_stop.clear()
+        self._mon_live = {"id": oid, "by": by, "note": note, "started": _now_iso(),
+                          "every_s": every_s, "minutes": minutes}
+
+        def run():
+            try:
+                rec = shotmod.run_monitor(self.rig, spec, out, self._mon_stop,
+                                          live=self._mon_live)
+                rec.update({"id": oid, "by": by, "note": note})
+                with open(os.path.join(out, "shot.json"), "w", encoding="utf-8") as fh:
+                    json.dump(rec, fh, indent=1, default=str)
+                ch = rec.get("changing_at") or []
+                summary = (f"monitor: {rec.get('snapshots')} snapshots every {every_s:g} s, "
+                           f"ended {rec.get('ended')}; "
+                           + (f"cameras changing at {len(ch)} snapshot(s), first at "
+                              f"{ch[0]['t']:g} s ({', '.join(ch[0]['cameras'])})"
+                              if ch else "no camera changing between snapshots"))
+                self.journal("monitor", by, obs=oid,
+                             text=(note + " | " if note else "") + summary)
+                self._mon_last = {"id": oid, "ended": rec.get("ended"),
+                                  "snapshots": rec.get("snapshots"), "summary": summary,
+                                  "error": None}
+            except Exception as exc:
+                self._mon_last = {"id": oid, "ended": "error",
+                                  "error": f"{type(exc).__name__}: {exc}"}
+
+        self._mon_thread = threading.Thread(target=run, name=f"bench-{oid}", daemon=True)
+        self._mon_thread.start()
+        return {"id": oid, "running": True, "every_s": every_s, "minutes": minutes,
+                "cameras": cams}
+
+    def monitor_stop(self) -> dict:
+        self._mon_stop.set()
+        th = self._mon_thread
+        if th is not None:
+            th.join(timeout=10)
+        return self.monitor_status()
+
+    def monitor_status(self) -> dict:
+        running = self._mon_thread is not None and self._mon_thread.is_alive()
+        return {"running": running, "live": dict(self._mon_live) if running else None,
+                "last": self._mon_last}
+
+    # --------------------------------------------------------------- glance --
+    def glance_jpeg(self, width: int = 400) -> Optional[bytes]:
+        """Every camera now, in one picture, each labelled with what the running
+        capture or monitor says about it: the thing to look at every few seconds."""
+        import cv2
+        import numpy as np
+        cap = self._live if self.current else None
+        mon = self._mon_live if self.monitor_status()["running"] else None
+        tiles, labels = [], []
+        for r in self.rig.roles:
+            role = r.get("role")
+            img = self.rig.look_image(role, width=int(width))
+            if img is None:
+                img = np.full((int(width * 0.75), int(width), 3), 30, np.uint8)
+            lab = role
+            c = ((cap or {}).get("cameras") or {}).get(role)
+            if c:
+                lab += (f"  {'ACTIVE' if c.get('active') else 'quiet'}  "
+                        f"spot {c.get('spot')}  haze {c.get('diffuse')} DN")
+            elif mon:
+                m = (((mon.get("last") or {}).get("cameras") or {}).get(role) or {})
+                sl = m.get("since_last") or {}
+                lab += (f"  {'CHANGING' if m.get('changing') else 'steady'}  "
+                        f"since last: haze {sl.get('diffuse')} DN")
+            tiles.append(img)
+            labels.append(lab)
+        if not tiles:
+            return None
+        if cap:
+            head = (f"{cap.get('id')}  {cap.get('phase')}  t={cap.get('elapsed_s')} s  "
+                    f"quiet for {cap.get('quiet_for_s')} s")
+        elif mon:
+            head = (f"{mon.get('id')}  snapshot {mon.get('snapshots')}  "
+                    f"t={mon.get('elapsed_s')} s  changing: {mon.get('changing') or 'none'}")
+        else:
+            head = "nothing capturing"
+        head += "  " + datetime.now().strftime("%H:%M:%S")
+        return shotmod.jpeg(shotmod._grid(tiles, labels, head, 2))
 
     # -------------------------------------------------------------- journal --
     def journal(self, kind: str, by: str, *, text: str = "", obs: Optional[str] = None,

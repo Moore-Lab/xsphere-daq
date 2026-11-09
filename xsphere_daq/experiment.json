@@ -11,7 +11,8 @@
     {"role": "closeup", "camera": "zelux-32943", "label": "trap close-up"},
     {"role": "wide", "camera": "zelux-29559", "label": "wide view of the trap"},
     {"role": "topdown", "camera": "zelux-35969", "label": "top-down"},
-    {"role": "scatter", "camera": "ids-4103060588", "label": "beam scattered off the droplet"}
+    {"role": "scatter", "camera": "ids-4103060588", "label": "beam scattered off the droplet"},
+    {"role": "qpdview", "camera": "ids-4103060615", "label": "what the QPD sees (after the iris)"}
   ],
 
   "nebulizer": {
@@ -134,6 +135,6 @@
     "post_s": 15.0,
     "record": true,
     "sample_hz": 20.0,
-    "cameras": ["closeup", "wide", "topdown", "scatter"]
+    "cameras": ["closeup", "wide", "topdown", "scatter", "qpdview"]
   }
 }

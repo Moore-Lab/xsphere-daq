@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laser power</title>
+<link rel="stylesheet" href="static/laser.css">
+</head>
+<body>
+
+<header>
+  <b>Laser power</b>
+  <span class="sub">Mephisto pump current via DG822 #2 &rarr; MOD IN</span>
+  <span class="status" id="status">connecting&hellip;</span>
+</header>
+
+<div id="unavailable" class="unavailable" hidden></div>
+
+<main id="main" hidden>
+
+  <section class="readout">
+    <div class="big">
+      <span id="amps">&mdash;</span><span class="unit">A</span>
+    </div>
+    <div class="sub" id="volts">&mdash; V on MOD IN</div>
+    <div class="meter"><div class="fill" id="fill"></div>
+      <div class="ticks"><span>0 A</span><span>1 A</span><span>2 A</span></div>
+    </div>
+    <div class="flags">
+      <span class="flag" id="f-out">output</span>
+      <span class="flag" id="f-ramp">ramping</span>
+      <span class="flag" id="f-arm">armed</span>
+    </div>
+  </section>
+
+  <section class="controls">
+    <div class="row">
+      <button id="btn-off" class="off">Laser OFF</button>
+      <span class="sub">ramps to &minus;10 V &middot; never needs arming</span>
+    </div>
+
+    <div class="row">
+      <button id="btn-arm" class="arm">Enable control</button>
+      <span class="sub" id="armnote">locked &mdash; levels cannot be commanded</span>
+    </div>
+
+    <div class="row set">
+      <label>Set current
+        <input id="amps-in" type="number" step="0.01" min="0" max="2" value="1.00">
+      </label>
+      <span class="sub" id="preview">&nbsp;</span>
+      <button id="btn-set">Go</button>
+    </div>
+    <div class="quick" id="quick"></div>
+  </section>
+
+  <details class="cfg" id="rails" open>
+    <summary>Guard rails</summary>
+    <div class="sub">What this page will command at all. The ceiling is pushed
+      into the generator's own channel reservation, so the instrument refuses
+      to go above it too &mdash; not just this page. The floor is a software
+      limit; <b>Laser OFF ignores both</b>.</div>
+    <div class="row">
+      <label>Min
+        <input id="lim-min-a" type="number" step="0.01" min="0" max="2" value="0.00">
+      </label>
+      <span class="sub">A</span>
+      <label>Max
+        <input id="lim-max-a" type="number" step="0.01" min="0" max="2" value="2.00">
+      </label>
+      <span class="sub">A</span>
+      <button id="btn-lim" class="ghost">Set rails</button>
+    </div>
+    <div class="sub" id="limnote"></div>
+  </details>
+
+  <section class="notes" id="notes"></section>
+
+  <details class="cfg">
+    <summary>Configuration</summary>
+    <div class="row">
+      <label>Front-panel dial
+        <input id="fp-in" type="number" step="0.001" min="0" max="2" value="1.000">
+      </label>
+      <button id="btn-fp" class="ghost">Set</button>
+      <span class="sub">The 10-turn Injection Current dial. The software cannot
+        read it &mdash; this is what you tell it, and every current here depends
+        on it. Changing it does not move the laser.</span>
+    </div>
+    <div class="row">
+      <label>Slew rate
+        <input id="slew-in" type="number" step="1" min="0.1" max="100" value="20">
+      </label>
+      <span class="sub">V/s &nbsp;(<span id="slew-a">2.0</span> A/s)</span>
+      <button id="btn-slew" class="ghost">Set</button>
+    </div>
+    <div class="sub" id="slewnote"></div>
+  </details>
+
+  <section class="hazard">
+    <b>Zero volts is not off.</b>
+    With the dial at <span id="hz-fp">1.000</span>&nbsp;A, MOD IN at 0&nbsp;V is
+    <span id="hz-a">1.000</span>&nbsp;A &mdash; the laser at that current. So an
+    output that stops, a generator that reboots, or a USB cable pulled all mean
+    the laser <em>comes on</em>, not off. The generator's output is deliberately
+    left ON holding &minus;10&nbsp;V, and the panel parks it there on shutdown
+    rather than switching it off.
+    <b>The laser's own OFF button and its interlock remain the only true off.</b>
+  </section>
+
+  <p class="sub gen">
+    The underlying generator page for this second DG822:
+    <a id="genlink" href="generator/">open</a>
+  </p>
+
+</main>
+
+<script src="static/laser.js"></script>
+</body>
+</html>

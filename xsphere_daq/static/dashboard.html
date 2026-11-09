@@ -26,15 +26,39 @@ if (window.parent !== window) document.documentElement.classList.add("embedded")
       <span class="sub">dashboard</span>
       <span id="status"></span>
       <span class="spacer"></span>
+      <!-- The operator's "AI access" switch (experiment.py /api/access): the
+           Experiment tab's widget, rendered here by access.js. Empty on a panel
+           without the experiment surface. -->
+      <span id="ai-access"></span>
+      <button id="addcambtn" class="ghost tiny"
+              title="add a camera to the panel">+ camera</button>
       <button id="arrange" class="ghost tiny"
               title="hide, show and reorder tiles">arrange</button>
       <button id="sidetoggle" class="icon" title="hide the controls column"
               aria-label="hide the controls column">&raquo;</button>
     </div>
     <div id="arrangehelp" hidden>
-      Use &#9664; &#9654; to move a tile and &#10005; to hide it. The layout is saved in
-      this browser.
+      Use &#9664; &#9654; to move a tile and &#8722; to hide it from this dashboard
+      (the camera stays in the panel). The layout is saved in this browser.
       <div id="hiddenlist"></div>
+    </div>
+    <!-- Adding a camera changes the panel's roster for every page, unlike
+         arrange, which only changes what this browser shows. -->
+    <div id="addcam" hidden>
+      <div class="addrow">
+        <input type="text" id="addtok" list="addtoks" placeholder="zelux:32943"
+               aria-label="camera to add: driver, or driver:SERIAL"
+               autocomplete="off" spellcheck="false">
+        <button id="addgo" class="tiny">add</button>
+        <button id="addscan" class="ghost tiny"
+                title="list the cameras attached to this PC">scan</button>
+      </div>
+      <datalist id="addtoks"></datalist>
+      <div class="addhint">A driver, then the unit's serial: <code>zelux:SERIAL</code>,
+        <code>ids:SERIAL</code>, or <code>sim</code> for a test camera.
+        <b>scan</b> lists what is plugged in.</div>
+      <div id="addfound"></div>
+      <div id="addmsg"></div>
     </div>
     <div id="panels"></div>
   </aside>
@@ -42,5 +66,6 @@ if (window.parent !== window) document.documentElement.classList.add("embedded")
 
 <div id="toast"></div>
 <script src="dashboard.js"></script>
+<script src="../experiment/static/access.js" defer></script>
 </body>
 </html>

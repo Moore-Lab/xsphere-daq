@@ -31,6 +31,11 @@ const RIGOL_URL = ROOT + "/rigol/";                   // mounted DG822 generator
 const SCOPE_URL = ROOT + "/scope/";                   // mounted PicoScope 4824A
 const DASH_URL = ROOT + "/static/dashboard.html";     // every camera + generator
 const RUNS_URL = ROOT + "/experiment/";              // run lists: plan, approve, run
+const CHOPPER_URL = ROOT + "/chopper/";               // mounted MC2000B optical chopper
+const LASER_URL = ROOT + "/laser/";                   // Mephisto pump current (DG822 #2)
+const WFG_URL = ROOT + "/wfg/";                       // Rigol DG1022Z: arbitrary waveforms
+const KCUBE_URL = ROOT + "/kcube/";                   // Thorlabs KPA101 K-Cubes (QPD aligners)
+const TIMELAPSE_URL = ROOT + "/static/timelapse.html"; // archive, timelapse all, record all
 const POLL_MS = 2000;
 const RAIL_KEY = "xsphere.rail.collapsed";
 
@@ -964,6 +969,33 @@ function addCamEntry(name) {
                     label: name, url: camUrl(name) });
 }
 
+/* A camera REMOVED from the roster (the dashboard's ✕) leaves the rail, its
+   pane and the Home grid. This is the only way a camera entry goes: one that
+   merely drops is still configured, so it keeps its place, greyed (see the
+   header). Its popped-out window goes too — the page in it has nothing left to
+   talk to, and a re-added camera would otherwise adopt a dead window. */
+function dropCamEntry(name) {
+  const id = "cam/" + name;
+  const e = entries.get(id);
+  if (e) {
+    destroyIframe(e);
+    if (e.popTimer) { clearInterval(e.popTimer); e.popTimer = null; }
+    const w = livePopup(id);
+    if (w) { try { w.close(); } catch (err) { } }
+    popups.delete(id);
+    e.el.remove();
+    e.pane.remove();
+    entries.delete(id);
+    if (activeId === id) activate("home");
+  }
+  const card = cards[name];
+  if (card) {
+    card.root.querySelectorAll("img").forEach(img => img.removeAttribute("src"));
+    card.root.remove();
+    delete cards[name];
+  }
+}
+
 async function refresh() {
   const seq = ++refreshSeq;
   let list;
@@ -997,6 +1029,13 @@ async function refresh() {
   pollFails = 0;
   if (stale) { stale = false; document.body.classList.remove("stale"); }
   lastList = list;
+  // Only a successful poll gets here, so a camera missing from it has been
+  // removed from the roster, not lost to a blip.
+  const listed = new Set(list.map(c => c.name));
+  for (const name of Object.keys(cards)) if (!listed.has(name)) dropCamEntry(name);
+  for (const e of [...entries.values()]) {
+    if (e.kind === "cam" && !listed.has(e.label)) dropCamEntry(e.label);
+  }
   const grid = $("camgrid");
   if (grid.firstElementChild && grid.firstElementChild.classList.contains("muted")) {
     grid.innerHTML = "";
@@ -1160,6 +1199,29 @@ addEntry({ id: "scope", kind: "scope", group: "Subsystems",
 // and run lists. Last, so no learnt Alt+digit moves.
 addEntry({ id: "runs", kind: "runs", group: "Subsystems",
            label: "Experiment", url: RUNS_URL, icon: "&#9776;" });
+// Last, for the reason every entry above was added last: Alt+digit follows
+// visual order. The glyph is a half-filled disc, a blade half across a beam.
+addEntry({ id: "chopper", kind: "chopper", group: "Subsystems",
+           label: "Chopper MC2000B", url: CHOPPER_URL, icon: "&#9680;" });
+// The laser's pump current, on the second DG822. Its own entry rather than a
+// page inside the Rigol tab: that tab is one generator's session, and this is
+// a different instrument with laser-shaped controls. The second generator's
+// ordinary DG822 page lives under it at /laser/generator.
+addEntry({ id: "laser", kind: "laser", group: "Subsystems",
+           label: "Laser power", url: LASER_URL, icon: "&#9788;" });
+// The DG1022Z: DC, sine, Dirac combs and band-limited noise. The same CH1 the
+// laser card drives, seen as volts and waveforms rather than amps.
+addEntry({ id: "wfg", kind: "wfg", group: "Subsystems",
+           label: "Waveforms DG1022Z", url: WFG_URL, icon: "&#8767;" });
+// The KPA101 K-Cubes, one card per quadrant diode. Last, so no learnt Alt+digit
+// moves. The glyph is a circled plus: a detector cut into four quadrants.
+addEntry({ id: "kcube", kind: "kcube", group: "Subsystems",
+           label: "K-Cube KPA101", url: KCUBE_URL, icon: "&#8853;" });
+// The cameras' long record: the always-on archive (every camera at 1 Hz onto
+// D:), timelapse all, record all, and the storage they fill. Rig-wide, but
+// last, so no learnt Alt+digit moves. The glyph is the timelapse pill's clock.
+addEntry({ id: "timelapse", kind: "timelapse", group: "Subsystems",
+           label: "Timelapse & archive", url: TIMELAPSE_URL, icon: "&#9716;" });
 
 window.addEventListener("hashchange", () => {
   const id = location.hash.slice(1);

@@ -5,7 +5,9 @@ this `import xsphere_daq` fails when the suite is run from anywhere.
 `xsphere_daq.panel` then wires the submodule paths (camera dock, generator,
 scope) itself, so nothing else needs to be arranged here.
 """
+import atexit
 import os
+import shutil
 import sys
 import tempfile
 
@@ -17,3 +19,8 @@ if ROOT not in sys.path:
 # Keep it out of the real one in ~/.xsphere, which the running rig's panel uses.
 os.environ.setdefault("XSPHERE_OPERATOR_KEY_FILE",
                       os.path.join(tempfile.gettempdir(), "xsphere-test", "operator.key"))
+
+# A panel whose lifespan runs starts the camera archive. Point it at a temp
+# root, never the real D:\xsphere-data (camera_dock/archive.py).
+os.environ["XSPHERE_DATA_ROOT"] = _DATA = tempfile.mkdtemp(prefix="xsphere-data-test-")
+atexit.register(shutil.rmtree, _DATA, ignore_errors=True)

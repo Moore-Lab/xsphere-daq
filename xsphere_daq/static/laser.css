@@ -1,0 +1,99 @@
+/* Laser power pane — same visual language as the xsphere-daq shell
+   (xsphere_daq/static/shell.css). */
+
+html, body { height: 100%; }
+body { margin:0; background:#111; color:#ddd; font-family:system-ui,sans-serif;
+       font-size:14px; }
+
+header { padding:8px 14px; background:#000; display:flex; align-items:center;
+         gap:10px; flex-wrap:wrap; }
+header b { font-size:16px; }
+.sub { color:#888; font-size:12px; }
+.status { color:#7cf; font-size:12px; margin-left:auto; }
+.status.err { color:#c77; }
+.status.busy { color:#fd8; }
+a { color:#8cf; }
+
+button { background:#264; color:#dfd; border:1px solid #486; border-radius:4px;
+         padding:6px 12px; cursor:pointer; font-size:13px; }
+button:hover:not(:disabled) { background:#386; }
+button:disabled { opacity:.45; cursor:default; }
+button.ghost { background:#222; color:#bbb; border-color:#444; }
+button.ghost:hover:not(:disabled) { background:#333; }
+:focus-visible { outline:2px solid #4a8; outline-offset:1px; }
+
+input { background:#1a1a1a; color:#ddd; border:1px solid #444; border-radius:4px;
+        padding:5px 7px; font-size:14px; font-family:inherit; width:7em; }
+input:focus { border-color:#4a8; }
+label { display:inline-flex; align-items:center; gap:7px; color:#999;
+        font-size:12px; }
+
+main { padding:12px 16px 28px; max-width:760px; }
+section { margin-bottom:16px; }
+.row { display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+       margin-bottom:9px; }
+
+/* ------------------------------------------------------------- readout */
+.readout { background:#161616; border:1px solid #262626; border-radius:8px;
+           padding:14px 16px; }
+.big { font-size:46px; line-height:1; font-variant-numeric:tabular-nums;
+       color:#fd8; font-weight:600; }
+.big .unit { font-size:20px; color:#997; margin-left:6px; font-weight:400; }
+.big.off { color:#6a6a6a; }
+.readout .sub { margin-top:4px; }
+
+.meter { margin-top:12px; }
+.meter .fill { height:8px; border-radius:4px;
+               background:linear-gradient(90deg,#363,#fd8,#f86);
+               background-size:calc(100% * var(--span,1)) 100%;
+               background-repeat:no-repeat;
+               width:0%; transition:width .18s linear;
+               box-shadow:0 0 0 1px #2a2a2a inset; }
+.meter { background:#0c0c0c; border-radius:4px; padding:0; }
+.meter > .fill { min-width:2px; }
+.ticks { display:flex; justify-content:space-between; color:#666;
+         font-size:11px; margin-top:3px; }
+
+.flags { display:flex; gap:8px; margin-top:12px; }
+.flag { font-size:11px; border-radius:10px; padding:2px 9px; background:#1c1c1c;
+        border:1px solid #333; color:#666; }
+.flag.on { background:#143; border-color:#386; color:#9e9; }
+.flag.warn { background:#3a2a14; border-color:#a83; color:#fd8; }
+.flag.hot { background:#3a1414; border-color:#a33; color:#fbb; }
+
+/* ------------------------------------------------------------ controls */
+.controls { background:#141414; border:1px solid #242424; border-radius:8px;
+            padding:13px 16px 9px; }
+button.off { background:#622; border-color:#a55; color:#fdd; font-size:15px;
+             padding:9px 20px; font-weight:600; }
+button.off:hover:not(:disabled) { background:#833; }
+button.arm { background:#3a2a14; border-color:#a83; color:#fd8; }
+button.arm:hover:not(:disabled) { background:#4a3518; }
+button.arm.on { background:#143; border-color:#386; color:#9e9; }
+.set input { width:6em; font-size:16px; }
+
+.quick { display:flex; gap:6px; flex-wrap:wrap; margin:4px 0 8px; }
+.quick button { background:#1c1c1c; border-color:#3a3a3a; color:#aaa;
+                padding:3px 10px; font-size:12px; }
+.quick button:hover:not(:disabled) { background:#2a2a2a; color:#ddd; }
+
+/* --------------------------------------------------------------- notes */
+.notes:empty { display:none; }
+.note { background:#1d1414; border:1px solid #733; border-radius:6px;
+        padding:8px 11px; margin-bottom:7px; color:#fbb; font-size:12.5px;
+        line-height:1.5; }
+/* Something to know, not something to act on — the ramp running slower than
+   asked is the safe direction, so it must not wear the colour of a fault. */
+.note.info { background:#14181d; border-color:#345; color:#aab8c4; }
+
+.hazard { background:#17120c; border:1px solid #5a4420; border-radius:6px;
+          padding:10px 13px; color:#cba; font-size:12.5px; line-height:1.6; }
+.hazard b { color:#fd8; }
+
+.cfg { border-top:1px solid #222; padding-top:8px; }
+.cfg summary { cursor:pointer; color:#cde; font-weight:600; padding:4px 0; }
+.cfg .row { margin-top:8px; }
+
+.unavailable { margin:24px 16px; padding:14px 16px; background:#1d1414;
+               border:1px solid #733; border-radius:6px; color:#fbb; }
+.gen { margin-top:18px; }

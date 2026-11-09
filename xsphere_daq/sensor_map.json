@@ -1,0 +1,664 @@
+{
+  "_about": [
+    "Physical meaning, location, device and known health of the slow-control registers,",
+    "from the 2026-10-22 system study (docs/system-model.md). 'match' lists exact ids or",
+    "fnmatch patterns. Health notes are as of that day unless dated: the live register",
+    "tells you now. Top/bottom rows rewritten 2026-10-24 for the swap deploy (system-model 3.5)."
+  ],
+  "rows": [
+    {
+      "state_id": "p_xe_cube",
+      "physical": "Xe pressure on the cube side; room-T gauge reaching the cube through open Valve A/B; ~2/3 of connected volume is warm (inferred)",
+      "location": "GHS Cross A",
+      "device": "Setra 225 #1, 0-25 psia, ADS1115 0x48 CH0 on GHS ESP32, 0.054 mbar/LSB, topic setra/1",
+      "health": "live 200.82 mbar (avg60 200.83) at 15:46; noise 0.06 mbar; stale ~4% of time in ESP32 gaps of 9-36 s; reads 4.1% above Setra #2/#4",
+      "use_for": "dew point T_sat(P); liquid possible only above 816 mbar; flatness; debounce staleness about 40 s",
+      "match": [
+        "p_xe_cube"
+      ]
+    },
+    {
+      "state_id": "raw:xsphere/sensors/pressure/ghs/setra/4",
+      "physical": "'chamber (new)' pressure, plumbing unknown",
+      "location": "GHS (unknown port)",
+      "device": "Setra 225 #4, 0-100 psi, ADS1115 0x49 CH3 (GHS commit c829f02)",
+      "health": "live 192.95 mbar at 15:46; raw MQTT cache only, not a register",
+      "use_for": "independent cross-check of Setra #1 span (ratio 1.041)",
+      "match": [
+        "raw:xsphere/sensors/pressure/ghs/setra/4"
+      ]
+    },
+    {
+      "state_id": "p_primary_bottle",
+      "physical": "pressure of 1 L primary Xe bottle XB1",
+      "location": "GHS Cross B",
+      "device": "Setra 225 #2, 0-100 psia, ADS1115 0x48 CH1, 0.216 mbar/LSB, +/-17 mbar",
+      "health": "live 2832.4 mbar (~0.115 mol at 296 K)",
+      "use_for": "inventory; fill transients; recovery (falls to ~2.8 mbar when Xe frozen)",
+      "match": [
+        "p_primary_bottle"
+      ]
+    },
+    {
+      "state_id": "p_backup_bottle",
+      "physical": "4 L backup bottle line behind regulator",
+      "location": "GHS off Cross B",
+      "device": "Setra 225 #3, 0-3000 psia, 6.47 mbar steps, +/-517 mbar",
+      "health": "77.61 mbar constant with single-sample +/-6.47 glitches; bottle effectively empty since 1/2026",
+      "use_for": "full/empty only",
+      "match": [
+        "p_backup_bottle"
+      ]
+    },
+    {
+      "state_id": "vac_ghs",
+      "physical": "GHS manifold gauge PI3 on pump-line tee, system side of XV8",
+      "location": "GHS Cross A pump line",
+      "device": "PenningVAC PTR90 #1, 0-10 V log, ADS1115 0x48 CH2",
+      "health": "flat 1.103 mbar for 15 h (about 1.1 whenever Xe on manifold; ~2.5e-7 evacuated)",
+      "use_for": "Xe-on-manifold flag only, not a pressure",
+      "match": [
+        "vac_ghs"
+      ]
+    },
+    {
+      "state_id": "vac_outer",
+      "physical": "insulation vacuum",
+      "location": "outer vacuum chamber",
+      "device": "PenningVAC PTR90 #2, ADS1115 0x48 CH3",
+      "health": "live 2.73e-6 mbar",
+      "use_for": "OVC health; should stay below ~1e-5 mbar. It normally FALLS during an LN2 fill (cryopumping); a rise toward 1e-2 mbar has historically meant a frozen LN2 fitting or O-ring leaking [doc N:L25]",
+      "match": [
+        "vac_outer"
+      ]
+    },
+    {
+      "state_id": "t_cube_top_cal",
+      "physical": "cube wall pill (green), physical TOP wall. Names match the hardware since the Pi took the top/bottom swap (by 2026-10-24); before that this name meant the other side.",
+      "location": "Xe cube wall",
+      "device": "LabJack T7 AIN4/5 PT100 (rtd3), two-point calibration 2026-07-15; TC1/TC4 reference",
+      "health": "2026-10-24: 166.99 K (avg60 166.78); noisiest pill, 0.7-0.87 K per sample; at rest reads 0.6-1.1 K below rtd2",
+      "use_for": "DAQ 'top' wall; saturation and spread on avg60; zone 2 (top) PV via raw rtd3",
+      "match": [
+        "t_cube_top_cal"
+      ]
+    },
+    {
+      "state_id": "t_cube_bottom_cal",
+      "physical": "cube wall pill (blue), physical BOTTOM wall, under the trap where LXe pools. Names match the hardware since the Pi took the top/bottom swap (by 2026-10-24); before that this name meant the other side.",
+      "location": "Xe cube wall",
+      "device": "LabJack T7 AIN2/3 PT100 4-wire (rtd2), two-point calibration 2026-07-15",
+      "health": "2026-10-24: 169.28 K (avg60 169.47); noise 0.5-0.6 K per sample",
+      "use_for": "DAQ 'bottom' wall; saturation and spread on avg60; zone 1 (bottom) PV via raw rtd2",
+      "match": [
+        "t_cube_bottom_cal"
+      ]
+    },
+    {
+      "state_id": "t_cube_nozzle_cal",
+      "physical": "Xe-tube flange next to nozzle clamp and HTR3 (not on the cube)",
+      "location": "Xe fill flange at back of cube",
+      "device": "LabJack T7 AIN0/1 PT100 (rtd1); TC3 reference",
+      "health": "live 264.25 K (avg60 264.41); quietest, 0.23-0.28 K",
+      "use_for": "nozzle feed temperature; zone 3 PV; leads cooling",
+      "match": [
+        "t_cube_nozzle_cal"
+      ]
+    },
+    {
+      "state_id": "t_cube_top / t_cube_bottom / t_cube_nozzle",
+      "physical": "same three pills, uncalibrated",
+      "location": "cube walls / Xe-tube flange",
+      "device": "LabJack raw labjack/rtd/3 (top), /2 (bottom), /1 (nozzle)",
+      "health": "live; over-read at 264 K: top (rtd3) +0.76, bottom (rtd2) +0.2, nozzle (rtd1) +0.3 K; at 165 K about +0.5 / +0.26 / +0.38 K",
+      "use_for": "PV interlock input and PID PV via pv_expr; use _cal for physics",
+      "match": [
+        "r_cube_*",
+        "t_cube_bottom",
+        "t_cube_nozzle",
+        "t_cube_top"
+      ]
+    },
+    {
+      "state_id": "t_lnvessel_base",
+      "physical": "Al tree under the LN2 vessel base",
+      "location": "cryostat cold source",
+      "device": "CLICK C0-04RTD ch1 DF1, 3-wire PT100, uncalibrated, 0.1 K",
+      "health": "live 259.15 K, warming ~1.8 K/h",
+      "use_for": "LN2 cooling indicator (cold ops saw-tooth 108-160 K); compare relative to cube",
+      "match": [
+        "t_lnvessel_base"
+      ]
+    },
+    {
+      "state_id": "t_top_clamp",
+      "physical": "clamp on the physical TOP flange, with HTR2. Names match the hardware since the Pi took the top/bottom swap (by 2026-10-24); before that this name meant the other side.",
+      "location": "cube CF clamp",
+      "device": "CLICK C0-04RTD ch3 DF3 (plc/rtd/6, rtd6), uncalibrated",
+      "health": "2026-10-24: 166.05 K (avg60 165.15); tracks the cube within about 1-2 K",
+      "use_for": "the only working clamp RTD; clamp-to-cube offset context",
+      "match": [
+        "t_top_clamp"
+      ]
+    },
+    {
+      "state_id": "t_bottom_clamp",
+      "physical": "clamp on the physical BOTTOM flange, with HTR1. Names match the hardware since the Pi took the top/bottom swap (by 2026-10-24); before that this name meant the other side.",
+      "location": "cube CF clamp",
+      "device": "CLICK C0-04RTD ch2 DF2 (plc/rtd/5, rtd5)",
+      "health": "STUCK at 200.75 K (-72.4 C) in every sample since at least 2026-10-22 00:11; shows fresh",
+      "use_for": "nothing; never as PV",
+      "match": [
+        "t_bottom_clamp"
+      ]
+    },
+    {
+      "state_id": "dt_cube_lr",
+      "physical": "TC1 type-K across two cube faces (L-R per config, F-B per Notion 5/4)",
+      "location": "cube",
+      "device": "LabJack AIN6/7 EF22 ref rtd3",
+      "health": "NO DATA: TC emf 0 / cjc 0 on all four LabJack type-K channels (EF apparently not active); value is residue",
+      "use_for": "nothing",
+      "match": [
+        "dt_cube_lr"
+      ]
+    },
+    {
+      "state_id": "dt_cube_fb",
+      "physical": "TC4 across two cube faces (F-B per config, L-R per Notion)",
+      "location": "cube",
+      "device": "LabJack AIN12/13 ref rtd3",
+      "health": "NO DATA: TC emf 0 / cjc 0 on all four LabJack type-K channels (EF apparently not active); value is residue",
+      "use_for": "nothing",
+      "match": [
+        "dt_cube_fb"
+      ]
+    },
+    {
+      "state_id": "dt_nipple",
+      "physical": "TC3 along the nipple",
+      "location": "cube nipple",
+      "device": "LabJack AIN10/11 ref rtd1",
+      "health": "NO DATA: TC emf 0 / cjc 0 on all four LabJack type-K channels (EF apparently not active); value is residue",
+      "use_for": "nothing",
+      "match": [
+        "dt_nipple"
+      ]
+    },
+    {
+      "state_id": "dt_lnvessel_base",
+      "physical": "TC2 LN2 vessel to tree",
+      "location": "LN2 vessel base",
+      "device": "LabJack AIN8/9 ref rtd4",
+      "health": "NO DATA: TC emf 0 / cjc 0 (T7 type-K EF apparently not active); value is a residue tracking rtd4 (-0.003 to -0.047 K)",
+      "use_for": "nothing",
+      "match": [
+        "dt_lnvessel_base"
+      ]
+    },
+    {
+      "state_id": "t_omega_tc_1..4, t_omega_rtd_1..2",
+      "physical": "nothing attached (old clamp/vessel plan)",
+      "location": "none",
+      "device": "Omega RDXL6SD over USB Modbus RTU",
+      "health": "INVALID, last read 2026-08-08",
+      "use_for": "ignore (6 of the 12 invalid)",
+      "match": [
+        "t_omega_*",
+        "t_omega_tc_1*4,t_omega_rtd_1*2"
+      ]
+    },
+    {
+      "state_id": "dt_vertical_meas",
+      "physical": "derived t_cube_bottom - t_cube_top (raw rtd2 - rtd3): physical bottom minus top",
+      "location": "StateStore",
+      "device": "derived expression",
+      "health": "2026-10-24: 2.04 K raw vs 2.29 K calibrated; raw bias about -0.25 K at 165 K",
+      "use_for": "do not use; recompute from _cal avg60",
+      "match": [
+        "dt_vertical_meas"
+      ]
+    },
+    {
+      "state_id": "dt_longitudinal_meas",
+      "physical": "derived t_cube_nozzle - t_cube_top (raw rtd1 - rtd3)",
+      "location": "StateStore",
+      "device": "derived expression",
+      "health": "raw bias about -0.1 K at 165 K",
+      "use_for": "do not use; recompute from _cal avg60",
+      "match": [
+        "dt_longitudinal_meas"
+      ]
+    },
+    {
+      "state_id": "level_cryostat_probe",
+      "physical": "LN2 level in the cryostat vessel",
+      "location": "inside LN2 vessel",
+      "device": "MPR121 ESP32 over USB serial; V = pwm/255*3.3; written to PLC DF333",
+      "health": "live 0.88 V = empty (empty 0.75-0.93, full 2.30-2.36)",
+      "use_for": "LN2 present; fill progress",
+      "match": [
+        "level_cryostat_probe"
+      ]
+    },
+    {
+      "state_id": "level_cryostat_probe_count",
+      "physical": "raw capacitance count of the same probe",
+      "location": "inside LN2 vessel",
+      "device": "MPR121 median delta",
+      "health": "live 779 (782 empty / 705 full)",
+      "use_for": "LN2 present",
+      "match": [
+        "level_cryostat_probe_count"
+      ]
+    },
+    {
+      "state_id": "level_cryostat",
+      "physical": "analog copy of the cryostat level",
+      "location": "PLC DF203 to DF303",
+      "device": "CLICK analog input",
+      "health": "0.0 BY DESIGN since 2026-10-11: the level probe moved to the Pi's USB, so the CLICK analog input DF203 has no source",
+      "use_for": "nothing; use level_cryostat_probe",
+      "match": [
+        "level_cryostat"
+      ]
+    },
+    {
+      "state_id": "level_primary_xe",
+      "physical": "LN2 level in the primary-bottle cryoflask",
+      "location": "GHS under XB1",
+      "device": "MPR121 PWM to ADS1115 0x49 CH1 to DF252/DF352 (volts)",
+      "health": "1.085 V = empty baseline (full ~2.66)",
+      "use_for": "recovery cryopumping",
+      "match": [
+        "level_primary_xe"
+      ]
+    },
+    {
+      "state_id": "level_ballast",
+      "physical": "LN2 level in the ballast cryoflask",
+      "location": "GHS under XB2",
+      "device": "MPR121 PWM to ADS1115 0x49 CH0 to DF251/DF351",
+      "health": "DEAD 0.005 V for at least 30 days",
+      "use_for": "nothing; flag if XV1 auto-open armed",
+      "match": [
+        "level_ballast"
+      ]
+    },
+    {
+      "state_id": "valve_cryostat (+_desired, _auto_open, _auto_close)",
+      "physical": "XV3 LN2 solenoid to cryostat vessel",
+      "location": "LN2 manifold",
+      "device": "PLC Y103, DS1005/1006/1105/1106",
+      "health": "closed; auto_close on, auto_open off; opened between 00:32 and 00:44 last night",
+      "use_for": "LN2 fill state",
+      "match": [
+        "valve_cryostat",
+        "valve_cryostat_auto_close",
+        "valve_cryostat_auto_open",
+        "valve_cryostat_auto_open_auto_close",
+        "valve_cryostat_desired",
+        "valve_cryostat_desired_auto_close",
+        "valve_cryostat_desired_auto_open",
+        "valve_cryostat_desired_auto_open_auto_close"
+      ]
+    },
+    {
+      "state_id": "valve_primary_xe (+...)",
+      "physical": "XV2 LN2 solenoid to primary-bottle cryoflask",
+      "location": "LN2 manifold",
+      "device": "PLC Y102, DS1003/1004/1103/1104",
+      "health": "closed; auto_close on",
+      "use_for": "recovery",
+      "match": [
+        "valve_primary_xe",
+        "valve_primary_xe_*"
+      ]
+    },
+    {
+      "state_id": "valve_ballast (+...)",
+      "physical": "XV1 LN2 solenoid to ballast cryoflask",
+      "location": "LN2 manifold",
+      "device": "PLC Y101, DS1001/1002/1101/1102",
+      "health": "closed; auto_close on",
+      "use_for": "ballast cryopumping",
+      "match": [
+        "valve_ballast",
+        "valve_ballast_*"
+      ]
+    },
+    {
+      "state_id": "pneumatic_pump (+_desired, _relay)",
+      "physical": "normally-closed gas valve on line to GHS turbo (exact position unknown)",
+      "location": "GHS pump line",
+      "device": "PLC DS152 to Y106, energise = open; relay readback only",
+      "health": "OPEN nearly continuously since about 10-13",
+      "use_for": "with Xe on manifold a manual valve (XV8) must be closed; confirm with turbo_ghs_power",
+      "match": [
+        "pneumatic_pump",
+        "pneumatic_pump_desired",
+        "pneumatic_pump_desired_relay",
+        "pneumatic_pump_relay"
+      ]
+    },
+    {
+      "state_id": "pneumatic_ballast (+_desired, _relay)",
+      "physical": "normally-open gas valve in the ballast branch",
+      "location": "GHS ballast branch",
+      "device": "PLC DS151 to Y105, energise = close",
+      "health": "CLOSED since 10-21 18:16:15",
+      "use_for": "walk-away-safe check (should be open with liquid present)",
+      "match": [
+        "pneumatic_ballast",
+        "pneumatic_ballast_desired",
+        "pneumatic_ballast_desired_relay",
+        "pneumatic_ballast_relay"
+      ]
+    },
+    {
+      "state_id": "pneumatic_bottle (+_desired, _relay)",
+      "physical": "normally-open gas valve in the primary-bottle branch",
+      "location": "GHS bottle branch",
+      "device": "PLC DS153 to Y107, energise = close",
+      "health": "CLOSED since 10-21 18:16:15",
+      "use_for": "walk-away-safe check",
+      "match": [
+        "pneumatic_bottle",
+        "pneumatic_bottle_desired",
+        "pneumatic_bottle_desired_relay",
+        "pneumatic_bottle_relay"
+      ]
+    },
+    {
+      "state_id": "pneumatic_control_enabled",
+      "physical": "software gate for pneumatic commands",
+      "location": "PlcDriver",
+      "device": "Control page only",
+      "health": "enabled since 10-21 18:16:13",
+      "use_for": "context",
+      "match": [
+        "pneumatic_control_enabled"
+      ]
+    },
+    {
+      "state_id": "pid_top_pv / _setpoint / _output / _pv_expr / _pv_expr_value / _setpoint_expr",
+      "physical": "PID2, 'Zone 2 (top)', driving HTR2 on the clamp on the physical TOP flange",
+      "location": "CLICK PID DF125-149",
+      "device": "PWM Y003 to SSR, NGE ch2; Kp 35 / Ki 311 (PI)",
+      "health": "2026-10-24: regulating, pv_expr rtd3, SP 170, output about 50 %",
+      "use_for": "regulation check: pv_expr set, pv close to pv_expr_value, 0 < output < 100",
+      "match": [
+        "pid_top_*",
+        "pid_top_output",
+        "pid_top_pv",
+        "pid_top_pv_expr",
+        "pid_top_pv_expr_value",
+        "pid_top_setpoint",
+        "pid_top_setpoint_expr"
+      ]
+    },
+    {
+      "state_id": "pid_bottom_*",
+      "physical": "PID1, 'Zone 1 (bottom)', driving HTR1 on the clamp on the physical BOTTOM flange",
+      "location": "CLICK PID DF100-124",
+      "device": "PWM Y004 to SSR, NGE ch1; Kp 41 / Ki 158 (PI)",
+      "health": "2026-10-24: pv_expr rtd2, SP 165, output 0 % with PV about 4 K above SP (cannot cool faster)",
+      "use_for": "regulation check",
+      "match": [
+        "pid_bottom_*"
+      ]
+    },
+    {
+      "state_id": "pid_nozzle_*",
+      "physical": "PID3 driving HTR3 on Xe-tube flange clamp",
+      "location": "CLICK PID DF150-174",
+      "device": "PWM Y002 to SSR, NGE ch3; Kp 14 / Ki 565 (PI)",
+      "health": "2026-10-24: regulating, pv_expr rtd1, SP 172, output about 40 %",
+      "use_for": "regulation check",
+      "match": [
+        "pid_nozzle_*"
+      ]
+    },
+    {
+      "state_id": "pid_top_error / pid_bottom_error / pid_nozzle_error",
+      "physical": "derived PV - SP",
+      "location": "StateStore",
+      "device": "derived",
+      "health": "2026-10-24: top -2.9, bottom +4.4, nozzle -3.2 K; 497 K means interlock surrogates",
+      "use_for": "regulation check (meaningless while PV 500 / SP 3 surrogates are present)",
+      "match": [
+        "pid_bottom_error",
+        "pid_nozzle_error",
+        "pid_top_error"
+      ]
+    },
+    {
+      "state_id": "nge_ch1_power / nge_ch2_power / nge_ch3_power (+ _output, _voltage_set, _current_limit, _trip)",
+      "physical": "DC rail feeding the SSR of heater n: ch1 = HTR1 (bottom), ch2 = HTR2 (top), ch3 = HTR3 (nozzle)",
+      "location": "R&S NGE103 s/n 101129",
+      "device": "USB-TMC, 1 Hz",
+      "health": "on at 21.5 V, 1.5 A limit, no trip; about 31 W while an SSR is on",
+      "use_for": "actual heat delivered (avg60); output ON alone does not mean heating",
+      "match": [
+        "nge_ch1_power",
+        "nge_ch1_power_current_limit",
+        "nge_ch1_power_current_limit_trip",
+        "nge_ch1_power_output",
+        "nge_ch1_power_output_current_limit",
+        "nge_ch1_power_output_current_limit_trip",
+        "nge_ch1_power_output_trip",
+        "nge_ch1_power_output_voltage_set",
+        "nge_ch1_power_output_voltage_set_current_limit",
+        "nge_ch1_power_output_voltage_set_current_limit_trip",
+        "nge_ch1_power_output_voltage_set_trip",
+        "nge_ch1_power_trip",
+        "nge_ch1_power_voltage_set",
+        "nge_ch1_power_voltage_set_current_limit",
+        "nge_ch1_power_voltage_set_current_limit_trip",
+        "nge_ch1_power_voltage_set_trip",
+        "nge_ch2_power",
+        "nge_ch2_power_current_limit",
+        "nge_ch2_power_current_limit_trip",
+        "nge_ch2_power_output",
+        "nge_ch2_power_output_current_limit",
+        "nge_ch2_power_output_current_limit_trip",
+        "nge_ch2_power_output_trip",
+        "nge_ch2_power_output_voltage_set",
+        "nge_ch2_power_output_voltage_set_current_limit",
+        "nge_ch2_power_output_voltage_set_current_limit_trip",
+        "nge_ch2_power_output_voltage_set_trip",
+        "nge_ch2_power_trip",
+        "nge_ch2_power_voltage_set",
+        "nge_ch2_power_voltage_set_current_limit",
+        "nge_ch2_power_voltage_set_current_limit_trip",
+        "nge_ch2_power_voltage_set_trip",
+        "nge_ch3_power",
+        "nge_ch3_power_current_limit",
+        "nge_ch3_power_current_limit_trip",
+        "nge_ch3_power_output",
+        "nge_ch3_power_output_current_limit",
+        "nge_ch3_power_output_current_limit_trip",
+        "nge_ch3_power_output_trip",
+        "nge_ch3_power_output_voltage_set",
+        "nge_ch3_power_output_voltage_set_current_limit",
+        "nge_ch3_power_output_voltage_set_current_limit_trip",
+        "nge_ch3_power_output_voltage_set_trip",
+        "nge_ch3_power_trip",
+        "nge_ch3_power_voltage_set",
+        "nge_ch3_power_voltage_set_current_limit",
+        "nge_ch3_power_voltage_set_current_limit_trip",
+        "nge_ch3_power_voltage_set_trip",
+        "nge_ch[123]_*",
+        "nge_connected",
+        "nge_hold"
+      ]
+    },
+    {
+      "state_id": "nge_power_total",
+      "physical": "derived sum of heater power",
+      "location": "StateStore",
+      "device": "derived",
+      "health": "0.02 W",
+      "use_for": "heaters active or not",
+      "match": [
+        "nge_power_total"
+      ]
+    },
+    {
+      "state_id": "gradient_base / gradient_dv / gradient_dl / gradient_mode",
+      "physical": "GradientController mirror of PLC setpoints: base = top SP, dv = bottom SP - top SP, dl = nozzle SP - top SP (names physical since the swap deploy)",
+      "location": "slow-control service",
+      "device": "retained status, period null",
+      "health": "2026-10-24: 170 / -5 / +2, matching the zone setpoints",
+      "use_for": "the operator's gradient when it matches pid_*_setpoint; 3 / 0 / 0 means surrogates",
+      "match": [
+        "gradient_base",
+        "gradient_dl",
+        "gradient_dv",
+        "gradient_mode"
+      ]
+    },
+    {
+      "state_id": "pv_interlock_tripped / pv_interlock_min_k / pv_interlock_max_k",
+      "physical": "PV safety interlock on raw LJ RTD1-3",
+      "location": "PlcDriver",
+      "device": "retained on edge, period null",
+      "health": "false; band 4-320 K (config default 77-310)",
+      "use_for": "trip forces 500 K / 3 K / 0 on all zones",
+      "match": [
+        "pv_interlock_max_k",
+        "pv_interlock_min_k",
+        "pv_interlock_tripped"
+      ]
+    },
+    {
+      "state_id": "interlocks_ok",
+      "physical": "alert-only watchdog",
+      "location": "InterlocksController",
+      "device": "15 s cadence",
+      "health": "true, rules_active empty",
+      "use_for": "not a health certificate (misses stuck and dead sensors)",
+      "match": [
+        "interlocks_ok"
+      ]
+    },
+    {
+      "state_id": "service_alive",
+      "physical": "slow-control heartbeat presence",
+      "location": "xbox-pi",
+      "device": "10 s heartbeat, period 15",
+      "health": "true",
+      "use_for": "slow control running",
+      "match": [
+        "service_alive"
+      ]
+    },
+    {
+      "state_id": "ghs_esp32_alive",
+      "physical": "GHS ESP32 status presence",
+      "location": "GHS cart, 192.168.8.204",
+      "device": "about 30 s status",
+      "health": "true; data gaps 9-36 s several times per 15 min",
+      "use_for": "pressure/vacuum/level source health",
+      "match": [
+        "ghs_esp32_alive"
+      ]
+    },
+    {
+      "state_id": "labjack_connected",
+      "physical": "LabJack T7 link",
+      "location": "rack, 192.168.8.194",
+      "device": "Ethernet, 1 Hz",
+      "health": "true",
+      "use_for": "cube RTD source health",
+      "match": [
+        "labjack_connected"
+      ]
+    },
+    {
+      "state_id": "turbo_ghs_power (+_state, _frequency, _mode, _fault)",
+      "physical": "GHS turbo drive power (gas load)",
+      "location": "GHS pump stand",
+      "device": "Leybold TURBOVAC 90 i s/n 31003077799 over USB",
+      "health": "normal, 1200 Hz, 12.6 W",
+      "use_for": "idle 12-13 W; above ~14 W with Xe on manifold means Xe being pumped",
+      "match": [
+        "turbo_control_enabled",
+        "turbo_ghs_*",
+        "turbo_ghs_power",
+        "turbo_ghs_power_fault",
+        "turbo_ghs_power_frequency",
+        "turbo_ghs_power_frequency_fault",
+        "turbo_ghs_power_frequency_mode",
+        "turbo_ghs_power_frequency_mode_fault",
+        "turbo_ghs_power_mode",
+        "turbo_ghs_power_mode_fault",
+        "turbo_ghs_power_state",
+        "turbo_ghs_power_state_fault",
+        "turbo_ghs_power_state_frequency",
+        "turbo_ghs_power_state_frequency_fault",
+        "turbo_ghs_power_state_frequency_mode",
+        "turbo_ghs_power_state_frequency_mode_fault",
+        "turbo_ghs_power_state_mode",
+        "turbo_ghs_power_state_mode_fault"
+      ]
+    },
+    {
+      "state_id": "turbo_outer_* ",
+      "physical": "OVC turbo",
+      "location": "OVC pump stand",
+      "device": "TURBOVAC 90 i s/n 31003045053",
+      "health": "normal, 1200 Hz, ~12.2 W",
+      "use_for": "OVC pumping health",
+      "match": [
+        "turbo_outer_*"
+      ]
+    },
+    {
+      "state_id": "env_ghs_temp / env_ghs_humidity / env_ghs_baro",
+      "physical": "GHS panel air",
+      "location": "GHS cart",
+      "device": "DHT11 + BMP3XX on GHS ESP32",
+      "health": "23.0 C, 19%, 1011.3 hPa",
+      "use_for": "temperature of the warm gas volume; ambient",
+      "match": [
+        "env_ghs_baro",
+        "env_ghs_humidity",
+        "env_ghs_temp"
+      ]
+    },
+    {
+      "state_id": "daq:nebulizer",
+      "physical": "nebulizer drive (DG822 CH1)",
+      "location": "bench, USB VISA",
+      "device": "Rigol DG822 DG8A262801366",
+      "health": "off; sine 113 kHz, 10 Vpp, -5 V, high-Z",
+      "use_for": "burst state (output, off_at)",
+      "match": [
+        "daq:nebulizer"
+      ]
+    },
+    {
+      "state_id": "daq:saturation",
+      "physical": "DAQ dew point and wall superheat",
+      "location": "DAQ panel /experiment/api/state",
+      "device": "saturation.py NIST Antoine fit on Setra #1 and instantaneous _cal walls",
+      "health": "regime no_liquid (below triple point)",
+      "use_for": "dew point; recompute with avg60 walls and both Setra #1 and #4",
+      "match": [
+        "daq:saturation"
+      ]
+    },
+    {
+      "state_id": "daq:cameras",
+      "physical": "closeup 32943 (trap gap, 0.79 um/px), wide 29559 (pole tips, uncalibrated), topdown 35969 (CF bore, stale 0.78 um/px), scatter IDS 4103060588 (bare die)",
+      "location": "outside OVC windows",
+      "device": "Thorlabs Zelux CS165MU x3, IDS uEye C1285R12M",
+      "health": "4/4 OK, idle",
+      "use_for": "liquid, mist and beam observations (not in any register)",
+      "match": [
+        "daq:cameras"
+      ]
+    }
+  ]
+}

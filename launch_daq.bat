@@ -30,12 +30,24 @@ REM    or put a unit serial to pin one exact scope.
 REM  Same contract as the generator: no scope, or no PicoSDK installed,
 REM  leaves a tab that explains itself and nothing else is affected.
 REM
-REM  IMPORTANT: shutting the panel down switches BOTH generator outputs
-REM  OFF. That is deliberate -- an output left driving the experiment
-REM  with no software watching it is a hazard, and nothing would be left
-REM  running to turn it off. Frequency, amplitude and waveform are kept,
-REM  so a restart only needs the output switched back on. Do not close
-REM  the panel while a measurement is driving.
+REM  IMPORTANT: shutting the panel down switches the NEBULIZER generator's
+REM  outputs OFF. That is deliberate -- an output left driving the
+REM  experiment with no software watching it is a hazard, and nothing
+REM  would be left running to turn it off. Frequency, amplitude and
+REM  waveform are kept, so a restart only needs the output switched back
+REM  on. Do not close the panel while a measurement is driving.
+REM
+REM  THE LASER GENERATOR IS THE EXCEPTION, AND IT MATTERS. The second
+REM  DG822 (LASER below) drives the Mephisto's MOD IN at 0.1 A/V, which
+REM  ADDS to the laser's front-panel dial. With the dial at 1.000 A,
+REM  0 V on MOD IN is 1.0 A -- so an output that STOPS turns the laser
+REM  ON at half power. Shutdown therefore ramps that channel to -10 V
+REM  (laser dark) and LEAVES ITS OUTPUT DRIVING. Expect that generator
+REM  to be still outputting after the panel exits: that is the laser
+REM  being held off, not something left running by mistake.
+REM  The laser's own OFF button and its interlock remain the real off.
+REM  LASER below is "auto" (that generator's own serial). Set it to
+REM  "off" to leave the laser subsystem out entirely.
 REM
 REM  Edit the CAMERAS line below to change which cameras come up: a
 REM  driver token per camera (zelux, ids, sim, or token:SERIAL; "ids" is
@@ -43,7 +55,9 @@ REM  the IDS uEye / Thorlabs DCx driver). Unknown or paused tokens still
 REM  appear in the panel, marked unavailable.
 REM  With several identical cameras attached, ALWAYS name the serial --
 REM  a bare "zelux" token is refused rather than binding an arbitrary
-REM  one. Serials on this rig: Zelux 32943, 29559, 35969; DCx 4103060588.
+REM  one. Serials on this rig: Zelux 32943, 29559, 35969; DCx 4103060588,
+REM  4103060615. The two DCx are USB 2: on one shared hub they starve each
+REM  other at full frame, so give each its own port on the PC.
 REM  (This list becomes a first-run seed once cameras can be added from
 REM  the panel itself; you won't need to edit this file after that.)
 REM
@@ -60,9 +74,11 @@ REM ===================================================================
 title xsphere-daq fast control
 cd /d "%~dp0"
 
-set "CAMERAS=zelux:32943 zelux:29559 zelux:35969 ids:4103060588"
+set "CAMERAS=zelux:32943 zelux:29559 zelux:35969 ids:4103060588 ids:4103060615"
 set "RIGOL=auto"
 set "SCOPE=auto"
+set "LASER=auto"
+set "WFG=auto"
 set "PORT=8000"
 
 REM --- find a Python with the project's dependencies ---
@@ -99,6 +115,8 @@ echo Launching xsphere-daq fast control
 echo   cameras : %CAMERAS%
 echo   rigol   : %RIGOL%
 echo   scope   : %SCOPE%
+echo   laser   : %LASER%
+echo   wfg     : %WFG%  ^(DG1022Z: waveforms and the laser card^)
 echo   panel   : http://localhost:%PORT%/
 echo.
 echo   Stop it with the panel's "shut down" button ^(finishes any recording^).
@@ -110,7 +128,7 @@ REM --- open the dashboard once the panel actually answers (not a fixed sleep) -
 start "" powershell -NoProfile -WindowStyle Hidden -Command "for ($i=0; $i -lt 90; $i++) { try { if ((Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:%PORT%/' -TimeoutSec 2).StatusCode -eq 200) { Start-Process 'http://localhost:%PORT%/'; break } } catch { Start-Sleep -Milliseconds 500 } }"
 
 REM --- run the panel in the foreground (this window shows its log) ---
-"%PY%" -m xsphere_daq.panel %CAMERAS% --host 0.0.0.0 --port %PORT% --rigol %RIGOL% --scope %SCOPE%
+"%PY%" -m xsphere_daq.panel %CAMERAS% --host 0.0.0.0 --port %PORT% --rigol %RIGOL% --scope %SCOPE% --laser %LASER% --wfg %WFG%
 
 echo.
 echo xsphere-daq stopped. Press any key to close this window.

@@ -1,0 +1,142 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timelapse &amp; archive — xsphere-daq</title>
+<!-- Served from /static/ beside its assets (see panel.py), hence the bare names. -->
+<link rel="stylesheet" href="timelapse.css">
+<link rel="icon" type="image/x-icon" href="../favicon.ico">
+<script>
+if (window.parent !== window) document.documentElement.classList.add("embedded");
+</script>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <b class="apptitle">xsphere-daq</b>
+    <span class="sub">timelapse &amp; archive</span>
+    <span id="status"></span>
+  </div>
+  <div id="restart" class="banner" hidden>
+    The always-on archive, timelapse all and record all are new in the camera dock:
+    <b>restart the panel</b> to get them. Nothing on this page works until then.
+  </div>
+
+  <!-- The always-on archive: archive.py in the camera dock. -->
+  <h2>Always-on archive</h2>
+  <div class="card" id="arch">
+    <div class="row">
+      <button id="a-toggle" class="tiny">&hellip;</button>
+      <label for="a-rate">rate</label>
+      <select id="a-rate" aria-label="archive rate">
+        <option value="2">2 Hz</option>
+        <option value="1">1 Hz</option>
+        <option value="0.5">0.5 Hz</option>
+        <option value="0.2">0.2 Hz</option>
+        <option value="0.1">0.1 Hz</option>
+        <option value="0.0166666667">1/min</option>
+      </select>
+      <label for="a-res">size</label>
+      <select id="a-res" aria-label="archive frame size">
+        <option value="full">full</option>
+        <option value="half">half (&frac14; the data)</option>
+      </select>
+      <span class="hint" id="a-rateinfo"></span>
+    </div>
+    <div class="statusline" id="a-line"></div>
+    <div class="statusline err" id="a-why" hidden></div>
+    <table class="grid" id="a-cams">
+      <thead><tr>
+        <th>camera</th><th>role</th><th title="archive this camera">on</th><th>state</th>
+        <th class="n" title="frames in today's folder">today</th>
+        <th class="n" title="saved since the panel started">taken</th>
+        <th class="n" title="ticks with no new frame since the last">stale</th>
+        <th class="n" title="frames dropped because the disk was behind">dropped</th>
+        <th class="n" title="ticks skipped for a manual timelapse">superseded</th>
+        <th class="n">errors</th><th>last frame</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="hint">Every camera, all the time, 8-bit as the live view shows it, with each
+      frame's settings in <code>frames.csv</code>. It never holds the camera: change the region,
+      exposure or orientation whenever you like. A manual timelapse supersedes it on its
+      camera. Day folders older than 14 days are reduced to one frame per 100 s;
+      <code>captures\</code> and <code>recordings\</code> never are.</div>
+  </div>
+
+  <!-- Manual timelapse on every camera: webapp.AllCameras. -->
+  <h2>Timelapse all <span class="h2sub">manual: into captures\, never reduced</span></h2>
+  <div class="card" id="tl">
+    <div class="row">
+      <label>rate</label>
+      <span class="presets" id="t-presets"></span>
+      <input type="text" id="t-every" placeholder="&hellip; s" aria-label="custom interval"
+             title="a custom interval: 5, 30 s, 2 min, 0.5 Hz">
+      <label for="t-tag">tag</label>
+      <input type="text" id="t-tag" placeholder="optional: names the folder" spellcheck="false">
+    </div>
+    <div class="row">
+      <label for="t-hours">for</label>
+      <input type="number" id="t-hours" min="0" step="0.5" placeholder="&#8734;">
+      <span class="unit">hours <span class="hint">(blank = until stopped)</span></span>
+      <label for="t-res">size</label>
+      <select id="t-res" aria-label="timelapse frame size">
+        <option value="full" selected>full</option>
+        <option value="half">half</option>
+        <option value="quarter">quarter</option>
+      </select>
+      <span class="hint">PNG, 8-bit as shown live</span>
+    </div>
+    <div class="bar">
+      <button id="t-start">&#9679; start on all cameras</button>
+      <button id="t-stop" class="warn" hidden>&#9632; stop timelapse-all</button>
+    </div>
+    <div class="statusline" id="t-line"></div>
+    <table class="grid" id="t-cams">
+      <thead><tr><th>camera</th><th>timelapse</th><th class="n">every</th>
+        <th class="n">taken</th><th class="n">missed</th><th class="n">stale</th>
+        <th>folder</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <!-- Record all: each camera's own recorder, at once. -->
+  <h2>Record all <span class="h2sub">into recordings\, never reduced</span></h2>
+  <div class="card" id="rec">
+    <div class="row">
+      <label for="r-quality">quality</label>
+      <select id="r-quality" aria-label="recording quality"></select>
+      <label for="r-max">stop after</label>
+      <input type="number" id="r-max" min="0" step="10" placeholder="&#8734;">
+      <span class="unit">s <span class="hint">(blank = until stopped)</span></span>
+    </div>
+    <div class="bar">
+      <button id="r-start">&#9679; record all</button>
+      <button id="r-stop" class="warn" hidden>&#9632; stop recording</button>
+      <span class="clock" id="r-clock"></span>
+    </div>
+    <div class="statusline" id="r-line"></div>
+    <table class="grid" id="r-cams">
+      <thead><tr><th>camera</th><th>state</th><th class="n">elapsed</th>
+        <th class="n">frames</th><th class="n">dropped</th><th>file</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <!-- Storage: the data drive, the archive's day folders, the reducer. -->
+  <h2>Storage</h2>
+  <div class="card" id="store">
+    <div class="statusline" id="s-line"></div>
+    <div class="statusline" id="s-reducer"></div>
+    <table class="grid" id="s-days">
+      <thead><tr><th>day</th><th class="n">frames</th><th class="n">size</th>
+        <th>per camera</th><th>reduced</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="timelapse.js"></script>
+</body>
+</html>

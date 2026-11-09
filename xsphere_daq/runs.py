@@ -600,6 +600,13 @@ class Runner:
         run["final_conditions"] = shotmod._lean(self.rig.conditions())
         self._event(run, run["status"])
 
+    def _may_fire(self, ready: dict, ai: bool) -> bool:
+        """A nebulizing shot needs a READY rig. An AI run list also fires when
+        the operator's AI access vouches for their unset thresholds (bench.py)."""
+        if ready.get("ready"):
+            return True
+        return bool(ai and self.bench is not None and self.bench.vouched(ready))
+
     def _sleep(self, seconds: float) -> None:
         end = time.monotonic() + seconds
         while True:
@@ -632,7 +639,7 @@ class Runner:
                 # run lists an armed budget. Checked now to fail fast, and again
                 # at the instant of firing, which is when the budget is spent.
                 ready = rig.readiness()
-                if not ready["ready"]:
+                if not self._may_fire(ready, ai):
                     raise RuntimeError(readinessmod.summary(ready))
                 if ai:
                     if self.bench is None:
@@ -646,7 +653,7 @@ class Runner:
 
                 def pre_fire():
                     r = rig.readiness()
-                    if not r["ready"]:
+                    if not self._may_fire(r, ai):
                         raise RuntimeError(readinessmod.summary(r))
                     if ai:
                         self.bench.charge_ai(neb)

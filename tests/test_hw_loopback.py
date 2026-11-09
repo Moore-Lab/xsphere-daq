@@ -1,34 +1,64 @@
 """Hardware loopback: Rigol DG822 -> PicoScope 4824A, through the running panel.
 
-**Opt-in, and it drives real hardware.** Skipped unless ``XSPHERE_HW_LOOPBACK=1``,
-so a plain ``pytest tests/`` stays hardware-free like the rest of this suite::
+**Opt-in, it drives real hardware, and on the rig's standing wiring it refuses
+to run.** The loop it was written for, generator CH2 -> scope input E, now
+belongs to the MC2000B optical chopper: CH2 drives its EXT REF IN, a 0-5 V TTL
+input that sustained over- or under-voltage "will degrade or damage" (Thorlabs
+manual), and E records its REF OUT. This test drives its channel with sines of
+up to 10 Vpp around 0 V: +-5 V open circuit, about +-4 V on that input. So the
+module skips at import, before it contacts anything, unless the loop has been
+re-cabled on purpose and it is told so, for one run::
 
-    $env:XSPHERE_HW_LOOPBACK = "1"
-    python -m pytest tests/test_hw_loopback.py -v -rs
+    # The chopper's EXT REF IN unplugged from CH2 and the chopper stopped; a BNC
+    # from CH2 to a free scope input (D in this example; never E).
+    $env:XSPHERE_HW_LOOPBACK = "1"; $env:XSPHERE_LOOP_REWIRED = "1"
+    $env:XSPHERE_LOOP_RIGOL_CH = "2"; $env:XSPHERE_LOOP_SCOPE_CH = "D"
+    try { python -m pytest tests/test_hw_loopback.py -v -rs }
+    finally { Remove-Item Env:XSPHERE_LOOP_REWIRED, Env:XSPHERE_HW_LOOPBACK }
+
+The ``finally`` is load-bearing: the word that the loop is re-cabled ends with
+the run, so a shell left open cannot vouch for the cabling after the chopper is
+plugged back in. Without ``XSPHERE_HW_LOOPBACK`` the module skips, so a plain
+``pytest tests/`` stays hardware-free like the rest of this suite.
 
 What it needs, and will skip without:
 
+* that deliberate act: ``XSPHERE_LOOP_REWIRED=1``, with both ends of the loop
+  named in ``XSPHERE_LOOP_RIGOL_CH`` and ``XSPHERE_LOOP_SCOPE_CH``. Their
+  defaults, CH2 and E, are the old loop and now the chopper's, so a bare opt-in
+  is refused with the reason and the fix. E stays refused even when re-cabled
+  (the scope has other inputs, so REF OUT never has to move), and CH1, the
+  nebulizer, is refused whatever is set;
 * a panel running against a **real** DG822 and a **real** 4824A
   (``launch_daq.bat``, or ``python -m xsphere_daq.panel ... --rigol auto
   --scope auto``) at ``XSPHERE_PANEL_URL`` (default ``http://127.0.0.1:8000``);
-* the scope idle -- no stream, sweep, DAQ run or recording. It skips rather than
-  drive the generator into somebody's acquisition.
+* the scope idle -- no stream, sweep, DAQ run, recording or block capture. It
+  skips rather than drive the generator into somebody's acquisition;
+* the generator channel switched off and holding a standard function. A channel
+  that is on is driving something, and on this rig that means the chopper.
 
 What it assumes, and cannot check: a BNC from generator channel
-``XSPHERE_LOOP_RIGOL_CH`` (default 2) to scope input ``XSPHERE_LOOP_SCOPE_CH``
-(default E), and **nothing else** on that generator channel. The test drives it
-from 0.1 to 10 Vpp and up to 5 MHz.
+``XSPHERE_LOOP_RIGOL_CH`` to scope input ``XSPHERE_LOOP_SCOPE_CH``, and **nothing
+else** on that generator channel -- above all not the chopper, which the test
+cannot see until it has already driven it. ``XSPHERE_LOOP_REWIRED=1`` is your
+word for that. The test drives the channel from 0.1 to 10 Vpp into High-Z and up
+to 5 MHz. It also assumes the chopper is stopped, because its REF OUT on E is one
+of the inputs the isolation check compares against, and an odd harmonic near the
+test tone fails that check the way a bad cable does; and that no run list or
+burst moves CH1 meanwhile, which would fail the last check.
 
 It goes through the panel's HTTP API rather than opening the instruments, because
 the panel owns both and that is the path the rig actually uses. Everything it
-touches is restored at the end: the generator channel's waveform, amplitude, load
-and output state, and all eight scope inputs. Every *other* generator channel is
-snapshotted and asserted unchanged -- on this rig CH1 drives the experiment.
+touches is restored at the end: the generator channel's waveform, amplitude and
+load, with its output left off, and all eight scope inputs. Every *other*
+generator channel is snapshotted and asserted unchanged -- CH1 is the nebulizer.
+Settings are restored, cables are not: plug the chopper back into CH2 and check
+that CH2 holds the chopper's 0-5 V square into High-Z before switching it on.
 
 Thresholds are set well clear of a healthy run and well clear of the fault that
 motivated the test, a BNC not fully seated. "Healthy" is this test's own
-metrics on the rig, 2026-10-14 (isolation is limited by input H, the noisiest
-of the other seven):
+metrics on the rig, 2026-10-14, on CH2 -> E before the chopper (isolation is
+limited by input H, the noisiest of the other seven):
 
 ==========================  ==========  ===============  ===============
 check                       threshold   healthy          unseated BNC
@@ -57,18 +87,90 @@ from urllib.error import HTTPError, URLError
 import numpy as np
 import pytest
 
+SCOPE_INPUTS = "ABCDEFGH"
+
+# Where the MC2000B chopper is wired, as documented in docs/system-model.md
+# section 5.4 and driven by xsphere_daq/chopper_link.py. This test refuses both,
+# so keep them in step with those two: a stale value lets it drive the chopper's
+# input or measure its reference.
+CHOPPER_EXT_REF_GEN_CH = 2          # the DG822 channel on its EXT REF IN
+CHOPPER_REF_OUT_SCOPE_INPUT = "E"   # the 4824A input recording its REF OUT
+# experiment.json's nebulizer.rigol_channel. Refused whatever the environment
+# says: no re-cabling makes the nebulizer's channel a spare one.
+NEBULIZER_GEN_CH = 1
+
 ENABLED = os.environ.get("XSPHERE_HW_LOOPBACK", "").strip().lower() not in (
     "", "0", "false", "no", "off")
 BASE = os.environ.get("XSPHERE_PANEL_URL", "http://127.0.0.1:8000").rstrip("/")
-GEN_CH = int(os.environ.get("XSPHERE_LOOP_RIGOL_CH", "2"))
+# The defaults are the old loop, CH2 -> E, which is now the chopper's: kept so a
+# bare opt-in meets the refusal below, with its reason and fix.
+_GEN_RAW = os.environ.get("XSPHERE_LOOP_RIGOL_CH", "2").strip()
 SCOPE_CH = os.environ.get("XSPHERE_LOOP_SCOPE_CH", "E").strip().upper()
+try:
+    GEN_CH = int(_GEN_RAW)
+except ValueError:
+    # Refused below rather than raised here, where a typo in an opt-in variable
+    # would break collection of a plain `pytest tests/`.
+    GEN_CH = None
+# The operator's word that the loop is re-cabled: nothing here can see a cable.
+# Unlike the opt-in it takes exactly "1", and only with both ends of the loop
+# named, so neither a habit nor a default can give it.
+_REWIRED_RAW = os.environ.get("XSPHERE_LOOP_REWIRED", "").strip()
+_ENDS_NAMED = all(os.environ.get(k, "").strip()
+                  for k in ("XSPHERE_LOOP_RIGOL_CH", "XSPHERE_LOOP_SCOPE_CH"))
+REWIRED = _REWIRED_RAW == "1" and _ENDS_NAMED
 
-pytestmark = pytest.mark.skipif(
-    not ENABLED,
-    reason="drives real hardware - set XSPHERE_HW_LOOPBACK=1 to run "
-           "(see the module docstring for what it needs)")
+_FIX = (f"To run it: unplug the chopper's EXT REF IN from generator "
+        f"CH{CHOPPER_EXT_REF_GEN_CH} and stop the chopper, cable that channel to a "
+        f"free scope input other than {CHOPPER_REF_OUT_SCOPE_INPUT}, then set "
+        f"XSPHERE_LOOP_RIGOL_CH={CHOPPER_EXT_REF_GEN_CH}, XSPHERE_LOOP_SCOPE_CH=<that "
+        f"input> and XSPHERE_LOOP_REWIRED=1 for that one run (see the module "
+        f"docstring). Never CH{NEBULIZER_GEN_CH}: it drives the nebulizer.")
 
-SCOPE_INPUTS = "ABCDEFGH"
+
+def _refusal():
+    """Why this module must not run, or None. Decided from the environment and
+    the wiring above alone, so a refusal has contacted nothing."""
+    if not ENABLED:
+        return ("drives real hardware - opt in with XSPHERE_HW_LOOPBACK=1, but only "
+                f"after re-cabling: generator CH{CHOPPER_EXT_REF_GEN_CH} and scope "
+                f"input {CHOPPER_REF_OUT_SCOPE_INPUT} now belong to the MC2000B "
+                "chopper (see the module docstring)")
+    if GEN_CH is None:
+        return f"XSPHERE_LOOP_RIGOL_CH={_GEN_RAW!r} is not a channel number. {_FIX}"
+    if len(SCOPE_CH) != 1 or SCOPE_CH not in SCOPE_INPUTS:
+        return f"XSPHERE_LOOP_SCOPE_CH={SCOPE_CH!r} is not one of A-H. {_FIX}"
+    if GEN_CH == NEBULIZER_GEN_CH:
+        return (f"generator CH{GEN_CH} drives the nebulizer, and no setting lets "
+                f"this test drive it. {_FIX}")
+    problems = []
+    if GEN_CH == CHOPPER_EXT_REF_GEN_CH and not REWIRED:
+        problems.append(
+            f"generator CH{GEN_CH} drives the MC2000B chopper's EXT REF IN, a 0-5 V "
+            "TTL input that sustained over- or under-voltage damages, and this "
+            "test's sines reach +-5 V open circuit, about +-4 V on that input")
+    if SCOPE_CH == CHOPPER_REF_OUT_SCOPE_INPUT:
+        problems.append(
+            f"scope input {SCOPE_CH} carries the chopper's REF OUT, so every check "
+            "would measure the chopper instead of the loop")
+    if _REWIRED_RAW and _REWIRED_RAW != "1":
+        problems.append(f"XSPHERE_LOOP_REWIRED={_REWIRED_RAW!r} is not 1")
+    elif _REWIRED_RAW and not _ENDS_NAMED:
+        problems.append("XSPHERE_LOOP_REWIRED=1 counts only with both ends of the "
+                        "loop named in XSPHERE_LOOP_RIGOL_CH and XSPHERE_LOOP_SCOPE_CH")
+    elif not REWIRED and not problems:
+        problems.append("nothing here can see the cabling, so a run needs "
+                        "XSPHERE_LOOP_REWIRED=1")
+    if problems:
+        return "refused: " + "; ".join(problems) + f". {_FIX}"
+    return None
+
+
+_REFUSAL = _refusal()
+if _REFUSAL:
+    # At import, so a refused configuration collects no test and runs no fixture:
+    # nothing past this line can reach the panel.
+    pytest.skip(_REFUSAL, allow_module_level=True)
 
 # (name, full-scale volts) -- the 4824A's input ranges, smallest first
 RANGES = (("R_10MV", 0.01), ("R_20MV", 0.02), ("R_50MV", 0.05), ("R_100MV", 0.1),
@@ -234,7 +336,11 @@ class Rig:
     # teardown ----------------------------------------------------------
     def restore(self):
         """Put back everything the test touched. Collects failures rather than
-        stopping at the first, so one bad step cannot strand the rest."""
+        stopping at the first, so one bad step cannot strand the rest.
+
+        The generator channel is left off. The fixture only takes a channel that
+        was off, and switching CH2 back on is for whoever has plugged the chopper
+        back in and checked its levels."""
         errors = []
 
         def step(what, fn):
@@ -256,9 +362,6 @@ class Rig:
         if g.get("impedance") is not None:
             step("generator load", lambda: _req(f"/rigol/api/ch/{GEN_CH}/load",
                                                 {"impedance": g["impedance"]}))
-        if g.get("output"):
-            step("generator output on",
-                 lambda: _req(f"/rigol/api/ch/{GEN_CH}/output", {"on": True}))
         for c in self.scope_before:
             step(f"scope {c['channel']}", lambda c=c: _req(
                 "/scope/api/channel-set",
@@ -282,18 +385,36 @@ def rig():
         pytest.skip("generator is the simulator - this test needs the real DG822")
     if str(GEN_CH) not in gen.get("channels", {}):
         pytest.skip(f"generator has no channel {GEN_CH}")
+    if gen["channels"][str(GEN_CH)].get("output"):
+        # The only sign of the chopper still being on that channel that can be
+        # read without driving it: a live CH2 is its reference. However the
+        # environment vouches for the cabling, a channel that is on is never
+        # taken over.
+        pytest.skip(f"generator CH{GEN_CH} is switched on, so it is driving "
+                    "something - the chopper's reference, if that is still plugged "
+                    "in. Switch it off on the generator page once the loop is "
+                    "cabled: this test takes over only an idle channel")
     if gen["channels"][str(GEN_CH)].get("function") == "arbitrary":
         pytest.skip(f"generator CH{GEN_CH} holds an arbitrary waveform, which this "
                     "test could not restore faithfully - switch it to a standard "
                     "function first")
     if not scope.get("open") or scope.get("simulated"):
         pytest.skip("scope is not open on real hardware")
-    if SCOPE_CH not in SCOPE_INPUTS:
-        pytest.skip(f"XSPHERE_LOOP_SCOPE_CH={SCOPE_CH!r} is not one of A-H")
-    busy = [k for k in ("stream", "sweep", "daq", "recorder")
-            if (scope.get(k) or {}).get("running")]
+    # Each acquisition reports its own flag, and the recorder's is "recording":
+    # asking all four for "running" never saw a recording. status shows neither a
+    # block capture nor a loop still inside the driver after its stop, so ping,
+    # which names whatever holds the device, has the last word.
+    flags = (("stream", "running"), ("sweep", "running"), ("daq", "running"),
+             ("recorder", "recording"))
+    busy = [f"{k} {flag}" for k, flag in flags if (scope.get(k) or {}).get(flag)]
+    try:
+        holder = _req("/scope/api/ping", timeout=15).get("busy")
+    except (URLError, OSError, AssertionError) as exc:
+        pytest.skip(f"could not ask the scope whether it is busy: {exc}")
+    if holder:
+        busy.append(holder)
     if busy:
-        pytest.skip(f"scope is busy ({', '.join(busy)} running) - not driving the "
+        pytest.skip(f"scope is busy ({'; '.join(busy)}) - not driving the "
                     "generator into somebody's acquisition")
 
     r = Rig(gen_before=copy.deepcopy(gen["channels"]),
@@ -415,7 +536,7 @@ def test_switching_the_output_off_silences_the_input(rig):
 
 
 def test_the_other_generator_channels_were_never_touched(rig):
-    """Runs last. On this rig CH1 drives the experiment."""
+    """Runs last. CH1 is the nebulizer."""
     now = _req("/rigol/api/state")["channels"]
     for ch, before in rig.gen_before.items():
         if ch == str(GEN_CH):

@@ -84,7 +84,8 @@ def test_commands_come_from_the_pis_schema(client, sim):
 
 @pytest.mark.parametrize("sid", ["pid_top_kp", "pid_top_mode", "pid_top_output",
                                  "pv_interlock_max_k", "gradient_base",
-                                 "nge_ch1_output", "turbo_outer_mode", ""])
+                                 "nge_ch1_output", "turbo_outer_mode",
+                                 "p_xe_cube", "vac_outer", ""])
 def test_anything_off_the_list_is_refused(client, sim, sid):
     r = _set(client, sid, 1)
     assert r.status_code == 403
@@ -162,3 +163,58 @@ def test_the_panel_mounts_it_on_the_shared_link():
     links = {id(r.app.state.link) for r in app.routes
              if getattr(r, "path", None) == "/slow"}
     assert len(links) == 1
+
+
+# ----------------------------------------------------------------- history --
+def test_history_bins_readings_by_mean_and_valves_by_max(sim):
+    import time
+    h = slowpanel.History(sim)
+    now = time.time()
+    # 10 samples, a 2-minute silence (the Pi unreachable, say), 10 more.
+    times = [now - 290 + 10 * k for k in range(10)] + [now - 90 + 10 * k for k in range(10)]
+    for k, t in enumerate(times):
+        if k == 15:
+            sim.command("xsphere/commands/valve/cryostat/state", {"state": 1})
+        h.sample(now=t)
+    s = h.series(minutes=10, points=12)
+    assert set(s["series"]) == set(slowpanel.HISTORY_IDS)
+    # A record younger than the window spans the plot from its first sample...
+    assert abs(s["t0"] - times[0]) < 1
+    cube = s["series"]["p_xe_cube"]
+    assert cube[0] is not None and cube[-1] is not None
+    # ...and a silence inside it stays a gap, not a line drawn across it.
+    assert None in cube[3:7]
+    valve = s["series"]["valve_cryostat"]
+    assert valve[-1] == 1 and valve[0] == 0
+
+
+def test_a_frozen_snapshot_is_a_gap_not_a_flat_line():
+    import time
+
+    class Frozen(slowlink.SlowLink):
+        def snapshot(self):
+            return {"ok": False, "error": "snapshot is 30 s old",
+                    "states": {"p_xe_cube": {"value": 980.0, "freshness": "stale"}}}
+
+    h = slowpanel.History(Frozen())
+    h.sample(now=time.time() - 5)
+    assert h.series(minutes=1, points=10)["series"]["p_xe_cube"] == [None] * 10
+
+
+def test_history_endpoint_starts_the_recorder(client):
+    s = client.get("/api/history?minutes=5&points=20").json()
+    # A record a moment old: at most the bins asked for, and never more bins
+    # than the sampling interval can fill.
+    assert 10 <= len(s["t"]) <= 20 and set(s["series"]) == set(slowpanel.HISTORY_IDS)
+    assert client.app.state.history._thread is not None
+    client.app.state.stop()
+
+
+def test_grafana_links_point_at_the_pis_dashboard(monkeypatch):
+    monkeypatch.delenv("XSPHERE_GRAFANA_URL", raising=False)
+    links = slowpanel.grafana_links(slowlink.HttpSlowLink("http://xbox-pi:8088"))
+    assert links["pressure"].startswith("http://xbox-pi:3000/d/xsphere-slowcontrol?viewPanel=panel-8")
+    assert slowpanel.grafana_links(slowlink.SimSlowLink()) == {}
+    monkeypatch.setenv("XSPHERE_GRAFANA_URL", "https://example.test/grafana/")
+    assert slowpanel.grafana_links(slowlink.SimSlowLink())["valves"].startswith(
+        "https://example.test/grafana/d/xsphere-slowcontrol?viewPanel=panel-11")

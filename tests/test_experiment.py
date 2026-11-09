@@ -31,6 +31,7 @@ import pytest
 import xsphere_daq.panel  # noqa: F401  (first: it puts camera_dock on sys.path)
 from xsphere_daq import agent_mcp, readiness, runs, saturation, shot, slowlink
 from xsphere_daq import bench as benchmod
+from xsphere_daq import rig as rigmod
 from xsphere_daq.rig import Rig, load_config
 from camera_dock import webapp  # noqa: E402
 
@@ -539,6 +540,63 @@ def test_the_ai_cannot_burst_into_a_cube_that_is_not_ready(bench, rig):
     assert rig.rigol.calls == [] and bench.arming()["used_s"] == 0
 
 
+def _unset(rig, *keys):
+    """Clear operator thresholds, as on the rig until the operator sets them."""
+    r = dict(rig.config["readiness"])
+    for k in keys:
+        r[k] = {"min": None, "max": None} if k in ("pressure_mbar", "wall_k") else None
+    rig.config["readiness"] = r
+
+
+def test_ai_access_vouches_for_the_thresholds_the_operator_has_not_set(bench, rig):
+    _unset(rig, "pressure_mbar", "max_coldest_superheat_k")
+    assert not rig.readiness()["ready"]
+    bench.arm(minutes=5, max_burst_s=1, budget_s=5, min_gap_s=0, by="operator")
+    assert bench.ai_verdict(rig.readiness())["allowed"]
+    rec = bench.burst(0.3, **QUICK)
+    assert ("output", 1, True, 0.3) in rig.rigol.calls
+    assert rec["readiness"]["vouched"] is True and rec["readiness"]["override"] is False
+    assert set(rec["readiness"]["unset"]) == {"pressure", "dew_point"}
+
+
+def test_ai_access_never_vouches_for_a_check_that_fails(bench, rig):
+    _unset(rig, "pressure_mbar")
+    rig.slow.lnvessel_k = 250.0                       # a threshold that IS set, failing
+    bench.arm(minutes=5, max_burst_s=1, budget_s=5, min_gap_s=0, by="operator")
+    with pytest.raises(benchmod.NotReady):
+        bench.burst(0.3, **QUICK)
+    rig.slow.lnvessel_k = 80.0
+    real = rig.readiness
+    rig.readiness = lambda *a, **k: {**real(), "failing": ["liquid"]}   # a built-in check
+    assert not bench.ai_verdict(rig.readiness())["allowed"]
+    with pytest.raises(benchmod.NotReady):
+        bench.burst(0.3, **QUICK)
+    assert rig.rigol.calls == [] and bench.arming()["used_s"] == 0
+
+
+def test_arming_without_vouching_keeps_unset_thresholds_blocking(bench, rig):
+    _unset(rig, "pressure_mbar")
+    bench.arm(minutes=5, max_burst_s=1, budget_s=5, min_gap_s=0, by="operator", vouch=False)
+    with pytest.raises(benchmod.NotReady):
+        bench.burst(0.3, **QUICK)
+    assert rig.rigol.calls == []
+
+
+def test_an_ai_run_list_fires_under_vouched_access(runner, rig):
+    _unset(rig, "pressure_mbar")
+    runner.bench.arm(minutes=5, max_burst_s=1, budget_s=5, min_gap_s=0, by="operator")
+    plan = {"title": "one shot", "steps": [{"do": "shot", "nebulize_s": 0.3,
+                                            "pre_s": 0.6, "post_s": 0.6}]}
+    run = runner.submit(plan, source="ai")
+    runner.approve(run["id"], by="operator")
+    deadline = time.time() + 30
+    while time.time() < deadline and runner.store.get(run["id"])["status"] not in (
+            "done", "failed", "aborted"):
+        time.sleep(0.1)
+    assert runner.store.get(run["id"])["status"] == "done"
+    assert ("output", 1, True, 0.3) in rig.rigol.calls
+
+
 def test_the_operator_must_override_a_failed_check_and_it_is_recorded(bench, rig):
     rig.slow.lnvessel_k = 250.0
     with pytest.raises(benchmod.NotReady):
@@ -602,6 +660,25 @@ def test_operator_actions_need_the_key(client):
     assert client.post(E + f"/runs/{rid}/approve", headers=OP).status_code == 200
     assert client.get(E + "/operator").json()["unlocked"] is False
     assert client.get(E + "/operator", headers=OP).json()["unlocked"] is True
+
+
+def test_the_access_button_needs_the_key_to_turn_on_but_not_off(client, rig):
+    _unset(rig, "pressure_mbar")
+    assert client.get("/static/access.js").status_code == 200
+    a = client.get("/api/access").json()
+    assert a["on"] is False and a["ai_burst"]["allowed"] is False
+    assert client.post("/api/access", json={"on": True}).status_code == 401
+    a = client.post("/api/access", json={"on": True}, headers=OP).json()
+    assert a["on"] is True and a["vouch"] is True and a["by"] == "operator"
+    assert a["max_burst_s"] == a["defaults"]["max_burst_s"]
+    assert a["budget_s"] == a["defaults"]["budget_s"]
+    assert a["ai_burst"]["allowed"] is True and "vouches" in a["ai_burst"]["why"]
+    st = client.get("/api/state").json()
+    assert st["ai_burst"]["allowed"] is True
+    a = client.post("/api/access", json={"on": False}).json()        # no key needed
+    assert a["on"] is False and client.get("/api/state").json()["ai_burst"]["allowed"] is False
+    journal = [e["text"] for e in client.get("/api/journal").json() if e["kind"] == "arm"]
+    assert any("vouches" in t for t in journal) and any("disarmed" in t for t in journal)
 
 
 def test_saying_by_operator_does_not_make_you_the_operator(client, rig):
@@ -772,3 +849,380 @@ def test_a_simulated_panel_never_touches_the_rigs_key(capsys):
     assert "fingerprint" in out
     with open(path, encoding="utf-8") as fh:
         assert fh.read().strip() not in out           # the key itself is never printed
+
+
+# --------------------------------------------------------- proprioception --
+def test_saturation_uses_60s_means_of_fresh_readings(rig):
+    snap = rig.slow_snapshot()
+    st = snap["states"]
+    for sid, avg in (("p_xe_cube", 1000.0), ("t_cube_top_cal", 165.5)):
+        st[sid] = {**st[sid], "avg": {"avg_60s": avg}}
+    sat = rig.saturation(st)
+    assert sat["p_mbar"] == 1000.0 and sat["walls"]["top"]["t_k"] == 165.5
+    st["t_cube_top_cal"]["freshness"] = "stale"
+    assert rig.saturation(st)["walls"]["top"]["t_k"] is None
+
+
+def test_the_register_view_says_what_each_register_is(rig):
+    reg = rig.registers()
+    rows = {x["id"]: x for g in reg["groups"].values() for x in g}
+    assert "p_xe_cube" in rows and rows["p_xe_cube"]["physical"]
+    assert "Setra" in rows["p_xe_cube"]["device"]
+    # An exact id beats a pattern: pid_top_error has its own row, not pid_top_*.
+    assert "error" in rig.annotation("pid_top_error")["state_id"]
+    assert sum(reg["counts"].values()) == len(rows)
+    one = rig.registers("pressure")
+    assert list(one["groups"]) == ["pressure"]
+
+
+def test_a_corrected_sensor_map_shows_without_a_restart(rig, tmp_path, monkeypatch):
+    path = tmp_path / "sensor_map.json"
+
+    def write(physical, mtime):
+        path.write_text(json.dumps({"rows": [{"state_id": "p_xe_cube", "physical": physical,
+                                              "match": ["p_xe_cube"]}]}), encoding="utf-8")
+        os.utime(path, (mtime, mtime))
+
+    write("first", 1000.0)
+    monkeypatch.setattr(rigmod, "SENSOR_MAP_PATH", str(path))
+    assert rig.annotation("p_xe_cube")["physical"] == "first"
+    write("corrected", 2000.0)
+    assert rig.annotation("p_xe_cube")["physical"] == "corrected"
+    # A half-written file keeps the rows already loaded.
+    path.write_text("{ not json", encoding="utf-8")
+    os.utime(path, (3000.0, 3000.0))
+    assert rig.annotation("p_xe_cube")["physical"] == "corrected"
+
+
+def test_the_register_view_carries_live_flags(rig):
+    rig.slow.base = 3.0                                # the interlock's SP surrogate
+    st = rig.slow_snapshot()["states"]
+    for z in ("top", "bottom", "nozzle"):
+        st[f"pid_{z}_pv"]["value"], st[f"pid_{z}_setpoint"]["value"] = 500.0, 3.0
+    rig.slow.snapshot = lambda: {"ok": True, "states": st, "age_s": 0.0}
+    reg = rig.registers("pid")
+    flagged = {x["id"]: x["flags"] for x in reg["groups"]["pid"] if x["flags"]}
+    assert flagged.get("pid_top_pv") == ["pid_surrogate:block"]
+
+
+def test_the_system_model_is_served_by_section(client):
+    whole = client.get("/api/system-model")
+    assert whole.status_code == 200 and whole.text.startswith("# xsphere rig")
+    four = client.get("/api/system-model", params={"section": "4"})
+    assert four.text.startswith("## 4.") and "## 5." not in four.text
+    by_word = client.get("/api/system-model", params={"section": "proprioception"})
+    assert by_word.text.startswith("## 6.")
+    assert client.get("/api/system-model", params={"section": "99"}).status_code == 404
+
+
+def test_mcp_reads_the_registers_and_the_model(client, monkeypatch):
+    def fake(method, path, body=None, raw=False, timeout=30):
+        resp = client.request(method, "/api" + path)
+        return resp.status_code, (resp.content if raw else resp.json())
+    monkeypatch.setattr(agent_mcp, "_req", fake)
+    text = agent_mcp.t_registers({"group": "pressure"})[0]["text"]
+    assert "p_xe_cube =" in text and "Setra" not in text.split("p_xe_cube =")[0][-5:]
+    assert "known:" in text or "|" in text
+    model = agent_mcp.t_system_model({"section": "3"})[0]["text"]
+    assert model.startswith("## 3.")
+    names = list(agent_mcp.TOOLS)
+    assert names[:2] == ["system_model", "registers"]
+
+
+# ------------------------------------------------- watching as it happens --
+class _FakeFrame:
+    def __init__(self, data):
+        self.data = data
+        self.meta = type("M", (), {"t_sw": None})()
+
+
+class FakeCam:
+    """A camera whose scene the test controls: a flat field with a little
+    noise, and a bright "droplet" in the middle while ``blob`` is True."""
+
+    def __init__(self):
+        self.ok, self.error, self.rec_state, self.bit_depth = True, "", "idle", 8
+        self.blob = False
+        self.engine = self
+        self.acquisition_fps, self.status_exposure_us = 30.0, 5000.0
+        self._i = 0
+        self._rng = np.random.default_rng(1)
+
+    def latest(self):
+        self._i += 1
+        img = 60.0 + self._rng.normal(0.0, 1.0, (120, 160))
+        if self.blob:
+            img[55:65, 75:85] += 120.0
+        return _FakeFrame(np.clip(img, 0, 255).astype(np.uint8)), self._i
+
+    def to8(self, data):
+        return data
+
+    def fresh_frame(self):
+        return self.latest()[0]
+
+    def render(self, frame, status=False, max_width=None):
+        import cv2
+        return cv2.cvtColor(frame.data, cv2.COLOR_GRAY2BGR)
+
+
+@pytest.fixture
+def fake_cam():
+    return FakeCam()
+
+
+@pytest.fixture
+def fake_rig(fake_cam):
+    cfg = load_config()
+    cfg["cameras"] = [{"role": "closeup", "camera": "fake", "label": "close-up (fake)"}]
+    cfg["shot_defaults"]["cameras"] = ["closeup"]
+    cfg["shot_defaults"]["record"] = False
+    cfg["readiness"] = dict(READY)
+    return Rig({"fake": fake_cam}, FakeRigol(), ColdCube(tau_s=0.5), cfg)
+
+
+@pytest.fixture
+def fbench(fake_rig, tmp_path):
+    return benchmod.Bench(fake_rig, str(tmp_path))
+
+
+def _later(seconds, fn):
+    t = threading.Timer(seconds, fn)
+    t.daemon = True
+    t.start()
+    return t
+
+
+def test_a_burst_ends_once_the_cameras_go_quiet(fbench, fake_cam):
+    # A "droplet" from just after on until 2.5 s: the burst ends about 1 s after
+    # it is gone, not at its 60 s maximum.
+    _later(0.8, lambda: setattr(fake_cam, "blob", True))
+    _later(2.5, lambda: setattr(fake_cam, "blob", False))
+    t0 = time.monotonic()
+    rec = fbench.burst(0.2, operator=True, pre_s=0.6, post_s=60, record=False,
+                       until_quiet_s=1.0)
+    took = time.monotonic() - t0
+    assert rec["ended"] == "quiet" and took < 8, (rec["ended"], took)
+    end = rec["timeline_s"]["end"]
+    assert 3.0 <= end <= 6.0, end
+    m = shot.digest(rec)["closeup"]
+    assert m["seen"] and m["t_clear"] is not None and 1.0 <= m["t_clear"] <= 3.0, m
+    assert fbench.last_done["ended"] == "quiet"
+
+
+def test_a_burst_that_shows_nothing_ends_soon_after_off(fbench):
+    rec = fbench.burst(0.2, operator=True, pre_s=0.6, post_s=60, record=False,
+                       until_quiet_s=1.0)
+    assert rec["ended"] == "quiet" and rec["timeline_s"]["end"] < 4.0
+
+
+def test_a_watch_ends_on_quiet_only_after_something_was_seen(fbench, fake_cam):
+    rec = fbench.watch(3.0, until_quiet_s=0.5)          # nothing happens: full length
+    assert rec["ended"] == "full" and rec["timeline_s"]["end"] >= 2.9
+    _later(1.5, lambda: setattr(fake_cam, "blob", True))
+    _later(2.2, lambda: setattr(fake_cam, "blob", False))
+    rec = fbench.watch(60.0, until_quiet_s=0.5)
+    assert rec["ended"] == "quiet" and rec["timeline_s"]["end"] < 6.0
+
+
+def _wait_idle(bench, timeout=20.0):
+    t0 = time.monotonic()
+    while bench.current is not None and time.monotonic() - t0 < timeout:
+        time.sleep(0.05)
+    assert bench.current is None
+
+
+def test_a_capture_in_the_background_can_be_watched_and_finished(fbench, fake_cam):
+    r = fbench.watch(60.0, wait=False)
+    assert r["running"] and r["id"].startswith("watch_")
+    time.sleep(1.5)
+    fake_cam.blob = True
+    time.sleep(0.6)
+    live = fbench.live()
+    assert live["capturing"] == r["id"]
+    cam = live["capture"]["cameras"]["closeup"]
+    assert cam["active"] and cam["spot"] > 20
+    assert fbench.glance_jpeg(width=200)[:2] == b"\xff\xd8"
+    assert fbench.finish() is True
+    _wait_idle(fbench)
+    assert fbench.last_done["id"] == r["id"] and fbench.last_done["ended"] == "observer"
+    rec = fbench.obs(r["id"])
+    assert rec["ended"] == "observer" and rec["timeline_s"]["end"] < 10
+    assert [e for e in fbench.entries() if e.get("obs") == r["id"]]
+
+
+def test_finishing_a_burst_while_it_is_on_switches_the_nebulizer_off(fbench, fake_rig):
+    r = fbench.burst(5.0, operator=True, pre_s=0.6, post_s=10, record=False, wait=False)
+    time.sleep(1.2)                                    # on since about 0.6 s
+    assert fake_rig.rigol.ch["output"] is True
+    fbench.finish()
+    _wait_idle(fbench)
+    assert fake_rig.rigol.ch["output"] is False
+    assert fbench.obs(r["id"])["ended"] == "observer"
+
+
+def test_the_monitor_takes_snapshots_and_sees_a_change(fbench, fake_cam):
+    m = fbench.monitor_start(minutes=1, every_s=1.0)
+    assert m["running"]
+    with pytest.raises(benchmod.Busy):
+        fbench.monitor_start(minutes=1, every_s=1.0)
+    time.sleep(2.4)
+    fake_cam.blob = True                               # changes before snapshot 4
+    time.sleep(2.0)
+    st = fbench.monitor_status()
+    assert st["running"] and st["live"]["snapshots"] >= 3
+    st = fbench.monitor_stop()
+    assert not st["running"] and st["last"]["snapshots"] >= 4, st
+    d = fbench.obs_dir(m["id"])
+    rec = fbench.obs(m["id"])
+    assert rec["kind"] == "monitor" and rec["ended"] == "observer"
+    assert any("closeup" in c["cameras"] for c in rec["changing_at"]), rec["changing_at"]
+    assert os.path.isfile(os.path.join(d, "snapshots.json"))
+    assert shot.compose(d, "closeup", None) is not None          # filmstrip works on it
+    assert [e for e in fbench.entries() if e["kind"] == "monitor"]
+
+
+def test_live_glance_finish_and_monitor_over_http(fake_rig, tmp_path, fake_cam):
+    from fastapi.testclient import TestClient
+    from xsphere_daq import experiment
+    c = TestClient(experiment.create_app(fake_rig, str(tmp_path), operator_key="opkey"))
+    g = c.get("/api/glance.jpg?width=200")
+    assert g.status_code == 200 and g.headers["content-type"] == "image/jpeg"
+    r = c.post("/api/watch", json={"seconds": 60, "wait": False}).json()
+    assert r["running"]
+    time.sleep(1.0)
+    assert c.get("/api/live").json()["capturing"] == r["id"]
+    assert c.post("/api/finish").json() == {"finishing": True, "id": r["id"]}
+    t0 = time.monotonic()
+    while c.get("/api/live").json()["capturing"] and time.monotonic() - t0 < 20:
+        time.sleep(0.1)
+    last = c.get("/api/live").json()["last"]
+    assert last["id"] == r["id"] and last["ended"] == "observer"
+    # until_quiet_s: absent -> the default; null -> run to post_s
+    rec = c.post("/api/burst", json={"nebulize_s": 0.2, "pre_s": 0.6, "post_s": 2,
+                                     "record": False, "until_quiet_s": None},
+                 headers=OP).json()
+    assert rec["ended"] == "full"
+    m = c.post("/api/monitor", json={"minutes": 1, "every_s": 1}).json()
+    assert m["running"] and c.get("/api/monitor").json()["running"]
+    time.sleep(1.2)
+    assert c.post("/api/monitor/stop").json()["running"] is False
+
+
+def test_the_ai_can_glance_finish_and_monitor_through_its_tools(fake_rig, tmp_path,
+                                                                monkeypatch):
+    from fastapi.testclient import TestClient
+    from xsphere_daq import experiment
+    c = TestClient(experiment.create_app(fake_rig, str(tmp_path), operator_key="opkey"))
+
+    def req(method, path, body=None, raw=False, timeout=None):
+        r = c.request(method, "/api" + path, json=body)
+        if raw and r.status_code == 200:
+            return r.status_code, r.content
+        return r.status_code, r.json()
+
+    monkeypatch.setattr(agent_mcp, "_req", req)
+    out = agent_mcp.t_watch({"seconds": 60, "wait": False})
+    assert "started in the background" in out[0]["text"]
+    time.sleep(0.8)
+    g = agent_mcp.t_glance({"width": 200})
+    assert "running" in g[0]["text"] and "closeup" in g[0]["text"]
+    assert g[1]["type"] == "image"
+    assert "Finishing" in agent_mcp.t_finish({})[0]["text"]
+    t0 = time.monotonic()
+    while c.get("/api/live").json()["capturing"] and time.monotonic() - t0 < 20:
+        time.sleep(0.1)
+    assert "ended observer" in agent_mcp.t_glance({})[0]["text"]
+    assert "Nothing was running" in agent_mcp.t_finish({})[0]["text"]
+    m = agent_mcp.t_monitor({"action": "start", "minutes": 1, "every_s": 1})
+    assert "started" in m[0]["text"]
+    time.sleep(1.3)
+    assert "running" in agent_mcp.t_monitor({})[0]["text"]
+    assert "No monitor running" in agent_mcp.t_monitor({"action": "stop"})[0]["text"]
+    # A burst asks for no video unless told to.
+    seen = {}
+    monkeypatch.setattr(agent_mcp, "_req",
+                        lambda m, p, b=None, **k: (seen.update(b or {}), (500, {}))[1])
+    agent_mcp.t_burst({"nebulize_s": 1})
+    assert seen["record"] is False and seen["wait"] is True
+
+
+# --------------------------------------------- image drift is not activity --
+class DriftCam(FakeCam):
+    """A textured scene sliding steadily downward (the cryostat contracting),
+    with the same switchable "droplet" fixed in the frame."""
+
+    def __init__(self, px_per_s=1.5):
+        super().__init__()
+        import cv2
+        rng = np.random.default_rng(7)
+        f = cv2.GaussianBlur(rng.normal(0.0, 1.0, (200, 240)).astype(np.float32), (0, 0), 2)
+        self._tex = 60.0 + f / f.std() * 20.0
+        self.px_per_s = px_per_s
+        self._t0 = time.monotonic()
+
+    def latest(self):
+        import cv2
+        self._i += 1
+        dy = self.px_per_s * (time.monotonic() - self._t0)
+        moved = cv2.warpAffine(self._tex, np.float32([[1, 0, 0], [0, 1, dy]]), (240, 200),
+                               borderMode=cv2.BORDER_REFLECT)
+        img = moved[40:160, 40:200] + self._rng.normal(0.0, 1.0, (120, 160))
+        if self.blob:
+            img[55:65, 75:85] += 120.0
+        return _FakeFrame(np.clip(img, 0, 255).astype(np.uint8)), self._i
+
+
+def _drift_rig(cam):
+    cfg = load_config()
+    cfg["cameras"] = [{"role": "closeup", "camera": "drift", "label": "close-up (drifting)"}]
+    cfg["shot_defaults"]["cameras"] = ["closeup"]
+    cfg["readiness"] = dict(READY)
+    return Rig({"drift": cam}, FakeRigol(), ColdCube(tau_s=0.5), cfg)
+
+
+def _spec(**kw):
+    return {"pre_s": 0.6, "nebulize_s": 0.2, "post_s": 12.0, "cameras": ["closeup"],
+            "record": False, "sample_hz": 20.0, "until_quiet_s": 1.0, **kw}
+
+
+def test_image_drift_alone_does_not_hold_a_capture_open(tmp_path):
+    cam = DriftCam(px_per_s=1.5)
+    rig = _drift_rig(cam)
+    rec = shot.run_shot(rig, _spec(), str(tmp_path / "a"), threading.Event())
+    assert rec["ended"] == "quiet" and rec["timeline_s"]["end"] < 5.0, rec["timeline_s"]
+    dx, dy = rec["cameras"]["closeup"]["drift_px"]
+    assert abs(dx) < 0.5 and dy > 1.5, (dx, dy)            # it saw the slide, as a slide
+    # The same scene compared without registration: the slide keeps it "active".
+    cam2 = DriftCam(px_per_s=1.5)
+    rec = shot.run_shot(_drift_rig(cam2), _spec(register=False, post_s=6.0),
+                        str(tmp_path / "b"), threading.Event())
+    assert rec["ended"] == "full"
+
+
+def test_a_droplet_still_shows_through_the_drift(tmp_path):
+    cam = DriftCam(px_per_s=1.5)
+    _later(0.9, lambda: setattr(cam, "blob", True))
+    _later(2.6, lambda: setattr(cam, "blob", False))
+    rec = shot.run_shot(_drift_rig(cam), _spec(), str(tmp_path / "c"), threading.Event())
+    m = shot.digest(rec)["closeup"]
+    assert m["seen"] and rec["ended"] == "quiet", (m, rec["ended"])
+    assert 1.0 <= m["t_clear"] <= 2.8, m
+    assert rec["timeline_s"]["end"] < 6.0
+
+
+def test_the_monitor_reports_drift_as_drift_not_change(tmp_path):
+    cam = DriftCam(px_per_s=0.8)
+    rig = _drift_rig(cam)
+    b = benchmod.Bench(rig, str(tmp_path))
+    m = b.monitor_start(minutes=1, every_s=1.0)
+    time.sleep(5.3)
+    live = b.monitor_status()["live"]
+    last = live["last"]["cameras"]["closeup"]
+    assert live["changing"] == [] and last["since_last"]["drift_px"][1] > 0.3, last
+    assert last["since_start"]["drift_px"][1] > 2.0, last
+    cam.blob = True
+    time.sleep(1.2)
+    st = b.monitor_stop()
+    rec = b.obs(m["id"])
+    assert any("closeup" in c["cameras"] for c in rec["changing_at"]), rec["changing_at"]

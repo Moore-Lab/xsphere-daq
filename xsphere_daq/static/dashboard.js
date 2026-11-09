@@ -22,9 +22,11 @@
  *
  * Camera controls float over the bottom of each image — on hover, or pinned with
  * the gear — so watching costs no screen. The side column carries compact
- * cards: generator CH1 (the nebulizer), a small bench scope, and the
- * slow-control cards. Everything else (ROI, recording limits, arbitrary
- * waveforms, streaming, PID gains, interlocks, the sequencer) stays on the full
+ * cards: generator CH1 (the nebulizer), the PicoScope as the DAQ (runs of N
+ * acquisitions to HDF5), the optical chopper (with CH2, its reference), the
+ * five pressures, and the slow-control cards.
+ * Everything else (ROI, recording limits, arbitrary waveforms, the bench
+ * scope, streaming, PID gains, interlocks, the sequencer) stays on the full
  * pages, one click away.
  *
  * Streams follow the shell's rule that only what is on screen streams: the shell
@@ -39,12 +41,12 @@ const CAM_LIST = CAM_BASE + "/cameras";
 const RIGOL_API = ROOT + "/rigol/api";
 const SCOPE_API = ROOT + "/scope/api";
 const SLOW_API = ROOT + "/slow/api";   // the panel's proxy to slow control (slowpanel.py)
-const SCOPE_RUN_MS = 150;        // trace refresh while the scope is running
-const SCOPE_IDLE_MS = 1000;      // ... and while it is stopped
 const SCOPE_STATUS_MS = 2000;    // channels, and whether another mode holds it
 const SLOW_POLL_MS = 1500;       // slow control's own GUIs refresh at ~1.5 s
 const POLL_MS = 2000;            // camera roster — the shell's cadence
 const RIGOL_POLL_MS = 1000;      // the generator page's own cadence
+const CHOPPER_API = ROOT + "/chopper/api";
+const CHOPPER_POLL_MS = 1500;    // a refresh is ~16 serial queries; 1 s would keep it busy
 const CAPS_MS = 3000;            // control values, while a tile's controls show
 const HIDE_GRACE_MS = 5000;      // a quick alt-tab must not cycle every stream
 const LAYOUT_KEY = "xsphere.dash.layout";
@@ -67,6 +69,7 @@ let suspended = false;           // the shell is showing another pane
 let pageHidden = false;          // window hidden past the grace period
 let hideTimer = null;
 let refreshSeq = 0, pollFails = 0, stale = false;
+let rosterSeen = false;          // a /cameras poll has answered at least once
 
 // ----------------------------------------------------------------- utils --
 function toast(msg) {
@@ -340,7 +343,9 @@ function layout() {
   if (!show.length) {
     empty.textContent = tiles.size
       ? "every camera is hidden — use arrange to bring one back"
-      : (stale ? "cannot reach the camera dock" : "looking for cameras…");
+      : stale ? "cannot reach the camera dock"
+      : rosterSeen ? "no cameras in the panel — add one with + camera"
+      : "looking for cameras…";
   }
   if (best) {
     const SW = stage.clientWidth;
@@ -388,13 +393,43 @@ function syncStream(t) {
   if (popped !== t.popped) { t.popped = popped; t.popNote.hidden = !popped; }
   const want = !suspended && !pageHidden && !popped && !t.el.hidden
             && !!(t.info && t.info.ok);
-  if (want && !t.streaming) {
-    t.img.src = `${camUrl(t.name)}/stream?e=${++t.epoch}`;
+  if (want) {
+    const w = streamWidth(t);
+    if (w === null || (t.streaming && w === t.streamW)) return;
+    t.streamW = w;
+    t.img.src = `${camUrl(t.name)}/stream?e=${++t.epoch}` + (w ? `&w=${w}` : "");
     t.streaming = true;
-  } else if (!want && t.streaming) {
+  } else if (t.streaming) {
     t.img.removeAttribute("src");
     t.streaming = false;
   }
+}
+// A tile shows its camera at a fraction of the sensor's width, so it asks the
+// dock for a frame no wider than it is drawn (?w=, device pixels) and the dock
+// shrinks it before encoding: a 480 px frame is a ninth of the pixels of the
+// full 1440 to convert, encode and send. Widths come in buckets so a
+// resize reconnects only when it crosses one; focus mode lands in a bigger one.
+// Past the top bucket, or when the frame is no wider than its bucket, the tile
+// takes the plain full-frame stream — what every other page gets.
+const STREAM_WIDTHS = [480, 720, 960, 1440];
+/** The ?w= for a tile's stream (0: the full frame), or null before layout()
+ *  has placed the tile — a stream started then would reconnect straight away. */
+function streamWidth(t) {
+  if (!t.el.style.width) return null;
+  const v = t.view;
+  const shown = Math.min(v.clientWidth, v.clientHeight * t.aspect)
+              * (window.devicePixelRatio || 1);
+  if (!shown) return null;
+  let i = STREAM_WIDTHS.findIndex(b => b >= shown);
+  if (i < 0) i = STREAM_WIDTHS.length;
+  // Growing reconnects at once, since the picture would look soft; shrinking
+  // waits until the tile is clearly inside the smaller bucket, so a resize
+  // hovering at a bucket's edge does not reconnect back and forth.
+  if (t.streaming && i < STREAM_WIDTHS.length && shown > 0.9 * STREAM_WIDTHS[i]
+      && (t.streamW === 0 || t.streamW > STREAM_WIDTHS[i])) i++;
+  const w = STREAM_WIDTHS[i] || 0;
+  const native = t.info && t.info.width;
+  return native && w >= native ? 0 : w;
 }
 function syncStreams() { for (const t of tiles.values()) syncStream(t); }
 function poppedOut(t) {
@@ -449,10 +484,12 @@ function makeTile(name) {
       <button class="t-rec" title="start recording (limits are on the camera page)">&#9679; rec</button>
       <button class="t-pin icon" title="keep the controls open">&#9881;</button>
       <button class="t-open icon" title="open the full camera page">&#8599;</button>
+      <button class="t-del icon" title="remove this camera from the panel">&#10005;</button>
       <span class="arr">
         <button class="icon a-prev" title="move earlier">&#9664;</button>
         <button class="icon a-next" title="move later">&#9654;</button>
-        <button class="icon a-hide" title="hide this camera">&#10005;</button>
+        <button class="icon a-hide"
+                title="hide from this dashboard (it stays in the panel)">&#8722;</button>
       </span>
     </div>
     <div class="view" title="double-click to fill the dashboard with this camera">
@@ -472,22 +509,35 @@ function makeTile(name) {
           <span class="cmsg"></span>
         </div>
       </div>
+      <!-- Inline, not confirm(): a native dialog inside the shell's iframe
+           freezes every pane's polling until it is answered. -->
+      <div class="noimg confirm" hidden role="alertdialog">
+        <div class="big">remove <span class="cname"></span> from the panel?</div>
+        <div class="small">It is released, so another program can open it, and
+          its tile leaves every page. Bring it back with <b>+ camera</b>.</div>
+        <div class="why"></div>
+        <div class="cbtns"><button class="warn d-yes">remove</button>
+          <button class="ghost d-no">keep</button></div>
+      </div>
     </div>`;
   const q = s => el.querySelector(s);
   q(".name").textContent = name;
+  q(".cname").textContent = name;
   // Four tiles carry identical buttons; name the camera for a screen reader.
   q(".t-pin").setAttribute("aria-label", `${name}: keep the controls open`);
   q(".t-open").setAttribute("aria-label", `${name}: open the full camera page`);
+  q(".t-del").setAttribute("aria-label", `remove ${name} from the panel`);
   q(".a-prev").setAttribute("aria-label", `move ${name} earlier`);
   q(".a-next").setAttribute("aria-label", `move ${name} later`);
-  q(".a-hide").setAttribute("aria-label", `hide ${name}`);
+  q(".a-hide").setAttribute("aria-label", `hide ${name} from this dashboard`);
   const t = {
     id, name, el, img: q("img"), dot: q(".dot"), stat: q(".tstat"),
-    recBtn: q(".t-rec"), pinBtn: q(".t-pin"), noimg: q(".noimg:not(.popnote)"),
+    recBtn: q(".t-rec"), pinBtn: q(".t-pin"), delBtn: q(".t-del"),
+    noimg: q(".noimg:not(.popnote):not(.confirm)"), confirm: q(".confirm"),
     popNote: q(".popnote"), rows: q(".ctlrows"), msg: q(".cmsg"),
     info: null, caps: null, capsAt: 0, ctlSig: "", ctl: {},
-    aspect: 4 / 3, streaming: false, epoch: 0, hover: false, stalled: false,
-    popped: false,
+    aspect: 4 / 3, streaming: false, streamW: 0, epoch: 0, hover: false,
+    stalled: false, popped: false, view: q(".view"),
   };
   q(".p-focus").onclick = () => {
     const w = shellWindow();
@@ -504,6 +554,9 @@ function makeTile(name) {
   q(".a-prev").onclick = () => moveId(id, -1, [...tiles.keys()]);
   q(".a-next").onclick = () => moveId(id, +1, [...tiles.keys()]);
   q(".a-hide").onclick = () => hideId(id);
+  t.delBtn.onclick = () => askRemove(t, true);
+  q(".d-no").onclick = () => askRemove(t, false);
+  q(".d-yes").onclick = () => removeCamera(t);
   q(".view").ondblclick = ev => {
     if (ev.target.closest(".ctl, .noimg")) return;
     focusId = focusId === id ? null : id;
@@ -546,6 +599,154 @@ function say(t, msg, isErr) {
   t.msg.title = msg;
   t.msg.style.color = isErr ? "#c77" : "";
 }
+
+// ------------------------------------------------- the panel's roster ---
+// Removing and adding change the PANEL's camera list (camera_dock.webapp's
+// roster endpoints): every page loses or gains the camera, and with --roster a
+// restart keeps the change. Hiding a tile under "arrange" only changes this
+// browser's view, hence the different glyphs (✕ here, − there).
+
+function askRemove(t, open) {
+  t.confirm.hidden = !open;
+  t.confirm.querySelector(".why").textContent = "";
+  if (open) t.confirm.querySelector(".d-no").focus();   // the safe answer under Enter
+}
+
+async function removeCamera(t) {
+  const yes = t.confirm.querySelector(".d-yes");
+  yes.disabled = true;
+  yes.textContent = "removing…";
+  const r = await request(`${camUrl(t.name)}/remove`);
+  yes.disabled = false;
+  yes.textContent = "remove";
+  if (!r.ok) {
+    // 409 is the useful one: recording, timelapse, or a capture using it.
+    t.confirm.querySelector(".why").textContent = errOf(r);
+    return;
+  }
+  toast(r.j.saved === true ? `${t.name} removed`
+      : r.j.saved === false ? `${t.name} removed, but NOT saved: a restart brings it back (${r.j.save_error})`
+      : `${t.name} removed until the panel restarts`);
+  dropTile(t);
+  relayoutAll();
+  refresh();
+}
+
+/** Forget a tile whose camera left the roster (here or on another page). */
+function dropTile(t) {
+  if (t.streaming) { t.img.removeAttribute("src"); t.streaming = false; }
+  t.el.remove();
+  tiles.delete(t.id);
+  if (focusId === t.id) focusId = null;
+  // A camera added back later should arrive visible, not inherit a hide.
+  pref.order = pref.order.filter(x => x !== t.id);
+  pref.hidden = pref.hidden.filter(x => x !== t.id);
+  savePref();
+}
+
+// This page is read from disk per request, so it reaches a panel started before
+// the roster could change. That panel has no add / remove endpoints, and
+// buttons that can only fail would look like a broken rig: show them once the
+// dock answers /drivers (driver names only, no hardware), and look again now
+// and then, so they appear after the restart that brings the endpoints in.
+let rosterApi = false, rosterProbeAt = 0;
+async function probeRosterApi() {
+  rosterProbeAt = Date.now();
+  const r = await getJSON(`${CAM_BASE}/drivers`);
+  rosterApi = r.ok;
+  document.body.classList.toggle("roster", rosterApi);
+  if (!rosterApi && !addBox.hidden) openAdd(false);
+}
+function maybeProbeRosterApi() {
+  if (!rosterApi && Date.now() - rosterProbeAt > 30000) probeRosterApi();
+}
+
+const addBox = $("addcam"), addTok = $("addtok"), addMsg = $("addmsg");
+
+function addSay(msg, isErr) {
+  addMsg.textContent = msg;
+  addMsg.classList.toggle("err", !!isErr);
+}
+
+async function openAdd(open) {
+  addBox.hidden = !open;
+  $("addcambtn").classList.toggle("on", open);
+  if (!open) return;
+  if (pref.sideShut) setSideShut(false);
+  addSay("");
+  addTok.focus();
+  // Driver names only: cheap, and touches no hardware. Attached units are
+  // the scan button's job.
+  const r = await getJSON(`${CAM_BASE}/drivers`);
+  if (r.ok) {
+    $("addtoks").innerHTML = "";
+    for (const d of r.j.drivers || []) {
+      const o = document.createElement("option");
+      o.value = d === "sim" ? "sim" : d + ":";
+      $("addtoks").appendChild(o);
+    }
+  }
+}
+$("addcambtn").onclick = () => openAdd(addBox.hidden);
+
+async function scanCameras() {
+  const b = $("addscan"), box = $("addfound");
+  b.disabled = true;
+  b.textContent = "scanning…";
+  addSay("");
+  const r = await getJSON(`${CAM_BASE}/drivers?scan=1`);
+  b.disabled = false;
+  b.textContent = "scan";
+  box.innerHTML = "";
+  if (!r.ok) { addSay(`scan: ${errOf(r)}`, true); return; }
+  const found = r.j.detected || [];
+  if (!found.length) {
+    addSay("no cameras found on this PC (a camera another program holds may not show)");
+    return;
+  }
+  for (const d of found) {
+    const btn = document.createElement("button");
+    btn.className = "ghost tiny";
+    btn.textContent = `${d.token} · ${d.model}`;
+    if (d.in_panel) {
+      btn.disabled = true;
+      btn.textContent += " · in the panel";
+    } else if (d.in_use) {
+      btn.textContent += " · in use elsewhere";
+      btn.title = "another program has it open; close that program first";
+    } else {
+      btn.title = `add ${d.token}`;
+    }
+    btn.onclick = () => { addTok.value = d.token; addCamera(); };
+    box.appendChild(btn);
+  }
+}
+$("addscan").onclick = scanCameras;
+
+async function addCamera() {
+  const token = addTok.value.trim();
+  if (!token) { addSay("name a camera, e.g. zelux:32943", true); addTok.focus(); return; }
+  const go = $("addgo");
+  go.disabled = true;
+  addSay(`adding ${token}… (connecting takes a few seconds)`);
+  const r = await request(`${CAM_BASE}/cameras/add?token=${encodeURIComponent(token)}`);
+  go.disabled = false;
+  if (!r.ok) { addSay(errOf(r), true); return; }
+  const c = r.j;
+  let msg = c.ok ? `added ${c.name}` : `added ${c.name}, but it is not connected: ${c.error}`;
+  if (c.saved === false) msg += ` (NOT saved: ${c.save_error})`;
+  else if (c.saved === undefined) msg += " (until the panel restarts)";
+  addSay(msg, !c.ok || c.saved === false);
+  toast(msg);
+  addTok.value = "";
+  $("addfound").innerHTML = "";
+  await refresh();
+}
+$("addgo").onclick = addCamera;
+addTok.addEventListener("keydown", ev => {
+  if (ev.key === "Enter") { ev.preventDefault(); addCamera(); }
+  else if (ev.key === "Escape") openAdd(false);
+});
 
 /** Apply one roster entry to its tile. Returns true if the layout must change. */
 function updateTile(t, c) {
@@ -592,6 +793,14 @@ function updateTile(t, c) {
   t.recBtn.title = rec ? "stop recording (the file is finalized)"
                  : "start recording (limits are on the camera page)";
   t.recBtn.setAttribute("aria-label", `${t.name}: ${rec ? "stop" : "start"} recording`);
+
+  // The server refuses these too (409); saying so on the button is kinder.
+  const busy = rec ? "stop recording before removing this camera"
+             : enc ? "finishing its recording…"
+             : c.timelapse_running ? "stop the timelapse before removing this camera" : "";
+  t.delBtn.disabled = !!busy;
+  t.delBtn.title = busy || "remove this camera from the panel";
+  if (busy && !t.confirm.hidden) askRemove(t, false);
 
   t.noimg.hidden = !!c.ok;
   if (!c.ok) {
@@ -780,12 +989,23 @@ async function refresh() {
   pollFails = 0;
   if (stale) { stale = false; document.body.classList.remove("stale"); }
   let relayout = false;
+  // The first answer turns "looking for cameras" into what is really there,
+  // which for an empty roster is a message only layout() writes.
+  if (!rosterSeen) { rosterSeen = true; relayout = true; }
+  // A successful poll that no longer lists a camera means it left the roster
+  // (removed here or on another page), not that it dropped: a dropped camera
+  // is still listed, as unavailable.
+  const listed = new Set(list.map(c => "cam:" + c.name));
+  for (const t of [...tiles.values()]) {
+    if (!listed.has(t.id)) { dropTile(t); relayout = true; }
+  }
   for (const c of list) {
     let t = tiles.get("cam:" + c.name);
     if (!t) { t = makeTile(c.name); relayout = true; }
     if (updateTile(t, c)) relayout = true;
   }
   if (relayout) { paintHiddenList(); layout(); }
+  maybeProbeRosterApi();
   const nOk = list.filter(c => c.ok).length;
   const nRec = list.filter(c => c.rec_state === "recording").length;
   setStatus(`${nOk}/${list.length} cameras` + (nRec ? ` · ${nRec} recording` : ""));
@@ -937,6 +1157,8 @@ function makeRigolPanel(n) {
     <div class="phead">
       <span class="dot off"></span><b>CH${n}</b>
       <span class="pmeta">Rigol DG822</span>
+      <button class="revert ghost tiny" disabled>revert</button>
+      <button class="apply tiny" disabled>apply</button>
       <button class="out warn" disabled>output on</button>
       <span class="arr">
         <button class="icon a-prev" title="move earlier">&#9650;</button>
@@ -966,11 +1188,7 @@ function makeRigolPanel(n) {
       <span class="pair r-pw"><input type="text" class="pw" aria-label="CH${n} pulse width">
         <select class="pwunit" aria-label="CH${n} pulse width unit">${Object.keys(PW_UNITS).map(u => `<option>${u}</option>`).join("")}</select></span>
     </div>
-    <div class="pfoot">
-      <button class="apply" disabled>apply</button>
-      <button class="revert ghost tiny" disabled>revert</button>
-      <span class="pstat"></span>
-    </div>
+    <div class="pfoot"><span class="pstat"></span></div>
     <div class="pwarn" hidden></div>
     <div class="pnote" hidden></div>`;
   const q = s => el.querySelector(s);
@@ -1082,8 +1300,12 @@ function syncPolls() {
   if (live && shownKind("rigol")) startRigolPoll(); else stopRigolPoll();
   if (live && shownKind("scope")) startScopePoll(); else stopScopePoll();
   if (live && shownKind("slow")) startSlowPoll(); else stopSlowPoll();
+  if (live && shownKind("chopper")) startChopperPoll(); else stopChopperPoll();
+  if (live && shownKind("laser")) startLaserPoll(); else stopLaserPoll();
+  if (live && shownKind("wlaser")) startWfgLaserPoll(); else stopWfgLaserPoll();
+  if (live && shownKind("acq")) startAcqPoll(); else stopAcqPoll();
 }
-function stopAllPolls() { stopRigolPoll(); stopScopePoll(); stopSlowPoll(); }
+function stopAllPolls() { stopRigolPoll(); stopScopePoll(); stopSlowPoll(); stopChopperPoll(); stopLaserPoll(); stopWfgLaserPoll(); stopAcqPoll(); }
 
 /** Wrap a loop body as a chained poll (never setInterval: a slow reply must
  *  not stack polls up). start() is a no-op while it runs; stop() ends it. */
@@ -1251,11 +1473,267 @@ const rigolPoll = pollLoop(async stale => {
 function startRigolPoll() { rigolPoll.start(); }
 function stopRigolPoll() { rigolPoll.stop(); }
 
-// ------------------------------------------------------------------ scope --
-// A small bench scope over the PicoScope's triggered-sweep API — the calls its
-// own page makes: run / single / stop, time/div, the trigger, and each input's
-// on/off and range. The trace is the min/max envelope the scope sends per bin.
-// Streaming, DAQ runs, recording and its generator stay on the scope page.
+// --------------------------------------------------------------- chopper --
+// The MC2000B (thorlabs-mc2000b at /chopper): run/stop, the chopping
+// frequency, the reference mode, what REF OUT carries to scope input E, and —
+// in an external mode — generator CH2 as the reference it follows. Blade,
+// harmonics, REF OUT mode and the rest are on the full page. Every write goes
+// through /chopper/api, so the chopper's own checks (standby-only settings, the
+// blade's range) and CH2's 0-5 V reservation apply here exactly as there.
+let chopperUp = false;           // the last /state said connected
+let chopperWhy = null;
+let chopper = null;              // the card (id "chopper")
+
+function makeChopperPanel() {
+  const id = "chopper";
+  const el = document.createElement("section");
+  el.className = "panel";
+  el.dataset.id = id;
+  el.innerHTML = `
+    <div class="phead">
+      <span class="dot off"></span><b>Chopper</b>
+      <span class="pmeta">Thorlabs MC2000B</span>
+      <span class="ind">—</span>
+      <button class="run tiny" disabled>start</button>
+      <button class="icon c-open" title="open the chopper page"
+              aria-label="open the chopper page">&#8599;</button>
+      <span class="arr">
+        <button class="icon a-prev" title="move earlier">&#9650;</button>
+        <button class="icon a-next" title="move later">&#9660;</button>
+        <button class="icon a-hide" title="hide the chopper">&#10005;</button>
+      </span>
+    </div>
+    <div class="pgrid">
+      <label>freq</label>
+      <span class="pair"><input type="text" class="freq" aria-label="chopper frequency, Hz"
+        title="the reference ring's frequency, whole Hz; Enter applies"><span class="u">Hz</span></span>
+      <span class="eq rings"></span>
+      <label>ref</label>
+      <select class="ref" aria-label="chopper reference"></select>
+      <span class="eq refout"></span>
+      <label class="r-ext">CH2</label>
+      <span class="pair r-ext"><input type="text" class="extf" aria-label="generator CH2 reference frequency, Hz"
+        title="what CH2 puts on EXT REF IN: a 0-5 V square into High-Z; Enter applies"><span class="u">Hz</span></span>
+      <span class="r-ext extrow"><button class="extbtn ghost tiny">CH2 on</button>
+        <span class="eq extin"></span></span>
+    </div>
+    <div class="pfoot"><span class="pstat"></span></div>
+    <div class="pnote" hidden></div>`;
+  const q = s => el.querySelector(s);
+  const p = {
+    id, el, kind: "chopper", label: "Chopper", dot: q(".dot"), meta: q(".pmeta"),
+    ind: q(".ind"), run: q(".run"), freq: q(".freq"), rings: q(".rings"), ref: q(".ref"),
+    refout: q(".refout"), extf: q(".extf"), extbtn: q(".extbtn"), extin: q(".extin"),
+    stat: q(".pstat"), note: q(".pnote"), last: null, ext: null, holdUntil: 0,
+  };
+  [p.freq, p.ref, p.extf].forEach(watch);
+  p.line = (msg, isErr, hold) => {
+    if (!hold && Date.now() < p.holdUntil) return;
+    p.stat.textContent = msg || "";
+    p.stat.title = msg || "";
+    p.stat.classList.toggle("err", !!isErr);
+    if (hold) p.holdUntil = Date.now() + 4000;
+  };
+
+  p.run.onclick = async () => {
+    const st = p.last;
+    if (!st) return;
+    p.run.disabled = true;
+    p.run.dataset.busy = "1";             // a poll landing mid-request must not re-arm it
+    // No wait for lock here: the card shows SPINNING UP, then LOCKED, as it happens.
+    const r = await request(`${CHOPPER_API}/${st.running ? "stop" : "start"}`, {});
+    delete p.run.dataset.busy;
+    p.run.disabled = !chopperUp;
+    if (!r.ok) p.line(errOf(r), true, true);
+    else { paintChopper(r.j, true); p.line(st.running ? "stopped" : "started", false, true); }
+    chopperPoll.kick();
+  };
+  p.freq.addEventListener("keydown", async ev => {
+    if (ev.key !== "Enter" || p.freq.disabled) return;
+    ev.preventDefault();
+    const v = Number(p.freq.value.trim());
+    if (!Number.isInteger(v)) { p.line("frequency: whole Hz only (the MC2000B takes integers)", true, true); return; }
+    const r = await request(`${CHOPPER_API}/settings`, { frequency: v });
+    if (!r.ok) { p.line(`frequency: ${errOf(r)}`, true, true); return; }
+    clean(p.freq);
+    paintChopper(r.j, false);
+    p.line(`frequency → ${v} Hz`, false, true);
+  });
+  p.ref.onchange = async () => {
+    const name = p.ref.value;
+    const r = await request(`${CHOPPER_API}/settings`, { reference: name });
+    clean(p.ref);
+    if (!r.ok) { p.line(`reference: ${errOf(r)}`, true, true); if (p.last) paintChopper(p.last, true); return; }
+    paintChopper(r.j, false);
+    p.line(`reference → ${name}`, false, true);
+    chopperPoll.kick();
+  };
+  p.extf.addEventListener("keydown", async ev => {
+    if (ev.key !== "Enter" || p.extf.disabled) return;
+    ev.preventDefault();
+    let v;
+    try { v = parseExpr(p.extf.value); } catch (e) { p.line(e.message, true, true); return; }
+    const r = await request(`${CHOPPER_API}/reference`, { frequency: v });
+    if (!r.ok) { p.line(`CH2: ${errOf(r)}`, true, true); return; }
+    clean(p.extf);
+    paintExt(r.j, false);
+    p.line(`CH2 → ${fmtFreq(v)}`, false, true);
+  });
+  p.extbtn.onclick = async () => {
+    const on = !(p.ext && p.ext.on);
+    p.extbtn.disabled = true;
+    p.extbtn.dataset.busy = "1";
+    const body = { on };
+    if (on && p.extf.dataset.dirty) {
+      try { body.frequency = parseExpr(p.extf.value); } catch (e) { }
+    }
+    const r = await request(`${CHOPPER_API}/reference`, body);
+    delete p.extbtn.dataset.busy;
+    p.extbtn.disabled = !chopperUp;
+    if (!r.ok) { p.line(`CH2: ${errOf(r)}`, true, true); return; }
+    clean(p.extf);
+    paintExt(r.j, true);
+    p.line(on ? "CH2 on: 0-5 V square into High-Z" : "CH2 off", false, true);
+    chopperPoll.kick();
+  };
+  q(".c-open").onclick = () => openFull("chopper", ROOT + "/chopper/");
+  q(".a-prev").onclick = () => moveId(id, -1, [...panels.keys()]);
+  q(".a-next").onclick = () => moveId(id, +1, [...panels.keys()]);
+  q(".a-hide").onclick = () => hideId(id);
+  for (const x of el.querySelectorAll(".r-ext")) x.hidden = true;
+  chopper = p;
+  panels.set(id, p);
+  return p;
+}
+
+function fmtHz(v) {
+  return v == null ? "—" : `${sig(Number(v), 4)} Hz`;
+}
+
+function paintChopper(st, force) {
+  const p = chopper;
+  if (!p || !st || !st.connected) return;
+  p.last = st;
+  const ref = st.reference || {}, out = st.output || {}, blade = st.blade || {};
+  // Amber while it spins up: a running blade that has not locked is not yet
+  // chopping at the frequency the card shows.
+  p.dot.className = "dot" + (st.running ? (st.locked ? "" : " warn") : " off");
+  p.ind.textContent = st.running ? (st.locked ? "LOCKED" : "SPINNING UP") : "STANDBY";
+  p.ind.style.color = st.running ? (st.locked ? "#7d7" : "#fb3") : "#888";
+  p.el.classList.toggle("on", !!st.running);
+  p.meta.textContent = [st.simulated ? "SIMULATED" : "", "MC2000B", blade.model]
+    .filter(Boolean).join(" · ");
+  p.run.textContent = st.running ? "stop" : "start";
+  p.run.classList.toggle("warn", !!st.running);
+  if (force) { clean(p.freq); clean(p.ref); }
+  fill(p.freq, st.frequency);
+  const [lo, hi] = st.freq_range || [];
+  p.freq.title = ref.external
+    ? `set in an internal mode; in ${ref.name} the blade follows EXT REF IN (x N/D)`
+    : `the ${ref.ring || "blade"}'s frequency, ${lo}-${hi} Hz, whole Hz; Enter applies`;
+  p.freq.disabled = !chopperUp || !!ref.external;
+  const rings = st.chop_hz || {};
+  p.rings.textContent = Object.keys(rings).length > 1
+    ? Object.entries(rings).map(([k, v]) => `${k} ${sig(v, 4)}`).join(" · ") + " Hz"
+    : "";
+  // The choices are the blade's; rebuild only when they change.
+  const sigc = (ref.choices || []).join(",");
+  if (p.ref.dataset.choices !== sigc) {
+    p.ref.innerHTML = (ref.choices || []).map(c => `<option>${c}</option>`).join("");
+    p.ref.dataset.choices = sigc;
+  }
+  fill(p.ref, ref.name);
+  // The MC2000B changes its reference only in standby (user guide 5.2).
+  p.ref.disabled = !chopperUp || !!st.running;
+  p.ref.title = st.running ? "stop the blade to change the reference: the MC2000B "
+                             + "changes it only in standby" : "the reference the blade locks to";
+  p.refout.textContent = `REF OUT ${st.running ? fmtHz(st.refout_hz) : "—"} `
+                         + `(${out.name || "?"}) → scope E`;
+  // The side column is narrow: every readout carries its full text as a tooltip.
+  p.refout.title = p.refout.textContent;
+  p.rings.title = p.rings.textContent;
+  for (const x of p.el.querySelectorAll(".r-ext")) x.hidden = !ref.external;
+  if (ref.external) {
+    const [elo, ehi] = st.freq_range || [];
+    p.extin.textContent = `EXT IN ${fmtHz(st.ext_input_hz)}`;
+    p.extin.title = `${p.extin.textContent}: what the chopper measures on EXT REF IN`;
+    p.extf.title = `what CH2 puts on EXT REF IN; the blade follows ${elo}-${ehi} Hz here. Enter applies`;
+  }
+  p.line(st.summary || "");
+}
+
+function paintExt(ref, force) {
+  const p = chopper;
+  if (!p || !ref) return;
+  p.ext = ref;
+  if (force) clean(p.extf);
+  if (ref.frequency != null) fill(p.extf, sig(ref.frequency, 6));
+  p.extbtn.textContent = ref.on ? "CH2 off" : "CH2 on";
+  p.extbtn.classList.toggle("on", !!ref.on);
+  p.extbtn.title = ref.note || (ref.on ? "switch generator CH2 off" :
+                   "switch generator CH2 on as a 0-5 V square into High-Z");
+}
+
+function setChopperEnabled(up, why) {
+  if (up === chopperUp && why === chopperWhy) return;
+  chopperUp = up;
+  chopperWhy = why;
+  const p = chopper;
+  if (!p) return;
+  for (const el of p.el.querySelectorAll("input, select, button")) {
+    if (el.closest(".arr") || el.classList.contains("c-open") || el.dataset.busy) continue;
+    el.disabled = !up;
+  }
+  if (!up) {
+    p.dot.className = "dot off";
+    p.ind.textContent = "—";
+    p.ind.style.color = "#888";
+    p.el.classList.remove("on");
+  }
+  p.note.hidden = up;
+  if (!up) {
+    p.note.innerHTML = "";
+    p.note.append(why + " — ");
+    const a = document.createElement("a");
+    a.href = ROOT + "/chopper/";
+    a.textContent = "open the chopper page";
+    a.onclick = ev => { ev.preventDefault(); openFull("chopper", ROOT + "/chopper/"); };
+    p.note.appendChild(a);
+  }
+}
+
+const chopperPoll = pollLoop(async stale => {
+  const r = await getJSON(CHOPPER_API + "/state");
+  if (stale()) return 0;
+  if (!r.ok || !r.j || r.j.connected === undefined) {
+    // 404: a panel started before /chopper existed, or its "off" stand-in.
+    setChopperEnabled(false, r.status === 404 ? "chopper not in this panel (restart it to mount /chopper)"
+                                              : r.status === 503 ? "chopper not available in this panel"
+                                              : "no reply from the chopper");
+    return CHOPPER_POLL_MS;
+  }
+  const st = r.j;
+  setChopperEnabled(!!st.connected, st.connected ? "" :
+    (st.error ? "not connected: " + st.error : "chopper not connected"));
+  paintChopper(st, false);
+  if (st.connected && st.reference && st.reference.external) {
+    const e = await getJSON(CHOPPER_API + "/reference");
+    if (stale()) return 0;
+    if (e.ok) paintExt(e.j, false);
+  }
+  return CHOPPER_POLL_MS;
+});
+function startChopperPoll() { chopperPoll.start(); }
+function stopChopperPoll() { chopperPoll.stop(); }
+
+// -------------------------------------------------------------------- DAQ --
+// The PicoScope as the experiment's DAQ: runs of N acquisitions of 2^bits
+// samples, written as usphere-format HDF5 files (the scope's DAQ mode — the
+// same calls its own page makes). Set the rate, the record length, how many
+// acquisitions and the root name, optionally a trigger, and start; the card
+// shows the plan (real rate, length, size, time) before, and progress and the
+// last acquisition's amplitude spectrum, with the run's average, during.
+// The bench-scope view, streaming and the file viewer stay on the scope page.
 const SCOPE_CH = ["A", "B", "C", "D", "E", "F", "G", "H"];
 const SCOPE_COLORS = ["#55ccff", "#ffdd66", "#ff8866", "#88ff88",
                       "#cc99ff", "#66cccc", "#ffaa88", "#aaaaff"];   // scope.js COLORS
@@ -1264,24 +1742,27 @@ const SCOPE_RANGES = ["R_10MV", "R_20MV", "R_50MV", "R_100MV", "R_200MV", "R_500
 const SCOPE_RANGE_LABEL = { R_10MV: "±10 mV", R_20MV: "±20 mV", R_50MV: "±50 mV",
   R_100MV: "±100 mV", R_200MV: "±200 mV", R_500MV: "±500 mV", R_1V: "±1 V",
   R_2V: "±2 V", R_5V: "±5 V", R_10V: "±10 V", R_20V: "±20 V", R_50V: "±50 V" };
-const SCOPE_TPD = [100e-9, 200e-9, 500e-9, 1e-6, 2e-6, 5e-6, 10e-6, 20e-6, 50e-6,
-  100e-6, 200e-6, 500e-6, 1e-3, 2e-3, 5e-3, 10e-3, 20e-3, 50e-3, 100e-3, 200e-3,
-  500e-3, 1];
-const SCOPE_INDICATOR = { "trig'd": ["Trig'd", "#8e8"], auto: ["Auto", "#fd8"],
-  wait: ["Wait", "#fd8"], armed: ["Armed", "#bbb"], "free-run": ["Free run", "#bbb"],
-  stop: ["Stop", "#f99"], error: ["Error", "#f99"] };
-let scope = null;
+const DAQ_KEY = "xsphere.dash.daq";           // the operator's last settings, per browser
+const DAQ_DEFAULTS = { rate: "10000", bits: "20", files: "1", name: "run",
+                       trigger: "off", source: "A", direction: "RISING", level: "0" };
+const DAQ_RUN_MS = 1000, DAQ_IDLE_MS = 3000;
+let scope = null;                             // the card (id "scope", as before)
 
-function fmtSec(s) {
-  const a = Math.abs(s);
-  if (a >= 1) return sig(s, 3) + " s";
-  if (a >= 1e-3) return sig(s * 1e3, 3) + " ms";
-  if (a >= 1e-6) return sig(s * 1e6, 3) + " µs";
-  return sig(s * 1e9, 3) + " ns";
-}
 function fmtVolt(v) {
   if (v == null || !isFinite(v)) return "—";
   return Math.abs(v) >= 1 ? sig(v, 3) + " V" : sig(v * 1e3, 3) + " mV";
+}
+function fmtBytes(b) {
+  if (b == null || !isFinite(b)) return "—";
+  if (b >= 1e9) return sig(b / 1e9, 3) + " GB";
+  if (b >= 1e6) return sig(b / 1e6, 3) + " MB";
+  return sig(b / 1e3, 3) + " kB";
+}
+function fmtRateHz(hz) {
+  if (hz == null || !isFinite(hz)) return "—";
+  if (hz >= 1e6) return sig(hz / 1e6, 4) + " MS/s";
+  if (hz >= 1e3) return sig(hz / 1e3, 4) + " kS/s";
+  return sig(hz, 4) + " S/s";
 }
 async function scopeCall(path, body) {
   const r = body === undefined ? await getJSON(SCOPE_API + path)
@@ -1293,95 +1774,196 @@ async function scopeCall(path, body) {
 function makeScopePanel() {
   const id = "scope";
   const el = document.createElement("section");
-  el.className = "panel scope wide";   // a trace wants the width more than a form
+  el.className = "panel scope wide";   // a spectrum wants the width more than a form
   el.dataset.id = id;
   el.innerHTML = `
     <div class="phead">
-      <span class="dot off"></span><b>PicoScope</b>
+      <span class="dot off"></span><b>PicoScope DAQ</b>
       <span class="pmeta"></span>
       <span class="ind">—</span>
-      <button class="s-run tiny" title="run: repeated sweeps" disabled>run</button>
-      <button class="s-single ghost tiny" title="one triggered sweep" disabled>single</button>
-      <button class="s-stop warn tiny" title="stop the scope" disabled>stop</button>
+      <button class="d-start tiny" title="start the run" disabled>start</button>
+      <button class="d-stop warn tiny" title="stop after the acquisition in progress" disabled>stop</button>
       <button class="icon s-open" title="open the scope page"
               aria-label="open the scope page">&#8599;</button>
       <span class="arr">
-        <button class="icon a-prev" title="move earlier" aria-label="move the scope earlier">&#9650;</button>
-        <button class="icon a-next" title="move later" aria-label="move the scope later">&#9660;</button>
-        <button class="icon a-hide" title="hide the scope" aria-label="hide the scope">&#10005;</button>
+        <button class="icon a-prev" title="move earlier" aria-label="move the DAQ earlier">&#9650;</button>
+        <button class="icon a-next" title="move later" aria-label="move the DAQ later">&#9660;</button>
+        <button class="icon a-hide" title="hide the DAQ" aria-label="hide the DAQ">&#10005;</button>
       </span>
     </div>
-    <canvas class="scv" role="img" aria-label="scope trace"></canvas>
-    <div class="srow">
-      <select class="s-tpd" aria-label="time per division">${SCOPE_TPD.map(t =>
-        `<option value="${t}">${fmtSec(t)}/div</option>`).join("")}</select>
-      <span class="u">trig</span>
-      <select class="s-src" aria-label="trigger source"></select>
-      <select class="s-dir" aria-label="trigger edge">
-        <option value="RISING" title="rising">&#8593;</option>
-        <option value="FALLING" title="falling">&#8595;</option>
-        <option value="RISING_OR_FALLING" title="either">&#8597;</option></select>
-      <input type="text" class="s-level" aria-label="trigger level, volts"
-             title="trigger level in volts; Enter sets">
-      <span class="u">V</span>
-      <select class="s-mode" aria-label="trigger mode">
-        <option value="auto">auto</option><option value="normal">normal</option></select>
+    <canvas class="scv" role="img" aria-label="amplitude spectrum of the last acquisition"></canvas>
+    <div class="dgrid">
+      <label>rate</label>
+      <span class="pair"><input type="text" class="d-rate" aria-label="sample rate, hertz"
+        title="samples per second per channel; the scope uses the nearest it can give">
+        <span class="u">Hz</span></span>
+      <label>length</label>
+      <span class="pair"><span class="u">2^</span><input type="text" class="d-bits"
+        aria-label="samples per acquisition, as a power of two" title="2^N samples per acquisition">
+        <span class="u d-len"></span></span>
+      <label>acquisitions</label>
+      <span class="pair"><input type="text" class="d-files" aria-label="number of acquisitions"
+        placeholder="0 = ∞" title="how many acquisitions; 0 runs until stopped"></span>
+      <label>name</label>
+      <input type="text" class="d-name" spellcheck="false" aria-label="root file name"
+             title="files are <name>_0.h5, <name>_1.h5, … in a new folder per run">
+      <label>trigger</label>
+      <span class="pair span3">
+        <select class="d-trig" aria-label="trigger">
+          <option value="off" title="back to back, as the NI DAQ does">off</option>
+          <option value="auto" title="wait for a trigger, record anyway after a second">auto</option>
+          <option value="normal" title="wait for a trigger however long it takes">normal</option></select>
+        <select class="d-src" aria-label="trigger source"></select>
+        <select class="d-edge" aria-label="trigger edge">
+          <option value="RISING">&#8593;</option><option value="FALLING">&#8595;</option>
+          <option value="RISING_OR_FALLING">&#8597;</option></select>
+        <input type="text" class="d-level" aria-label="trigger level, volts"><span class="u">V</span>
+      </span>
     </div>
-    <div class="schips"></div>
-    <div class="smeas"></div>
+    <div class="dchans" role="group" aria-label="inputs to record"></div>
+    <div class="hint d-plan"></div>
     <div class="pfoot"><span class="pstat"></span></div>
     <div class="pnote" hidden></div>`;
   const q = s => el.querySelector(s);
   scope = {
-    id, el, kind: "scope", label: "PicoScope", dot: q(".dot"), meta: q(".pmeta"),
-    ind: q(".ind"), run: q(".s-run"), single: q(".s-single"), stopBtn: q(".s-stop"),
-    canvas: q(".scv"), tpd: q(".s-tpd"), src: q(".s-src"), dir: q(".s-dir"),
-    level: q(".s-level"), mode: q(".s-mode"), chips: q(".schips"), meas: q(".smeas"),
+    id, el, kind: "scope", label: "PicoScope DAQ", dot: q(".dot"), meta: q(".pmeta"),
+    ind: q(".ind"), start: q(".d-start"), stopBtn: q(".d-stop"), canvas: q(".scv"),
+    rate: q(".d-rate"), bits: q(".d-bits"), len: q(".d-len"), files: q(".d-files"),
+    name: q(".d-name"), trig: q(".d-trig"), src: q(".d-src"), edge: q(".d-edge"),
+    level: q(".d-level"), chips: q(".dchans"), plan: q(".d-plan"),
     stat: q(".pstat"), note: q(".pnote"),
-    up: false, busy: "", running: false, cfg: null, ch: {}, chSig: "", last: null,
-    lastId: -1, statusAt: 0, holdUntil: 0,
+    up: false, busy: "", running: false, stopping: false, state: null, ch: {},
+    chSig: "", prev: null, prevId: -1, epoch: null, statusAt: 0, holdUntil: 0, planSeq: 0,
   };
+  scope.inputs = [scope.rate, scope.bits, scope.files, scope.name, scope.trig,
+                  scope.src, scope.edge, scope.level];
   scope.line = (msg, isErr, hold) => {
     if (!hold && Date.now() < scope.holdUntil) return;
     scope.stat.textContent = msg || "";
     scope.stat.title = msg || "";
     scope.stat.classList.toggle("err", !!isErr);
-    if (hold) scope.holdUntil = Date.now() + 4000;
+    if (hold) scope.holdUntil = Date.now() + 5000;
   };
-  for (const s of [scope.level]) watch(s);
 
-  const act = async (path, body, what) => {
-    const r = await scopeCall(path, body);
-    if (!r.ok) scope.line(`${what}: ${errOf(r)}`, true, true);
-    scope.statusAt = 0;                  // re-read channels and state now
+  // The last settings come back with the page; a running run's own settings
+  // replace them on screen while it runs (daqShowRun).
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(DAQ_KEY) || "{}") || {}; } catch (e) { }
+  const set = Object.assign({}, DAQ_DEFAULTS, saved);
+  scope.rate.value = set.rate; scope.bits.value = set.bits; scope.files.value = set.files;
+  scope.name.value = set.name; scope.trig.value = set.trigger;
+  scope.edge.value = set.direction; scope.level.value = set.level;
+  scope.savedSource = set.source;
+  for (const inp of scope.inputs) {
+    inp.addEventListener("input", daqEdited);
+    inp.addEventListener("change", daqEdited);
+  }
+
+  scope.start.onclick = daqStart;
+  scope.stopBtn.onclick = async () => {
+    scope.stopBtn.disabled = true;
+    const r = await scopeCall("/daq-stop", {});
+    if (!r.ok) scope.line(`stop: ${errOf(r)}`, true, true);
+    else { scope.stopping = true; scope.line("stopping after the acquisition in progress…", false, true); }
     scopePoll.kick();
-    return r.ok;
   };
-  scope.run.onclick = () => act("/sweep-start", { mode: scope.mode.value }, "run");
-  scope.single.onclick = () => scope.running
-    ? act("/sweep-set", { mode: "single" }, "single")
-    : act("/sweep-start", { mode: "single" }, "single");
-  scope.stopBtn.onclick = () => act("/sweep-stop", {}, "stop");
-  scope.tpd.onchange = () => act("/sweep-set", { time_per_div: Number(scope.tpd.value) }, "time/div");
-  scope.src.onchange = () => act("/sweep-set", { source: scope.src.value }, "trigger source");
-  scope.dir.onchange = () => act("/sweep-set", { direction: scope.dir.value }, "trigger edge");
-  scope.mode.onchange = () => act("/sweep-set", { mode: scope.mode.value }, "trigger mode");
-  scope.level.addEventListener("keydown", async ev => {
-    if (ev.key !== "Enter") return;
-    ev.preventDefault();
-    let v;
-    try { v = num(scope.level, "trigger level"); }
-    catch (e) { scope.line(e.message, true, true); return; }
-    if (await act("/sweep-set", { level: v }, "trigger level")) clean(scope.level);
-  });
   q(".s-open").onclick = () => openFull("scope", ROOT + "/scope/");
   q(".a-prev").onclick = () => moveId(id, -1, [...panels.keys()]);
   q(".a-next").onclick = () => moveId(id, +1, [...panels.keys()]);
   q(".a-hide").onclick = () => hideId(id);
-  new ResizeObserver(() => drawScope()).observe(scope.canvas);
+  new ResizeObserver(() => drawDaq()).observe(scope.canvas);
   panels.set(id, scope);
+  daqLength();
   scopeEnable();
   return scope;
+}
+
+/** The settings as the API wants them, or an Error saying which is wrong. */
+function daqSettings() {
+  const rate = Number(scope.rate.value.trim());
+  if (!(rate > 0)) throw new Error("rate: a positive number of Hz");
+  const bits = Number(scope.bits.value.trim());
+  if (!Number.isInteger(bits) || bits < 2 || bits > 25) throw new Error("length: 2^N with N from 2 to 25");
+  const files = Number(scope.files.value.trim());
+  if (!Number.isInteger(files) || files < 0) throw new Error("acquisitions: a whole number, 0 = until stopped");
+  const name = scope.name.value.trim();
+  if (!/^[A-Za-z0-9_.-]{1,64}$/.test(name)) throw new Error("name: letters, digits, _ . - only");
+  const out = { rate, bits, files, name, trigger: scope.trig.value };
+  if (out.trigger !== "off") {
+    const level = Number(scope.level.value.trim());
+    if (!isFinite(level) || scope.level.value.trim() === "") throw new Error("trigger level: a number of volts");
+    Object.assign(out, { source: scope.src.value, direction: scope.edge.value, level });
+  }
+  return out;
+}
+
+function daqLength() {
+  const bits = Number(scope.bits.value), rate = Number(scope.rate.value);
+  if (Number.isInteger(bits) && bits >= 2 && bits <= 25) {
+    const n = 2 ** bits;
+    scope.len.textContent = `= ${n.toLocaleString("en-US")}`
+      + (rate > 0 ? ` · ${fmtSec(n / rate)}` : "");
+  } else scope.len.textContent = "";
+}
+function fmtSec(s) {
+  if (s >= 3600) return fmtDur(s);
+  if (s >= 60) return fmtDur(s);
+  if (s >= 1) return sig(s, 3) + " s";
+  return sig(s * 1e3, 3) + " ms";
+}
+
+function daqEdited() {
+  daqLength();
+  try {
+    localStorage.setItem(DAQ_KEY, JSON.stringify({
+      rate: scope.rate.value, bits: scope.bits.value, files: scope.files.value,
+      name: scope.name.value, trigger: scope.trig.value, source: scope.src.value,
+      direction: scope.edge.value, level: scope.level.value }));
+  } catch (e) { }
+  scope.src.disabled = scope.edge.disabled = scope.level.disabled =
+    !scope.up || scope.running || scope.trig.value === "off";
+  clearTimeout(scope.planTimer);
+  scope.planTimer = setTimeout(daqPlan, 300);
+}
+
+/** Cost the run before it starts: the rate the scope will really use, the
+ *  record's length, file sizes, total time, against the free disk. */
+async function daqPlan() {
+  if (!scope.up || scope.running) return;
+  let s;
+  try { s = daqSettings(); }
+  catch (e) { scope.plan.textContent = e.message; scope.plan.classList.add("err"); return; }
+  const seq = ++scope.planSeq;
+  const qs = new URLSearchParams(Object.entries(s).map(([k, v]) => [k, String(v)]));
+  const r = await scopeCall("/daq-plan?" + qs.toString());
+  if (seq !== scope.planSeq) return;
+  scope.plan.classList.toggle("err", !r.ok);
+  if (!r.ok) { scope.plan.textContent = `plan: ${errOf(r)}`; return; }
+  const pr = r.j.projection || {}, pl = pr.plan || {};
+  const bits = [`${fmtRateHz(pl.actual_rate_hz)} on ${(pl.channels || []).join("") || "—"}`,
+                `${fmtSec(pl.duration_s)} each`,
+                `${fmtBytes(pr.bytes_per_file)} per file`];
+  if (s.files > 1) bits.push(`${s.files} → ${fmtSec(pr.total_seconds)}, ${fmtBytes(pr.total_bytes)}`);
+  if (s.files === 0) bits.push("until stopped");
+  if (pr.free_bytes != null) bits.push(`${fmtBytes(pr.free_bytes)} free`);
+  const warn = [...new Set([...(pr.warnings || []), pl.rails_note].filter(Boolean))];
+  scope.plan.textContent = (warn.length ? "⚠ " : "") + bits.join(" · ")
+    + (warn.length ? " — " + warn.join("; ") : "");
+  scope.plan.title = scope.plan.textContent;
+  scope.plan.classList.toggle("err", warn.length > 0);
+}
+
+async function daqStart() {
+  let s;
+  try { s = daqSettings(); } catch (e) { scope.line(e.message, true, true); return; }
+  scope.start.disabled = true;
+  scope.start.dataset.busy = "1";
+  const r = await scopeCall("/daq-start", Object.assign({ preview: true }, s));
+  delete scope.start.dataset.busy;
+  if (!r.ok) scope.line(`start: ${errOf(r)}`, true, true);
+  else { scope.stopping = false; scope.line("run started", false, true); }
+  scope.statusAt = 0;
+  scopePoll.kick();
 }
 
 /** Send one input's whole configuration: channel-set resets anything omitted
@@ -1394,8 +1976,12 @@ async function scopeChannel(ch, change) {
   if (!r.ok) scope.line(`${ch}: ${errOf(r)}`, true, true);
   scope.statusAt = 0;
   scopePoll.kick();
+  daqEdited();                         // the plan depends on the inputs switched on
 }
 
+/* The eight inputs side by side: each cell is the input's on/off (its letter),
+   its range, and the last acquisition's rms. A switched-off input keeps its
+   range box, so a range can be chosen before the input is switched on. */
 function buildScopeChannels() {
   const sigNow = SCOPE_CH.map(ch => {
     const c = scope.ch[ch] || {};
@@ -1406,46 +1992,38 @@ function buildScopeChannels() {
   scope.chips.innerHTML = "";
   SCOPE_CH.forEach((ch, i) => {
     const c = scope.ch[ch] || {};
-    const b = document.createElement("button");
-    b.className = "chip" + (c.enabled ? " on" : "");
-    b.textContent = ch;
-    b.style.setProperty("--cc", SCOPE_COLORS[i]);
-    b.title = c.enabled ? `switch input ${ch} off` : `switch input ${ch} on`;
-    b.setAttribute("aria-pressed", c.enabled ? "true" : "false");
-    b.onclick = () => scopeChannel(ch, { enabled: !c.enabled });
-    scope.chips.appendChild(b);
-  });
-  scope.meas.innerHTML = "";
-  const on = SCOPE_CH.filter(ch => scope.ch[ch] && scope.ch[ch].enabled);
-  for (const ch of on) {
-    const row = document.createElement("div");
-    row.className = "mrow";
-    row.dataset.ch = ch;
-    row.innerHTML = `<span class="sw"></span><b>${ch}</b>
+    const cell = document.createElement("div");
+    cell.className = "dch" + (c.enabled ? " on" : "");
+    cell.dataset.ch = ch;
+    cell.style.setProperty("--cc", SCOPE_COLORS[i]);
+    cell.innerHTML = `<button class="chip" aria-pressed="${c.enabled ? "true" : "false"}"
+        title="${c.enabled ? "don't record" : "record"} input ${ch}">${ch}</button>
       <select aria-label="input ${ch} range">${SCOPE_RANGES.map(r =>
         `<option value="${r}">${SCOPE_RANGE_LABEL[r]}</option>`).join("")}</select>
       <span class="mv"></span>`;
-    row.querySelector(".sw").style.background = SCOPE_COLORS[SCOPE_CH.indexOf(ch)];
-    const sel = row.querySelector("select");
-    sel.value = scope.ch[ch].range;
+    cell.querySelector(".chip").onclick = () => scopeChannel(ch, { enabled: !c.enabled });
+    const sel = cell.querySelector("select");
+    sel.value = c.range || "R_5V";
     sel.onchange = () => scopeChannel(ch, { range: sel.value });
-    scope.meas.appendChild(row);
-  }
-  // The trigger can only use a switched-on input.
-  const cur = scope.cfg && scope.cfg.source;
+    scope.chips.appendChild(cell);
+  });
+  const on = SCOPE_CH.filter(ch => scope.ch[ch] && scope.ch[ch].enabled);
+  const cur = scope.src.value || scope.savedSource;
   scope.src.innerHTML = on.map(ch => `<option>${ch}</option>`).join("");
   if (cur && on.includes(cur)) scope.src.value = cur;
+  paintDaqMeas();
   scopeEnable();
 }
 
 function scopeEnable() {
   const ok = scope.up && !scope.busy;
-  scope.run.disabled = !ok || scope.running;
-  scope.single.disabled = !ok;
-  scope.stopBtn.disabled = !scope.up || !scope.running;
-  for (const el of [scope.tpd, scope.src, scope.dir, scope.level, scope.mode,
-                    ...scope.el.querySelectorAll(".schips button, .smeas select")]) {
-    el.disabled = !ok;
+  setDisabled(scope.start, !ok || scope.running);
+  scope.stopBtn.disabled = !scope.up || !scope.running || scope.stopping;
+  for (const el of [...scope.inputs, ...scope.el.querySelectorAll(".dchans button, .dchans select")]) {
+    el.disabled = !ok || scope.running;
+  }
+  if (ok && !scope.running && scope.trig.value === "off") {
+    scope.src.disabled = scope.edge.disabled = scope.level.disabled = true;
   }
 }
 
@@ -1455,6 +2033,7 @@ function scopeDown(why) {
   scope.dot.className = "dot off";
   scope.ind.textContent = "—";
   scope.ind.style.color = "";
+  scope.el.classList.remove("recording");
   scope.note.hidden = false;
   scope.note.innerHTML = "";
   scope.note.append(why + " — ");
@@ -1468,76 +2047,123 @@ function scopeDown(why) {
 
 function scopeStatus(s) {
   if (!s.open) { scopeDown("the scope is not open"); return; }
+  const wasUp = scope.up;
   scope.up = true;
-  // Another acquisition owns the device: the scope page's streaming, a DAQ
-  // run, or a recording. Run is refused then, so say so instead.
-  scope.busy = (s.stream && s.stream.running) ? "streaming"
-             : (s.daq && s.daq.running) ? "running a DAQ acquisition"
-             : (s.recorder && s.recorder.recording) ? "recording" : "";
+  // Another mode owns the device: the scope page's bench view, its streaming,
+  // or a recording. A DAQ run is refused then, so say so instead.
+  scope.busy = (s.sweep && s.sweep.running) ? "running its bench view"
+             : (s.stream && s.stream.running) ? "streaming"
+             : (s.recorder && s.recorder.recording) ? "recording a stream" : "";
   scope.note.hidden = !scope.busy;
   if (scope.busy) {
-    scope.note.textContent = `the scope is ${scope.busy} on its own page — the bench view is paused`;
+    scope.note.textContent = `the scope is ${scope.busy} on its own page — stop that to run the DAQ`;
   }
   const idt = s.identity || {};
   scope.meta.textContent = s.simulated ? "SIMULATED" : (idt.variant || "4824A");
   scope.ch = {};
   for (const c of (s.device && s.device.channels) || []) scope.ch[c.channel] = c;
-  if (s.sweep) scopeSweepState(s.sweep);
   buildScopeChannels();
+  if (s.daq) daqState(s.daq);
+  scopeEnable();
+  if (!wasUp) daqEdited();             // first contact: cost the run on screen
+}
+
+/** While a run is going, the inputs show ITS settings, not this browser's. */
+function daqShowRun(cfg) {
+  if (!cfg) return;
+  scope.rate.value = String(cfg.sample_rate);
+  scope.bits.value = String(cfg.n_bits);
+  scope.files.value = String(cfg.n_files);
+  scope.name.value = cfg.basename || "";
+  scope.trig.value = cfg.trigger || "off";
+  if (cfg.source) scope.src.value = cfg.source;
+  if (cfg.direction && [...scope.edge.options].some(o => o.value === cfg.direction)) {
+    scope.edge.value = cfg.direction;
+  }
+  scope.level.value = cfg.level == null ? "" : String(cfg.level);
+  daqLength();
+}
+
+function daqState(st) {
+  const was = scope.running;
+  scope.running = !!st.running;
+  scope.state = st;
+  if (!scope.running) scope.stopping = false;
+  scope.el.classList.toggle("recording", scope.running);
+  scope.dot.className = "dot" + (scope.running ? " rec" : scope.up ? "" : " off");
+  const phase = st.phase || (scope.running ? "running" : "idle");
+  scope.ind.textContent = scope.running ? phase.toUpperCase() : (st.error ? "ERROR" : "idle");
+  scope.ind.style.color = scope.running ? "#f88" : st.error ? "#f99" : "#888";
+  if (scope.running) daqShowRun(st.config);
+  const folder = st.directory ? String(st.directory).split(/[\\/]/).pop() : "";
+  const target = st.files_target || 0;
+  if (scope.running) {
+    const cap = st.capture || {};
+    const n = (st.files_written || 0) + 1;
+    scope.line(`acquisition ${n}${target ? " of " + target : ""}`
+      + (cap.fraction != null ? ` · ${Math.round(Math.min(1, cap.fraction) * 100)}%` : "")
+      + ` · ${st.files_written || 0} written` + (folder ? ` → ${folder}/` : "")
+      + (scope.stopping ? " · stopping after this one" : ""));
+    scope.plan.textContent = st.plan
+      ? `${fmtRateHz(st.plan.actual_rate_hz)} on ${(st.plan.channels || []).join("")} · `
+        + `${fmtSec(st.plan.duration_s)} each · ${fmtBytes(st.bytes_written)} written`
+        + (st.free_gb != null ? ` · ${sig(st.free_gb, 3)} GB free` : "")
+      : "";
+    scope.plan.classList.remove("err");
+  } else if (was) {
+    // Just finished: say how it ended, and put this browser's settings back.
+    const n = st.files_written || 0;
+    scope.line(st.error ? `run failed: ${st.error}`
+      : `run ${st.stopped_reason || `done: ${n} file${n === 1 ? "" : "s"}`}`
+        + (folder ? ` → ${folder}/` : ""), !!st.error, true);
+    daqEdited();
+  } else if (st.error) {
+    scope.line(`last run: ${st.error}`, true);
+  }
   scopeEnable();
 }
 
-function scopeSweepState(st) {
-  scope.running = !!st.running;
-  const cfg = st.config || {};
-  scope.cfg = cfg;
-  const idle = el => el !== document.activeElement;
-  if (cfg.time_per_div && idle(scope.tpd)) {
-    // Nearest offered step, so a value set elsewhere still shows sensibly.
-    let best = SCOPE_TPD[0];
-    for (const t of SCOPE_TPD) {
-      if (Math.abs(Math.log(t / cfg.time_per_div)) < Math.abs(Math.log(best / cfg.time_per_div))) best = t;
-    }
-    scope.tpd.value = String(best);
+/** Inputs whose last acquisition reached its range limit: the ADC sat at full
+ *  scale, so the record is clipped. Takes the driver's over-range flag when the
+ *  scope server sends it, and compares min / max with the window the record was
+ *  taken on: ±range about 0 V, less the analogue offset on a server whose volts
+ *  are input volts (it sends the offsets; an older one sends ADC volts and none).
+ *  `all`: no sample moved (vpp 0), e.g. an input pinned at one rail. */
+function daqClipped(p) {
+  const plan = (scope.state && scope.state.plan) || {};
+  const ranges = (p && p.ranges) || plan.ranges || {};
+  const offsets = (p && p.offsets) || plan.offsets || {};
+  const out = {};
+  for (const ch of (p && p.channels) || []) {
+    const m = (p.measurements || {})[ch], r = ranges[ch], c = -(offsets[ch] || 0);
+    if (!m || !(r > 0)) continue;
+    if (m.overflow || m.max - c >= 0.995 * r || m.min - c <= -0.995 * r)
+      out[ch] = { range: r, limit: daqWindow(r, c), all: !(m.vpp > 0) };
   }
-  if (cfg.source && idle(scope.src)) scope.src.value = cfg.source;
-  if (cfg.direction && idle(scope.dir) && [...scope.dir.options].some(o => o.value === cfg.direction)) {
-    scope.dir.value = cfg.direction;
-  }
-  if (cfg.mode && idle(scope.mode) && (cfg.mode === "auto" || cfg.mode === "normal")) {
-    scope.mode.value = cfg.mode;
-  }
-  if (typeof cfg.level === "number") fill(scope.level, sig(cfg.level, 4));
-  const key = scope.running ? (st.indicator || "armed") : (st.error ? "error" : "stop");
-  const [text, color] = SCOPE_INDICATOR[key] || [key, "#bbb"];
-  scope.ind.textContent = text;
-  scope.ind.style.color = color;
-  scope.dot.className = "dot" + (scope.running ? "" : " off");
-  if (st.error) scope.line(st.error, true);
-  else if (scope.running && st.sweep_rate_hz != null) {
-    scope.line(`${sig(st.sweep_rate_hz, 3)} sweeps/s`
-               + (cfg.mode === "single" ? " · single" : ""));
-  } else scope.line(st.stopped_reason || "stopped");
+  return out;
 }
 
-function scopeTrace(t) {
-  if (t.state) scopeSweepState(t.state);
-  if (t.sweep) {
-    scope.last = t.sweep;
-    scope.lastId = t.sweep.id;
-    for (const row of scope.meas.querySelectorAll(".mrow")) {
-      const m = (t.sweep.measurements || {})[row.dataset.ch];
-      const over = (t.sweep.overflow || {})[row.dataset.ch];
-      row.querySelector(".mv").textContent = !m ? "" :
-        `Vpp ${fmtVolt(m.vpp)} · rms ${fmtVolt(m.rms)}`
-        + (m.freq_hz ? ` · ${fmtFreq(m.freq_hz)}` : "") + (over ? " · OVER RANGE" : "");
-      row.classList.toggle("over", !!over);
-    }
-    drawScope();
+/** An input window as text: ±range, or its two ends when an offset moves it. */
+function daqWindow(r, c) {
+  return c ? `${fmtVolt(c - r)} to ${fmtVolt(c + r)}` : `±${fmtVolt(r)}`;
+}
+
+function paintDaqMeas() {
+  const p = scope.prev, clip = daqClipped(p);
+  for (const cell of scope.chips.querySelectorAll(".dch")) {
+    const m = p && (p.measurements || {})[cell.dataset.ch], k = clip[cell.dataset.ch];
+    const mv = cell.querySelector(".mv");
+    cell.classList.toggle("clip", !!k);
+    mv.textContent = k ? "clipped" : m ? fmtVolt(m.rms) : "";
+    mv.title = !m ? "" : (k ? `${k.all ? "every sample at" : "reached"} the ${k.limit}`
+                              + " limit: over-range, so pick a larger range\n" : "")
+      + `last acquisition: rms ${fmtVolt(m.rms)} · Vpp ${fmtVolt(m.vpp)} · mean ${fmtVolt(m.mean)}`;
   }
 }
 
-function drawScope() {
+/** The last acquisition's amplitude spectrum per input (solid), with the
+ *  run's running average (dashed), log-log. */
+function drawDaq() {
   if (!scope) return;
   const c = scope.canvas, dpr = window.devicePixelRatio || 1;
   const W = Math.round(c.clientWidth * dpr), H = Math.round(c.clientHeight * dpr);
@@ -1546,55 +2172,92 @@ function drawScope() {
   const g = c.getContext("2d");
   g.fillStyle = "#060606";
   g.fillRect(0, 0, W, H);
-  g.lineWidth = 1;
-  for (let i = 1; i < 10; i++) {                       // 10 x 8 graticule
-    g.strokeStyle = i === 5 ? "#2c2c2c" : "#1a1a1a";
-    g.beginPath(); g.moveTo(Math.round(i * W / 10) + .5, 0);
-    g.lineTo(Math.round(i * W / 10) + .5, H); g.stroke();
+  const p = scope.prev;
+  const font = `${10 * dpr}px system-ui, sans-serif`;
+  g.font = font;
+  const curves = [];
+  for (const ch of (p && p.channels) || []) {
+    for (const [src, dash] of [[p.average, true], [p.spectrum, false]]) {
+      const s = src && src[ch];
+      if (s && s.f && s.f.length) curves.push({ ch, dash, f: s.f, v: s.max || s.min });
+    }
   }
-  for (let j = 1; j < 8; j++) {
-    g.strokeStyle = j === 4 ? "#2c2c2c" : "#1a1a1a";
-    g.beginPath(); g.moveTo(0, Math.round(j * H / 8) + .5);
-    g.lineTo(W, Math.round(j * H / 8) + .5); g.stroke();
-  }
-  const sw = scope.last;
-  if (!sw) {
+  if (!curves.length) {
     g.fillStyle = "#555";
-    g.font = `${11 * dpr}px system-ui, sans-serif`;
-    g.fillText(scope.up ? "no trace yet — run" : "no scope", 8 * dpr, 16 * dpr);
+    g.fillText(scope.up ? "no acquisition yet — start a run" : "no scope", 8 * dpr, 16 * dpr);
     return;
   }
-  for (const ch of sw.channels || []) {
-    const tr = (sw.traces || {})[ch];
-    if (!tr || !tr.min || !tr.min.length) continue;
-    const rv = (sw.ranges || {})[ch] || 1, n = tr.min.length;
-    const col = SCOPE_COLORS[SCOPE_CH.indexOf(ch)] || "#ccc";
-    const y = v => H / 2 - v / rv * (H / 2);
-    const x = i => n > 1 ? i * (W - 1) / (n - 1) : 0;
+  let f0 = Infinity, f1 = 0, v0 = Infinity, v1 = 0;
+  const drawn = new Set();
+  for (const cv of curves) {
+    cv.f.forEach((f, i) => {
+      const v = cv.v[i];
+      if (f > 0 && v > 0) {
+        f0 = Math.min(f0, f); f1 = Math.max(f1, f); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+        drawn.add(cv.ch);
+      }
+    });
+  }
+  // A clipped or dead input has a zero spectrum, which a log scale cannot
+  // show: name it rather than leave its curve (or the whole plot) blank.
+  const clip = daqClipped(p);
+  const clipped = Object.keys(clip);
+  const flat = p.channels.filter(ch => !drawn.has(ch) && !clip[ch]);
+  const limits = [...new Set(clipped.map(ch => clip[ch].limit))].join(" / ");
+  if (!(f1 > f0) || !(v1 > 0)) {
+    g.fillStyle = "#fb3";
+    const lines = clipped.length
+      ? [`clipped: ${clipped.every(ch => clip[ch].all) ? "every sample" : "the signal"} of `
+         + `${clipped.join(" ")} at its range limit (${limits}), so there is no spectrum to draw.`,
+         "Pick a larger range and run again."
+         + (flat.length ? ` ${flat.join(" ")}: no signal (flat).` : "")]
+      : [`${flat.join(" ")}: a flat record (no signal), so the spectrum is zero everywhere.`];
+    lines.forEach((t, i) => g.fillText(t, 8 * dpr, (16 + 13 * i) * dpr));
+    return;
+  }
+  const lf0 = Math.log10(f0), lf1 = Math.log10(f1);
+  const lv0 = Math.floor(Math.log10(v0)), lv1 = Math.ceil(Math.log10(v1)) + (v1 === v0 ? 1 : 0);
+  const padL = 30 * dpr, padB = 13 * dpr;
+  const x = f => padL + (Math.log10(f) - lf0) / (lf1 - lf0) * (W - padL - 4 * dpr);
+  const y = v => (H - padB) - (Math.log10(v) - lv0) / (lv1 - lv0) * (H - padB - 4 * dpr);
+  g.lineWidth = 1;
+  g.fillStyle = "#666";
+  for (let d = lv0; d <= lv1; d++) {                   // decades of amplitude
+    const yy = Math.round(y(10 ** d)) + .5;
+    g.strokeStyle = "#1c1c1c";
+    g.beginPath(); g.moveTo(padL, yy); g.lineTo(W, yy); g.stroke();
+    g.fillText(`1e${d}`, 2 * dpr, Math.min(H - padB, Math.max(9 * dpr, yy + 3 * dpr)));
+  }
+  for (let d = Math.ceil(lf0); d <= Math.floor(lf1); d++) {   // decades of frequency
+    const xx = Math.round(x(10 ** d)) + .5;
+    g.strokeStyle = "#1c1c1c";
+    g.beginPath(); g.moveTo(xx, 0); g.lineTo(xx, H - padB); g.stroke();
+    g.fillText(fmtFreq(10 ** d).replace(" ", ""), xx + 2 * dpr, H - 2 * dpr);
+  }
+  for (const cv of curves) {
+    const col = SCOPE_COLORS[SCOPE_CH.indexOf(cv.ch)] || "#ccc";
+    g.strokeStyle = cv.dash ? col + "aa" : col;
+    g.lineWidth = Math.max(1, dpr) * (cv.dash ? 1 : 1.2);
+    g.setLineDash(cv.dash ? [4 * dpr, 3 * dpr] : []);
     g.beginPath();
-    for (let i = 0; i < n; i++) g.lineTo(x(i), y(tr.max[i]));
-    for (let i = n - 1; i >= 0; i--) g.lineTo(x(i), y(tr.min[i]));
-    g.closePath();
-    g.fillStyle = col + "66";
-    g.fill();
-    g.strokeStyle = col;
-    g.lineWidth = Math.max(1, dpr);
+    let started = false;
+    cv.f.forEach((f, i) => {
+      const v = cv.v[i];
+      if (!(f > 0 && v > 0)) return;
+      if (started) g.lineTo(x(f), y(v)); else { g.moveTo(x(f), y(v)); started = true; }
+    });
     g.stroke();
   }
-  const cfg = scope.cfg;
-  if (cfg) {                                           // trigger position and level
-    const xp = Math.round((cfg.position == null ? 50 : cfg.position) / 100 * W) + .5;
-    g.strokeStyle = "#444";
-    g.setLineDash([3 * dpr, 3 * dpr]);
-    g.beginPath(); g.moveTo(xp, 0); g.lineTo(xp, H); g.stroke();
-    g.setLineDash([]);
-    const rv = (sw.ranges || {})[cfg.source];
-    if (rv && typeof cfg.level === "number") {
-      const yl = H / 2 - cfg.level / rv * (H / 2), s = 5 * dpr;
-      g.fillStyle = SCOPE_COLORS[SCOPE_CH.indexOf(cfg.source)] || "#ccc";
-      g.beginPath(); g.moveTo(W, yl); g.lineTo(W - s * 1.6, yl - s); g.lineTo(W - s * 1.6, yl + s);
-      g.closePath(); g.fill();
-    }
+  g.setLineDash([]);
+  g.fillStyle = "#888";
+  const avgN = p.average_n || 0;
+  const legend = `ASD ${p.units || "V/√Hz"} · last acquisition` + (avgN > 1 ? ` · dashed: average of ${avgN}` : "");
+  g.fillText(legend, W - g.measureText(legend).width - 4 * dpr, 11 * dpr);
+  const warn = [clipped.length ? `clipped at ${limits}: ${clipped.join(" ")} (pick a larger range)` : "",
+                flat.length ? `no signal: ${flat.join(" ")}` : ""].filter(Boolean).join(" · ");
+  if (warn) {
+    g.fillStyle = "#fb3";
+    g.fillText(warn, W - g.measureText(warn).width - 4 * dpr, 23 * dpr);
   }
 }
 
@@ -1612,12 +2275,34 @@ const scopePoll = pollLoop(async stale => {
     scopeStatus(r.j);
   }
   if (!scope.up) return SCOPE_STATUS_MS;
-  const bins = Math.max(200, Math.min(1000, Math.round(scope.canvas.clientWidth || 400)));
-  const r = await scopeCall(`/sweep-trace?since=${scope.lastId}&max_points=${bins}`);
+  const bins = Math.max(200, Math.min(1200, Math.round(scope.canvas.clientWidth || 400)));
+  const r = await scopeCall(`/daq-preview?since=${scope.prevId}&max_points=${bins}&kind=asd`);
   if (stale()) return 0;
-  if (r.ok && r.j) scopeTrace(r.j);
-  scopeEnable();
-  return scope.running ? SCOPE_RUN_MS : SCOPE_IDLE_MS;
+  if (r.ok && r.j) {
+    // A restarted panel numbers its acquisitions from 1 again, under a new
+    // epoch: the cursor and the file drawn belong to the process that is gone.
+    // Drop both, also on the first epoch seen if something is held (it came
+    // from a panel too old to send one), and ask the new one for its latest:
+    // with the old cursor equal to its newest id, this answer carries none.
+    const epoch = r.j.state && r.j.state.epoch;
+    let again = false;
+    if (epoch && epoch !== scope.epoch) {
+      if (scope.prev || scope.prevId >= 0) {
+        scope.prevId = -1; scope.prev = null; paintDaqMeas(); drawDaq();
+        again = !r.j.preview;
+      }
+      scope.epoch = epoch;
+    }
+    if (r.j.state) daqState(r.j.state);
+    if (r.j.preview) {
+      scope.prev = r.j.preview;
+      scope.prevId = r.j.preview.id;
+      paintDaqMeas();
+      drawDaq();
+    }
+    if (again) return 0;
+  }
+  return scope.running ? DAQ_RUN_MS : DAQ_IDLE_MS;
 });
 function startScopePoll() { scopePoll.start(); }
 function stopScopePoll() { scopePoll.stop(); }
@@ -1650,7 +2335,7 @@ function slowPageUrl() {
   return l.kind === "http" && l.url ? l.url + "/control" : null;
 }
 
-function makeSlowCard(id, label, title, body) {
+function makeSlowCard(id, label, title, body, gfKey) {
   const el = document.createElement("section");
   el.className = "panel slow";
   el.dataset.id = id;
@@ -1659,6 +2344,8 @@ function makeSlowCard(id, label, title, body) {
       <span class="dot off"></span><b>${title}</b>
       <span class="pmeta"></span>
       <span class="phx"></span>
+      <a class="icon gf" target="_blank" rel="noopener" hidden
+         title="open in Grafana (the long record)" aria-label="open ${label} in Grafana">&#8599;</a>
       <span class="arr">
         <button class="icon a-prev" title="move earlier" aria-label="move ${label} earlier">&#9650;</button>
         <button class="icon a-next" title="move later" aria-label="move ${label} later">&#9660;</button>
@@ -1670,7 +2357,8 @@ function makeSlowCard(id, label, title, body) {
     <div class="pnote" hidden></div>`;
   const q = s => el.querySelector(s);
   const card = { id, kind: "slow", label, el, q, dot: q(".dot"), meta: q(".pmeta"),
-                 hx: q(".phx"), stat: q(".pstat"), note: q(".pnote"), holdUntil: 0 };
+                 hx: q(".phx"), stat: q(".pstat"), note: q(".pnote"), holdUntil: 0,
+                 gf: q(".gf"), gfKey };
   card.line = (msg, isErr, hold) => {
     if (!hold && Date.now() < card.holdUntil) return;
     card.stat.textContent = msg || "";
@@ -1706,26 +2394,83 @@ function valveRow(cls, sid, name, title, label, extra) {
     <span class="vst"><span class="vdot"></span><span class="vtxt">—</span></span>
     <span class="vbtns"><button class="tiny v-open" aria-label="open the ${label}">open</button><button
       class="tiny v-close" aria-label="close the ${label}">close</button></span>
-    ${extra || ""}
+    ${extra || "<span></span>"}
+    <canvas class="vstrip plot" data-h="${sid}" role="img" aria-label="${label}, open over the last hour"></canvas>
   </div>`;
+}
+
+// The five gauges, read only: three Setra manometers, two PenningVAC.
+const SLOW_GAUGES = [["p_xe_cube", "Xe cube"], ["p_primary_bottle", "primary bottle"],
+                     ["p_backup_bottle", "backup bottle"], ["vac_ghs", "GHS vacuum"],
+                     ["vac_outer", "outer vacuum"]];
+function fmtPressure(v) {
+  const a = Math.abs(v);
+  if (a >= 100) return v.toFixed(1);
+  if (a >= 1) return v.toFixed(2);
+  if (a >= 0.01) return v.toFixed(3);
+  return v.toExponential(2);
+}
+function makePressureCard() {
+  makeSlowCard("slow:pressure", "pressures", "Pressures", `
+    <div class="pgauges">${SLOW_GAUGES.map(([id, name]) => `
+      <span class="gn" data-g="${id}">${name}</span>
+      <span class="gv" data-g="${id}">—</span><span class="gu">mbar</span>
+      <canvas class="spark plot" data-h="${id}" role="img" aria-label="${name}, last hour"></canvas>`).join("")}
+    </div>
+    <div class="hint g-hint" hidden>the other gauges need a panel restart (the /slow list is new)</div>`,
+    "pressure");
 }
 
 function makeSlowPanels() {
   // Temperature: per zone, PV / SET / heater output, and the two expressions.
   const tcard = makeSlowCard("slow:temps", "temperature", "Temperature", `
     <div class="tgrid">
-      <span class="th">zone</span><span class="th r">PV K</span><span class="th r">SET K</span>
-      <span class="th r">out</span><span class="th">setpoint</span><span class="th">PV from</span>
+      <span class="th">zone</span>
+      <span class="th r">PV K</span><span class="th r c-sp">SET K</span>
+      <span class="th r c-out">out</span><span class="th">setpoint</span>
+      <span class="th tpv" title="the expression each zone regulates on">PV <button class="tiny ghost t-def"
+        title="PV sources back to the wiring: top ← rtd3, bottom ← rtd2, nozzle ← rtd1 (click twice)">defaults</button></span>
+      <span class="th plot ptime" title="every plot on the dashboard shares this time base; PV solid, setpoint dashed"><span
+        class="pt0">−60 min</span><span>now</span></span>
       ${SLOW_ZONES.map(z => `
-        <span class="tz">${z}</span><span class="r t-pv" data-z="${z}">—</span>
+        <span class="tz">${z}</span>
+        <span class="r t-pv" data-z="${z}">—</span>
         <span class="r t-sp" data-z="${z}">—</span><span class="r t-out" data-z="${z}">—</span>
         <input type="text" class="t-spe" data-z="${z}" spellcheck="false"
                aria-label="${z} zone setpoint, kelvin or expression">
         <input type="text" class="t-pve" data-z="${z}" spellcheck="false"
-               aria-label="${z} zone process variable expression">`).join("")}
+               aria-label="${z} zone process variable expression">
+        <canvas class="spark plot" data-h="pid_${z}" role="img" aria-label="${z} zone PV and setpoint, last hour"></canvas>`).join("")}
     </div>
-    <div class="hint t-hint"></div>`);
-  tcard.el.classList.add("wide");      // six columns: it takes a row to itself
+  `, "temperature");
+  tcard.el.classList.add("wide");      // seven columns: it takes a row to itself
+  // PV sources back to how the RTDs are wired (the Pi's own labels since the
+  // top / bottom swap of 2026-10-15: rtd3 is the top cube, rtd2 the bottom).
+  // Three commands that move what each heater regulates on, so it asks twice.
+  const PV_DEFAULTS = { top: "rtd3", bottom: "rtd2", nozzle: "rtd1" };
+  const def = tcard.q(".t-def");
+  const disarm = () => {
+    clearTimeout(def._t);
+    delete def.dataset.armed;
+    def.textContent = "defaults";
+    def.classList.remove("armed");
+  };
+  def.onclick = async () => {
+    if (!def.dataset.armed) {
+      def.dataset.armed = "1";
+      def.textContent = "rtd3 · rtd2 · rtd1?";
+      def.classList.add("armed");
+      def._t = setTimeout(disarm, 3500);
+      return;
+    }
+    disarm();
+    let ok = true;
+    for (const z of SLOW_ZONES) {
+      ok = (await slowSet(tcard, null, `pid_${z}_pv_expr`, PV_DEFAULTS[z],
+                          `${z} PV → ${PV_DEFAULTS[z]}`)) && ok;
+    }
+    if (ok) tcard.line("PV defaults sent: top rtd3 · bottom rtd2 · nozzle rtd1", false, true);
+  };
   for (const inp of tcard.el.querySelectorAll(".t-spe, .t-pve")) {
     watch(inp);
     inp.addEventListener("keydown", async ev => {
@@ -1743,20 +2488,24 @@ function makeSlowPanels() {
 
   // Pneumatic (gas handling) valves, behind the PLC driver's lock.
   const gcard = makeSlowCard("slow:gas", "gas valves", "Gas valves", `
-    <div class="lockrow"><span class="lk-txt">—</span>
-      <button class="tiny ghost lk-btn">—</button></div>
     ${SLOW_GAS.map(([v, name, sense]) => valveRow("gas", `pneumatic_${v}`, name, sense,
       `${name} gas valve`,
-      `<span class="vrel" title="the relay behind the valve">—</span>`)).join("")}`);
+      `<span class="vrel" title="the relay behind the valve">—</span>`)).join("")}`, "valves");
   // LN2 solenoid valves, with the PLC ladder's autofill arming.
   const lcard = makeSlowCard("slow:ln2", "LN2 valves", "LN₂ valves", `
     ${SLOW_LN2.map(([v, name, full]) => valveRow("ln2", `valve_${v}`, name, full,
       `${name} LN₂ valve`,
       `<span class="vauto"><button class="tiny ghost v-ao" aria-label="${name} auto-open"
-         title="auto-open: the PLC opens it when the level is low">AO</button><button
+         title="auto-open (PLC autofill, lit = armed): opens when the level is low">AO</button><button
          class="tiny ghost v-ac" aria-label="${name} auto-close"
-         title="auto-close: the PLC closes it when the level is high">AC</button></span>`)).join("")}
-    <div class="hint">AO / AC: the PLC's autofill arming (lit = armed)</div>`);
+         title="auto-close (PLC autofill, lit = armed): closes when the level is high">AC</button></span>`)).join("")}
+  `, "valves");
+  // The lock sits in the header: the state in words and the one button.
+  const lockInHeader = card => {
+    card.hx.innerHTML = '<span class="lk-txt">—</span><button class="tiny ghost lk-btn">—</button>';
+    card.hx.classList.add("lock");
+  };
+  lockInHeader(gcard);
   for (const card of [gcard, lcard]) {
     for (const row of card.el.querySelectorAll(".vrow")) {
       const sid = row.dataset.sid, name = row.querySelector(".vname").textContent;
@@ -1784,15 +2533,16 @@ function makeSlowPanels() {
 
   // The chamber's turbo (GHS: gas handling + science chamber), behind its lock.
   const ucard = makeSlowCard("slow:turbo", "chamber turbo", "Chamber turbo", `
-    <div class="trow"><span class="tdot vdot"></span><span class="u-state">—</span>
-      <span class="u-speed"></span></div>
+    <div class="trow tplot"><span class="tdot vdot"></span><span class="u-state">—</span>
+      <span class="u-speed"></span><span class="spacer"></span>
+      <canvas class="spark plot" data-h="turbo_ghs_frequency" role="img"
+              aria-label="chamber turbo rotor frequency, last hour"></canvas></div>
     <div class="trow"><span class="u-mode">—</span><span class="spacer"></span>
       <button class="tiny u-on" aria-label="chamber turbo on">on</button><button
         class="tiny u-off" aria-label="chamber turbo off">off</button>
       <button class="tiny ghost u-local" title="hand the pump back to its stand (TURBOLAB / X1)">release</button></div>
-    <div class="lockrow"><span class="lk-txt">—</span>
-      <button class="tiny ghost lk-btn">—</button></div>
-    <div class="u-fault" hidden></div>`);
+    <div class="u-fault" hidden></div>`, "dashboard");
+  lockInHeader(ucard);
   for (const [cls, mode] of [[".u-on", "on"], [".u-off", "off"], [".u-local", "local"]]) {
     ucard.q(cls).onclick = ev => slowSet(ucard, ev.currentTarget, "turbo_ghs_mode", mode,
                                          `chamber turbo → ${mode === "local" ? "release" : mode}`);
@@ -1857,6 +2607,9 @@ function paintLock(card, sid, what, allowed) {
 function paintSlow() {
   const c = slow.cards;
   for (const card of Object.values(c)) {
+    const gf = card.gfKey && (slow.grafana || {})[card.gfKey];
+    card.gf.hidden = !gf;
+    if (gf && card.gf.href !== gf) card.gf.href = gf;
     card.dot.className = "dot" + (slow.up ? "" : " off");
     card.note.hidden = slow.up;
     if (!slow.up) {
@@ -1916,10 +2669,26 @@ function paintSlow() {
                               + (known(le) ? ` — last: ${le.value}` : "");
   }
 
+  const pc = c["slow:pressure"];
+  if (pc) {
+    for (const [id] of SLOW_GAUGES) {
+      const rec = sv(id), k = known(rec) && typeof rec.value === "number";
+      const val = pc.el.querySelector(`.gv[data-g="${id}"]`);
+      val.textContent = k ? fmtPressure(rec.value) : "—";
+      val.classList.toggle("stale", !!rec && rec.freshness === "stale");
+      const lab = rec && rec.label ? rec.label : "";
+      pc.el.querySelector(`.gn[data-g="${id}"]`).title = lab;
+      val.title = lab;
+    }
+    // A panel started before the gauges joined /slow's list passes only the cube.
+    pc.el.querySelector(".g-hint").hidden = !(slow.up && !("vac_outer" in slow.states));
+  }
+
   const t = c["slow:temps"];
   if (t) {
     const gm = sv("gradient_mode"), p = sv("p_xe_cube");
-    t.meta.textContent = [known(gm) ? `${gm.value} mode` : "",
+    t.meta.textContent = [known(gm) ? `${gm.value} mode`
+                            + (gm.value === "gradient" ? " (overwrites setpoints)" : "") : "",
                           known(p) ? `Xe cube ${Number(p.value).toFixed(0)} mbar` : ""]
                          .filter(Boolean).join(" · ");
     t.meta.title = t.meta.textContent;
@@ -1939,13 +2708,13 @@ function paintSlow() {
         }
         inp.title = (known(e) && e.value !== "" ? `now: ${e.value}` : "no expression")
           + (known(ev) && typeof ev.value === "number" ? ` = ${ev.value.toFixed(2)} K` : "")
-          + " · type a new one and press Enter";
+          + " · type a new one (165, rtd3+3) and press Enter"
+          + (known(gm) && gm.value === "gradient" && cls === ".t-spe"
+             ? " · in gradient mode a gradient change overwrites it" : "");
         setDisabled(inp, !slow.up);
       }
     }
-    t.q(".t-hint").textContent = "Enter sets (K, or an expression: 165, rtd3+3)."
-      + (known(gm) && gm.value === "gradient"
-         ? " Gradient mode: a gradient change overwrites zone setpoints." : "");
+    setDisabled(t.q(".t-def"), !slow.up);
   }
 }
 
@@ -1953,6 +2722,153 @@ function slowDown(why) {
   slow.up = false;
   slow.why = why;
 }
+
+// ------------------------------------------------------ last-hour plots ---
+// Sparklines and valve strips from /slow/api/history: the panel's own record of
+// the readings, binned (slowpanel.History). Mean per bin for a reading, max for
+// a valve, so a brief opening still shows. Grafana keeps the long record.
+const HIST_POLL_MS = 15000;
+const SPARK_STYLE = {
+  pid_pv: { color: "#7cf" }, pid_setpoint: { color: "#999", dash: true },
+  pressure: { color: "#9ab" }, vacuum: { color: "#c9a" }, turbo: { color: "#8e8" },
+};
+
+function sparkLines(key) {
+  if (key.startsWith("pid_")) {                        // pid_<zone>: PV and SET
+    return [{ id: key + "_pv", ...SPARK_STYLE.pid_pv },
+            { id: key + "_setpoint", ...SPARK_STYLE.pid_setpoint }];
+  }
+  if (key.startsWith("vac_")) return [{ id: key, ...SPARK_STYLE.vacuum, log: true }];
+  if (key.startsWith("turbo_")) return [{ id: key, ...SPARK_STYLE.turbo }];
+  return [{ id: key, ...SPARK_STYLE.pressure }];
+}
+
+/** Where the time ticks fall, as fractions across a plot. Every plot draws
+ *  the same ones from the same window, so a tick is one moment all the way
+ *  down the column: every 15 min across an hour, finer on a young record. */
+function timeTicks(hist) {
+  const span = (hist.t1 || 0) - (hist.t0 || 0);
+  if (!(span > 0)) return [];
+  const step = span >= 40 * 60 ? 900 : span >= 15 * 60 ? 300 : span >= 4 * 60 ? 60 : 30;
+  const out = [];
+  for (let t = hist.t1 - step; t > hist.t0; t -= step) out.push((t - hist.t0) / span);
+  return out;
+}
+function drawTicks(g, W, H, hist, color) {
+  g.fillStyle = color;
+  for (const f of timeTicks(hist)) g.fillRect(Math.round(f * (W - 1)), 0, 1, H);
+}
+
+function fitCanvas(c) {
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.round(c.clientWidth * dpr), H = Math.round(c.clientHeight * dpr);
+  if (!W || !H) return null;
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  return { g: c.getContext("2d"), W, H, dpr };
+}
+
+/** One sparkline: every line on a shared y scale (log for a vacuum gauge),
+ *  gaps where the record has none. */
+function drawSpark(c, lines, hist) {
+  const f = fitCanvas(c);
+  if (!f) return;
+  const { g, W, H, dpr } = f;
+  g.clearRect(0, 0, W, H);
+  drawTicks(g, W, H, hist, "#232323");
+  const tf = v => (lines[0].log ? (v > 0 ? Math.log10(v) : null) : v);
+  let lo = Infinity, hi = -Infinity;
+  const data = lines.map(l => ((hist.series || {})[l.id] || []).map(v => (v == null ? null : tf(v))));
+  for (const d of data) for (const v of d) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  if (!isFinite(lo)) {
+    g.fillStyle = "#333";
+    g.fillRect(0, Math.round(H / 2), W, Math.max(1, dpr));
+    c.title = "no record yet — it starts with the panel";
+    return;
+  }
+  if (hi - lo < 1e-9) { lo -= 0.5; hi += 0.5; }
+  const pad = (hi - lo) * 0.12;
+  lo -= pad; hi += pad;
+  lines.forEach((l, k) => {
+    const d = data[k], n = d.length;
+    if (!n) return;
+    g.strokeStyle = l.color;
+    g.lineWidth = Math.max(1, dpr * (l.dash ? 0.9 : 1.2));
+    g.setLineDash(l.dash ? [3 * dpr, 2 * dpr] : []);
+    const X = i => (n > 1 ? i * (W - 1) / (n - 1) : W - 1);
+    const Y = v => H - 1 - (v - lo) / (hi - lo) * (H - 2);
+    g.beginPath();
+    let pen = false;
+    d.forEach((v, i) => {
+      if (v == null) { pen = false; return; }
+      if (pen) g.lineTo(X(i), Y(v)); else { g.moveTo(X(i), Y(v)); pen = true; }
+    });
+    g.stroke();
+    // A reading with a gap on both sides is a path of one point, which
+    // strokes nothing: mark it as a dot instead.
+    g.fillStyle = l.color;
+    d.forEach((v, i) => {
+      if (v != null && d[i - 1] == null && d[i + 1] == null) {
+        g.fillRect(X(i) - dpr, Y(v) - dpr, 2 * dpr, 2 * dpr);
+      }
+    });
+  });
+  g.setLineDash([]);
+  const first = data[0].filter(v => v != null);
+  const shown = v => (lines[0].log ? (10 ** v).toExponential(2) : sig(v, 4));
+  c.title = `last ${Math.round((hist.t1 - hist.t0) / 60)} min: `
+          + `${shown(Math.min(...first))} … ${shown(Math.max(...first))}`;
+}
+
+/** A valve's last hour as a strip: green open, grey closed, dark no record. */
+function drawStrip(c, sid, hist) {
+  const f = fitCanvas(c);
+  if (!f) return;
+  const { g, W, H } = f;
+  const d = (hist.series || {})[sid] || [], n = d.length;
+  g.fillStyle = "#151515";
+  g.fillRect(0, 0, W, H);
+  let opens = 0;
+  d.forEach((v, i) => {
+    if (v == null) return;
+    const x0 = Math.floor(i * W / n), x1 = Math.ceil((i + 1) * W / n);
+    g.fillStyle = v ? "#3c9" : "#3a3a3a";
+    g.fillRect(x0, 0, x1 - x0, H);
+    if (v && (i === 0 || !d[i - 1])) opens++;
+  });
+  drawTicks(g, W, H, hist, "#0c0c0c");
+  c.title = `last ${Math.round((hist.t1 - hist.t0) / 60)} min: `
+          + (d.some(v => v != null) ? `opened ${opens} time${opens === 1 ? "" : "s"}` : "no record yet");
+}
+
+function paintSparks() {
+  // A panel started before the recorder existed has no /history: an empty
+  // record in every plot, saying why, rather than blank boxes.
+  const hist = slow.hist || (slow.histMissing ? { t0: 0, t1: 0, t: [], series: {} } : null);
+  if (!hist) return;
+  const mins = Math.round((hist.t1 - hist.t0) / 60);
+  for (const el of document.querySelectorAll(".ptime .pt0")) {
+    el.textContent = mins > 0 ? `−${mins} min` : "−60 min";
+  }
+  for (const card of Object.values(slow.cards)) {
+    if (card.el.hidden) continue;
+    for (const c of card.el.querySelectorAll("canvas.spark")) drawSpark(c, sparkLines(c.dataset.h), hist);
+    for (const c of card.el.querySelectorAll("canvas.vstrip")) drawStrip(c, c.dataset.h, hist);
+  }
+}
+
+const histPoll = pollLoop(async stale => {
+  const r = await getJSON(SLOW_API + "/history?minutes=60&points=180");
+  if (stale()) return 0;
+  if (r.ok && r.j && r.j.series) { slow.hist = r.j; slow.histMissing = false; paintSparks(); }
+  else if (r.status === 404) {
+    slow.histMissing = true;
+    paintSparks();
+    for (const c of document.querySelectorAll("#panels canvas.spark, #panels canvas.vstrip")) {
+      c.title = "the last-hour plots start after a panel restart";
+    }
+  }
+  return HIST_POLL_MS;
+});
 
 const slowPoll = pollLoop(async stale => {
   const r = await getJSON(SLOW_API + "/state");
@@ -1967,6 +2883,7 @@ const slowPoll = pollLoop(async stale => {
     slow.states = r.j.states;
     slow.raw = r.j.raw || {};
     slow.link = r.j.link || null;
+    slow.grafana = r.j.grafana || {};
     if (r.j.ok) { slow.up = true; slow.why = ""; }
     else slowDown((slow.link && slow.link.kind === "off") ? "slow control is off (--slow off)"
                   : `slow control: ${r.j.error || "unavailable"}`);
@@ -1974,17 +2891,797 @@ const slowPoll = pollLoop(async stale => {
   paintSlow();
   return SLOW_POLL_MS;
 });
-function startSlowPoll() { slowPoll.start(); }
-function stopSlowPoll() { slowPoll.stop(); }
+function startSlowPoll() { slowPoll.start(); histPoll.start(); }
+function stopSlowPoll() { slowPoll.stop(); histPoll.stop(); }
+
+// ------------------------------------------------------- laser power -----
+// The Mephisto's pump current, on the SECOND DG822 (/laser), in amps.
+//
+// It is in amps and not volts because that is what the laser's own front panel
+// reads and what the operator means; /laser owns the 0.1 A/V conversion and the
+// slew limiting, so this card never computes a voltage it then commands.
+//
+// Two rules this card exists to make visible:
+//   - OFF is always one click, never gated, and ramps to -10 V;
+//   - raising power needs arming first, so a mis-click cannot add light.
+// And one it must keep stating: with the dial at 1.000 A, MOD IN at 0 V is
+// 1.0 A, so an output that STOPS turns the laser on. "Laser off" here means
+// the generator is driving -10 V, not that it has stopped.
+const LASER_API = ROOT + "/laser/api";
+const LASER_POLL_MS = 700;
+let laser = { up: false, why: "", s: {}, card: null };
+
+function makeLaserCard() {
+  const id = "laser";
+  const el = document.createElement("section");
+  el.className = "panel";
+  el.dataset.id = id;
+  el.innerHTML = `
+    <div class="phead">
+      <span class="dot off"></span><b>Laser power</b>
+      <span class="pmeta">Mephisto &middot; DG822 #2</span>
+      <span class="phx lock">
+        <span class="lk-txt">laser control locked</span>
+        <button class="lk-btn ghost tiny">enable</button>
+      </span>
+      <a class="icon" href="${ROOT}/laser/" target="_blank" rel="noopener"
+         title="open the laser page" aria-label="open the laser page">&#8599;</a>
+      <span class="arr">
+        <button class="icon a-prev" title="move earlier" aria-label="move laser earlier">&#9650;</button>
+        <button class="icon a-next" title="move later" aria-label="move laser later">&#9660;</button>
+        <button class="icon a-hide" title="hide" aria-label="hide laser">&#10005;</button>
+      </span>
+    </div>
+    <div class="lz">
+      <div class="lz-read"><span class="lz-a">&mdash;</span><span class="lz-u">A</span>
+        <span class="lz-v"></span></div>
+      <div class="lz-bar"><div class="lz-fill"></div></div>
+      <button class="lz-off warn">laser OFF</button>
+      <div class="lz-row">
+        <span class="pair"><input type="text" class="lz-in" aria-label="laser current, amps"
+          title="current in amps; Enter to ramp"><span class="u">A</span></span>
+        <button class="lz-go tiny">go</button>
+      </div>
+      <div class="lz-rails sub"></div>
+    </div>
+    <div class="pfoot"><span class="pstat"></span></div>
+    <div class="pwarn" hidden></div>
+    <div class="pnote" hidden></div>`;
+  const q = s => el.querySelector(s);
+  const card = {
+    id, kind: "laser", el, q, dot: q(".dot"), meta: q(".pmeta"),
+    stat: q(".pstat"), warn: q(".pwarn"), note: q(".pnote"),
+    amps: q(".lz-a"), volts: q(".lz-v"), fill: q(".lz-fill"),
+    offBtn: q(".lz-off"), lkTxt: q(".lk-txt"), lkBtn: q(".lk-btn"),
+    input: q(".lz-in"), goBtn: q(".lz-go"), rails: q(".lz-rails"),
+    holdUntil: 0,
+  };
+  card.line = (msg, isErr, hold) => {
+    if (!hold && Date.now() < card.holdUntil) return;
+    card.stat.textContent = msg || "";
+    card.stat.title = msg || "";
+    card.stat.classList.toggle("err", !!isErr);
+    if (hold) card.holdUntil = Date.now() + 4000;
+  };
+  watch(card.input);
+  card.offBtn.onclick = () => laserSend("off", {}, "laser off");
+  card.lkBtn.onclick = () =>
+    laserSend(laser.s.enabled ? "disable" : "enable", {},
+              laser.s.enabled ? "lock laser control" : "enable laser control");
+  const go = () => {
+    const a = parseExpr(card.input.value);
+    if (!isFinite(a)) { card.line("current must be a number", true, true); return; }
+    laserSend("current", { amps: a, reason: "dashboard" }, `set ${a} A`);
+  };
+  card.goBtn.onclick = go;
+  card.input.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+
+  q(".a-prev").onclick = () => moveId(id, -1, [...panels.keys()]);
+  q(".a-next").onclick = () => moveId(id, +1, [...panels.keys()]);
+  q(".a-hide").onclick = () => hideId(id);
+  panels.set(id, card);
+  laser.card = card;
+  return card;
+}
+
+// The laser's own POST, because enabling control, the guard rails and the dial
+// reading are operator-only and need the key — the same one access.js and
+// runs.js keep. Sending it is exactly what distinguishes this browser (the
+// operator, sitting here) from a tool call (the AI, which needs the arm).
+const LASER_KEY_STORE = "xsphere.operator.key";
+function laserKey() {
+  try { return localStorage.getItem(LASER_KEY_STORE) || ""; } catch (e) { return ""; }
+}
+async function laserRequest(path, body) {
+  const init = { method: "POST", headers: { "Content-Type": "application/json" },
+                 body: JSON.stringify(body || {}) };
+  const k = laserKey();
+  if (k) init.headers["X-Operator-Key"] = k;
+  let r;
+  try { r = await fetch(LASER_API + "/" + path, init); }
+  catch (e) { return { ok: false, status: 0, j: { detail: "no reply from the panel" } }; }
+  let j = {};
+  try { j = await r.json(); } catch (e) { }
+  return { ok: r.ok, status: r.status, j: j || {} };
+}
+
+async function laserSend(path, body, what) {
+  const card = laser.card;
+  if (!card) return;
+  card.line(`${what}…`, false, true);
+  let r = await laserRequest(path, body);
+  if (!r.ok && /operator key/i.test(errOf(r))) {
+    // No key in this browser yet, or a stale one. Ask once and retry, the way
+    // the AI access button does.
+    const k = prompt(errOf(r) + "\n\nEnter the operator key: open "
+      + "%USERPROFILE%\\.xsphere\\operator.key on the DAQ PC.");
+    if (k) {
+      try { localStorage.setItem(LASER_KEY_STORE, k.trim()); } catch (e) { }
+      r = await laserRequest(path, body);
+    }
+  }
+  if (!r.ok) card.line(`${what}: ${errOf(r)}`, true, true);
+  else {
+    card.line(`sent: ${what}`, false, true);
+    if (r.j) { laser.s = r.j; laser.up = true; paintLaser(); }
+  }
+  setTimeout(() => laserPoll.kick(), 300);
+}
+
+function paintLaser() {
+  const card = laser.card;
+  if (!card) return;
+  const s = laser.s || {};
+  const avail = laser.up && s.available !== false;
+  const a = s.current_a, v = s.volts;
+  const isOff = typeof a === "number" && a <= 1e-6;
+
+  // Amber when the laser is emitting, grey when it is dark. Deliberately not
+  // the default green: green reads as "all well", and a lit laser is a fact to
+  // notice, not a reassurance.
+  card.dot.className = "dot" + (avail && !isOff ? " lit" : " off");
+  card.amps.textContent = typeof a === "number" ? a.toFixed(3) : "—";
+  card.amps.classList.toggle("dim", !avail || isOff);
+  card.volts.textContent = typeof v === "number"
+    ? `${v >= 0 ? "+" : ""}${v.toFixed(2)} V` + (s.ramping ? " →" : "") : "";
+
+  const lo = s.min_current_a ?? 0, hi = s.max_current_a ?? 2;
+  const frac = typeof a === "number"
+    ? Math.max(0, Math.min(1, (a - lo) / Math.max(1e-9, hi - lo))) : 0;
+  card.fill.style.width = (frac * 100).toFixed(1) + "%";
+
+  // The lock, worded and coloured like the gas valves' pneumatic_control_enabled:
+  // an open lock is stated loudly, because it means the laser can be driven.
+  const on = !!s.enabled;
+  card.lkTxt.textContent = avail
+    ? (on ? "⚠ laser control ENABLED" : "laser control locked")
+    : "laser control: unavailable";
+  // The header is narrow and this ellipsises; the tooltip carries the rest.
+  card.lkTxt.title = avail
+    ? (on ? "Laser control is ENABLED: levels can be commanded up to "
+            + `${(s.limit_max_a ?? 2).toFixed(2)} A. Lock it again when done.`
+          : "Laser control is locked: levels cannot be commanded. "
+            + "Turning the laser OFF never needs this.")
+    : (laser.why || "unavailable");
+  card.lkBtn.textContent = on ? "lock" : "enable";
+  card.lkBtn.setAttribute("aria-label",
+    (on ? "lock" : "enable") + " laser control");
+  card.lkBtn.classList.toggle("on", on);
+  setDisabled(card.lkBtn, !avail);
+  card.el.classList.toggle("armed", on && avail);
+
+  card.offBtn.disabled = !avail;                  // off is never gated, ever
+  // Everything that could RAISE the laser is behind the lock.
+  card.goBtn.disabled = !avail || !on;
+  card.input.disabled = !avail || !on;
+  card.rails.textContent = avail
+    ? `rails ${(s.limit_min_a ?? 0).toFixed(2)}–${(s.limit_max_a ?? 2).toFixed(2)} A`
+      + ` · ${(s.slew_a_per_s ?? 2).toFixed(1)} A/s`
+      + (on ? "" : " · locked")
+    : "";
+  if (card.input !== document.activeElement && !card.input.dataset.dirty) {
+    card.input.placeholder = typeof a === "number" ? a.toFixed(2) : "1.00";
+  }
+
+  // The hazard line stays up whenever the output is not driving: that is the
+  // state in which "laser off" silently means "laser at the dial".
+  const out = s.output_on;
+  if (avail && out === false) {
+    card.warn.hidden = false;
+    card.warn.textContent =
+      `the generator's output is OFF, which puts MOD IN at 0 V — that is the `
+      + `front-panel current (${(s.front_panel_a ?? 1).toFixed(3)} A), not laser off.`;
+  } else card.warn.hidden = true;
+
+  const notes = [...(s.notes || []), ...(avail ? [] : [laser.why || "unavailable"])];
+  card.note.hidden = !notes.length;
+  card.note.textContent = notes.join("  ");
+
+  if (!avail) card.line(laser.why || "unavailable", true);
+  else if (s.ramping) card.line(`ramping to ${(s.target_current_a ?? 0).toFixed(3)} A`);
+  else if (isOff) card.line("off — holding −10 V");
+  else card.line(`holding ${(a ?? 0).toFixed(3)} A`);
+
+  card.meta.textContent = "Mephisto · DG822 #2";
+}
+
+const laserPoll = pollLoop(async stale => {
+  const r = await getJSON(LASER_API + "/state");
+  if (stale()) return 0;
+  if (!r.ok || !r.j) {
+    laser.up = false;
+    // 404: a panel started before /laser existed. 503: it is mounted but has
+    // no generator, which its own stand-in reports rather than erroring.
+    laser.why = r.status === 404
+      ? "laser not in this panel (restart it with --laser)"
+      : `laser: ${errOf(r)}`;
+  } else {
+    laser.s = r.j;
+    laser.up = laser.s.available !== false;
+    laser.why = laser.s.reason || "";
+  }
+  paintLaser();
+  return LASER_POLL_MS;
+});
+function startLaserPoll() { laserPoll.start(); }
+function stopLaserPoll() { laserPoll.stop(); }
+
+// ------------------------------------------- laser power on the DG1022Z ---
+// The Mephisto's pump current, now on the DG1022Z that replaced the DG822
+// (/wfg). Identical physics to the old card and identical rules — 0.1 A/V into
+// MOD IN, added to the front-panel dial, so with the dial at 1.000 A:
+//     -10 V = 0 A (off)   0 V = 1.0 A   +10 V = 2.0 A
+// and an output that STOPS is the dial, not off. The conversion, the slew
+// limiting and the enable lock all live server-side in rigol_dg1022z.laser;
+// this card is amps in, amps out.
+const WFG_API = ROOT + "/wfg/api";
+const WFG_POLL_MS = 700;
+let wlaser = { up: false, why: "", s: {}, card: null };
+
+function makeWfgLaserCard() {
+  const id = "wlaser";
+  const el = document.createElement("section");
+  el.className = "panel";
+  el.dataset.id = id;
+  el.innerHTML = `
+    <div class="phead">
+      <span class="dot off"></span><b>Laser power</b>
+      <span class="pmeta">Mephisto &middot; DG1022Z</span>
+      <span class="phx lock">
+        <span class="lk-txt">laser control locked</span>
+        <button class="lk-btn ghost tiny">enable</button>
+      </span>
+      <a class="icon" href="${ROOT}/wfg/" target="_blank" rel="noopener"
+         title="open the waveform page" aria-label="open the waveform page">&#8599;</a>
+      <span class="arr">
+        <button class="icon a-prev" title="move earlier" aria-label="move laser earlier">&#9650;</button>
+        <button class="icon a-next" title="move later" aria-label="move laser later">&#9660;</button>
+        <button class="icon a-hide" title="hide" aria-label="hide laser">&#10005;</button>
+      </span>
+    </div>
+    <div class="lz">
+      <div class="lz-read"><span class="lz-a">&mdash;</span><span class="lz-u">A</span>
+        <span class="lz-v"></span></div>
+      <div class="lz-bar"><div class="lz-fill"></div></div>
+      <button class="lz-off warn">laser OFF</button>
+      <div class="lz-row">
+        <span class="pair"><input type="text" class="lz-in" aria-label="laser current, amps"
+          title="current in amps; Enter to ramp"><span class="u">A</span></span>
+        <button class="lz-go tiny">go</button>
+      </div>
+      <div class="lz-row lz-mod">
+        <span class="pm">&plusmn;</span>
+        <span class="pair"><input type="text" class="lz-mamp"
+          aria-label="modulation amplitude, amps (peak)"
+          title="sine amplitude in amps, peak: 0.1 means ±0.1 A about the current"><span class="u">A</span></span>
+        <span class="pair"><input type="text" class="lz-mhz"
+          aria-label="modulation frequency, hertz"
+          title="sine frequency in Hz, up to MOD IN's 5 kHz"><span class="u">Hz</span></span>
+        <button class="lz-mgo tiny" title="start or retune the sine, with no step">sine</button>
+        <button class="lz-mstop tiny" title="wind the sine down to the steady current">stop</button>
+      </div>
+      <div class="lz-rails sub"></div>
+    </div>
+    <div class="pfoot"><span class="pstat"></span></div>
+    <div class="pwarn" hidden></div>
+    <div class="pnote" hidden></div>`;
+  const q = s => el.querySelector(s);
+  const card = {
+    id, kind: "wlaser", el, q, dot: q(".dot"), meta: q(".pmeta"),
+    stat: q(".pstat"), warn: q(".pwarn"), note: q(".pnote"),
+    amps: q(".lz-a"), volts: q(".lz-v"), fill: q(".lz-fill"),
+    offBtn: q(".lz-off"), lkTxt: q(".lk-txt"), lkBtn: q(".lk-btn"),
+    input: q(".lz-in"), goBtn: q(".lz-go"), rails: q(".lz-rails"), holdUntil: 0,
+    mAmp: q(".lz-mamp"), mHz: q(".lz-mhz"), mGo: q(".lz-mgo"), mStop: q(".lz-mstop"),
+  };
+  card.line = (msg, isErr, hold) => {
+    if (!hold && Date.now() < card.holdUntil) return;
+    card.stat.textContent = msg || "";
+    card.stat.title = msg || "";
+    card.stat.classList.toggle("err", !!isErr);
+    if (hold) card.holdUntil = Date.now() + 4000;
+  };
+  watch(card.input);
+  card.offBtn.onclick = () => wfgLaserSend("off", {}, "laser off");
+  card.lkBtn.onclick = () =>
+    wfgLaserSend(wlaser.s.enabled ? "disable" : "enable", {},
+                 wlaser.s.enabled ? "lock laser control" : "enable laser control");
+  const go = () => {
+    const a = parseExpr(card.input.value);
+    if (!isFinite(a)) { card.line("current must be a number", true, true); return; }
+    wfgLaserSend("current", { amps: a }, `set ${a} A`);
+  };
+  card.goBtn.onclick = go;
+  card.input.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+
+  // The sine: the generator's own, started from the present level and grown
+  // without a step (rigol_dg1022z.laser.modulate). Empty boxes take what is
+  // running, or the placeholder.
+  watch(card.mAmp);
+  watch(card.mHz);
+  const sine = () => {
+    const m = (wlaser.s || {}).modulation || {};
+    const a = card.mAmp.value.trim() ? parseExpr(card.mAmp.value)
+      : (m.target_amplitude_a || parseFloat(card.mAmp.placeholder));
+    const f = card.mHz.value.trim() ? parseExpr(card.mHz.value)
+      : (m.target_frequency_hz || parseFloat(card.mHz.placeholder));
+    if (!isFinite(a) || a <= 0) { card.line("amplitude must be a positive number", true, true); return; }
+    if (!isFinite(f) || f <= 0) { card.line("frequency must be a positive number", true, true); return; }
+    wfgLaserSend("modulate", { amps: a, hz: f }, `sine ±${a} A at ${f} Hz`);
+  };
+  card.mGo.onclick = sine;
+  for (const box of [card.mAmp, card.mHz])
+    box.addEventListener("keydown", e => { if (e.key === "Enter") sine(); });
+  card.mStop.onclick = () => wfgLaserSend("unmodulate", {}, "stop the sine");
+
+  q(".a-prev").onclick = () => moveId(id, -1, [...panels.keys()]);
+  q(".a-next").onclick = () => moveId(id, +1, [...panels.keys()]);
+  q(".a-hide").onclick = () => hideId(id);
+  panels.set(id, card);
+  wlaser.card = card;
+  return card;
+}
+
+async function wfgLaserSend(path, body, what) {
+  const card = wlaser.card;
+  if (!card) return;
+  card.line(`${what}…`, false, true);
+  const r = await request(`${WFG_API}/laser/${path}`, body || {});
+  if (!r.ok) card.line(`${what}: ${errOf(r)}`, true, true);
+  else {
+    card.line(`sent: ${what}`, false, true);
+    if (r.j) { wlaser.s = r.j; wlaser.up = true; paintWfgLaser(); }
+  }
+  setTimeout(() => wfgLaserPoll.kick(), 300);
+}
+
+function paintWfgLaser() {
+  const card = wlaser.card;
+  if (!card) return;
+  const s = wlaser.s || {};
+  // CH1 handed to the /wfg page (its Release button): the card drives nothing.
+  const released = !!s.released;
+  const avail = wlaser.up && s.available !== false && !released;
+  const a = s.current_a, v = s.volts;
+  const isOff = typeof a === "number" && a <= 1e-6;
+  const on = !!s.enabled;
+
+  // Amber when emitting, grey when dark: a lit laser is a fact to notice, not
+  // a reassurance, so deliberately not the default green.
+  card.dot.className = "dot" + (avail && !isOff ? " lit" : " off");
+  const m = s.modulation || {};
+  const modOn = !!m.on;
+  const modWanted = (m.target_amplitude_a || 0) > 0;
+  card.amps.textContent = typeof a === "number" ? a.toFixed(3) : "—";
+  card.amps.classList.toggle("dim", !avail || isOff);
+  card.volts.textContent = typeof v === "number"
+    ? (modOn ? `±${(m.amplitude_a * 1000).toFixed(1)} mA · ${m.frequency_hz} Hz · ` : "")
+      + `${v >= 0 ? "+" : ""}${v.toFixed(2)} V` + (s.ramping ? " →" : "") : "";
+
+  const lo = s.limit_min_a ?? 0, hi = s.limit_max_a ?? 2;
+  const frac = typeof a === "number"
+    ? Math.max(0, Math.min(1, (a - lo) / Math.max(1e-9, hi - lo))) : 0;
+  card.fill.style.width = (frac * 100).toFixed(1) + "%";
+
+  card.lkTxt.textContent = avail
+    ? (on ? "⚠ laser control ENABLED" : "laser control locked")
+    : released ? "CH1 released to the /wfg page" : "laser control: unavailable";
+  card.lkTxt.title = avail
+    ? (on ? `Enabled: levels can be commanded up to ${hi.toFixed(2)} A.`
+          : "Locked: levels cannot be commanded. Laser OFF never needs this.")
+    : (wlaser.why || "unavailable");
+  card.lkTxt.classList.toggle("warn", on && avail);
+  card.lkBtn.textContent = on ? "lock" : "enable";
+  card.lkBtn.classList.toggle("on", on);
+  setDisabled(card.lkBtn, !avail);
+  card.el.classList.toggle("armed", on && avail);
+
+  card.offBtn.disabled = !avail;              // off is never gated
+  // The steady current does not move under a sine: stop it first.
+  card.goBtn.disabled = !avail || !on || modOn || modWanted;
+  card.input.disabled = !avail || !on || modOn || modWanted;
+  if (card.input !== document.activeElement && !card.input.dataset.dirty) {
+    card.input.placeholder = typeof a === "number" ? a.toFixed(2) : "1.00";
+  }
+  card.mGo.disabled = !avail || !on;          // a sine raises: behind the lock
+  card.mAmp.disabled = card.mHz.disabled = !avail || !on;
+  card.mStop.disabled = !avail || !(modOn || modWanted);   // never gated
+  card.mGo.classList.toggle("on", modOn);
+  if (card.mAmp !== document.activeElement && !card.mAmp.dataset.dirty)
+    card.mAmp.placeholder = modOn ? m.amplitude_a.toFixed(3) : "0.10";
+  if (card.mHz !== document.activeElement && !card.mHz.dataset.dirty)
+    card.mHz.placeholder = modOn && m.frequency_hz ? String(m.frequency_hz) : "100";
+  card.rails.textContent = avail
+    ? `rails ${lo.toFixed(2)}–${hi.toFixed(2)} A · ${(s.slew_a_per_s ?? 2).toFixed(1)} A/s`
+      + ` · dial ${(s.front_panel_a ?? 1).toFixed(3)} A` + (on ? "" : " · locked")
+    : "";
+
+  if (avail && s.output_on === false) {
+    card.warn.hidden = false;
+    card.warn.textContent =
+      `CH1's output is OFF, which puts MOD IN at 0 V — that is the front-panel `
+      + `current (${(s.front_panel_a ?? 1).toFixed(3)} A), not laser off.`;
+  } else card.warn.hidden = true;
+
+  const notes = [...(s.notes || []), ...(avail || released ? [] : [wlaser.why || "unavailable"])];
+  card.note.hidden = !notes.length;
+  card.note.textContent = notes.join("  ");
+
+  if (released) card.line("CH1 released: reserve it on the /wfg page", true);
+  else if (!avail) card.line(wlaser.why || "unavailable", true);
+  else if (s.ramping && (modOn || modWanted))
+    card.line(modWanted ? `sine → ±${(m.target_amplitude_a * 1000).toFixed(1)} mA`
+                        : "winding the sine down");
+  else if (s.ramping) card.line(`ramping to ${(s.target_current_a ?? 0).toFixed(3)} A`);
+  else if (modOn) card.line(`sine ${(m.trough_a ?? 0).toFixed(3)}–${(m.peak_a ?? 0).toFixed(3)} A`
+                            + ` at ${m.frequency_hz} Hz`);
+  else if (isOff) card.line("off — holding −10 V");
+  else card.line(`holding ${(a ?? 0).toFixed(3)} A`);
+}
+
+const wfgLaserPoll = pollLoop(async stale => {
+  const r = await getJSON(`${WFG_API}/laser`);
+  if (stale()) return 0;
+  if (!r.ok || !r.j) {
+    wlaser.up = false;
+    wlaser.why = r.status === 404
+      ? "DG1022Z not in this panel (restart it with --wfg)"
+      : `laser: ${errOf(r)}`;
+  } else {
+    wlaser.s = r.j;
+    wlaser.up = wlaser.s.available !== false;
+    wlaser.why = wlaser.s.reason || "";
+  }
+  paintWfgLaser();
+  return WFG_POLL_MS;
+});
+function startWfgLaserPoll() { wfgLaserPoll.start(); }
+function stopWfgLaserPoll() { wfgLaserPoll.stop(); }
+
+// ------------------------------------------- acquire: every camera at once --
+// Timelapse all (quick rates), record all, and one line on the always-on
+// archive, all through the dock's /all and /archive routes (camera_dock
+// webapp.AllCameras, archive.py). A panel started before those routes existed
+// answers 404: the card then says to restart the panel and stays inert.
+// The Timelapse page (static/timelapse.html) has the full controls.
+const ALL_API = CAM_BASE + "/all";
+const ACQ_POLL_MS = 2000;
+const TL_PRESETS = [[1, "1 Hz"], [5, "0.2 Hz"], [10, "0.1 Hz"], [60, "1/min"]];
+const TIMELAPSE_URL = ROOT + "/static/timelapse.html";
+let acq = { up: null, s: null, card: null, polledAt: 0, tick: null };
+
+function fmtClock(s) {
+  s = Math.max(0, Math.floor(s));
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
+  const p = n => String(n).padStart(2, "0");
+  return h ? `${h}:${p(m)}:${p(x)}` : `${m}:${p(x)}`;
+}
+function fmtEvery(s) {
+  if (s >= 60 && s % 60 === 0) return s === 60 ? "1/min" : `every ${s / 60} min`;
+  if (s <= 1) return "1 Hz";
+  return `every ${+s.toFixed(2)} s`;
+}
+/** "5", "5 s", "2 min", "0.2 Hz" -> seconds, or NaN. */
+function parseEvery(txt) {
+  const m = /^\s*([0-9]*\.?[0-9]+)\s*(s|sec|m|min|h|hz)?\s*$/i.exec(txt || "");
+  if (!m) return NaN;
+  const v = parseFloat(m[1]), u = (m[2] || "s").toLowerCase();
+  if (u === "hz") return v > 0 ? 1 / v : NaN;
+  return v * (u === "h" ? 3600 : u === "m" || u === "min" ? 60 : 1);
+}
+function fmtTB(gb) {
+  return gb >= 1000 ? `${(gb / 1000).toFixed(2)} TB` : `${Math.round(gb)} GB`;
+}
+
+function makeAcqPanel() {
+  const id = "acq";
+  const el = document.createElement("section");
+  el.className = "panel acq";
+  el.dataset.id = id;
+  el.innerHTML = `
+    <div class="phead">
+      <span class="dot off"></span><b>Acquire</b>
+      <span class="pmeta">every camera at once</span>
+      <button class="icon q-open" title="open the Timelapse page (archive, timelapse, storage)"
+              aria-label="open the Timelapse page">&#8599;</button>
+      <span class="arr">
+        <button class="icon a-prev" title="move earlier" aria-label="move Acquire earlier">&#9650;</button>
+        <button class="icon a-next" title="move later" aria-label="move Acquire later">&#9660;</button>
+        <button class="icon a-hide" title="hide" aria-label="hide Acquire">&#10005;</button>
+      </span>
+    </div>
+    <div class="qgrid">
+      <label>timelapse</label>
+      <span class="qrow">${TL_PRESETS.map(([s, t]) =>
+        `<button class="ghost tiny q-rate" data-s="${s}"
+                 title="timelapse every camera at ${t} (into captures/, never reduced)">${t}</button>`).join("")}
+        <input type="text" class="q-every" placeholder="… s" aria-label="custom timelapse interval"
+               title="a custom interval: 5, 30 s, 2 min, 0.5 Hz; Enter starts">
+        <button class="warn tiny q-tlstop" hidden title="stop the timelapse-all">&#9632; stop</button>
+      </span>
+      <label>tag</label>
+      <span class="qrow"><input type="text" class="q-tag" placeholder="optional: names the folder"
+             aria-label="timelapse folder tag" spellcheck="false"></span>
+      <label>record</label>
+      <span class="qrow"><button class="tiny q-rec"
+             title="record every connected camera (into recordings/)">&#9679; record all</button>
+        <span class="q-recinfo"></span></span>
+    </div>
+    <div class="qline q-tl"></div>
+    <div class="qline q-arch" role="button" tabindex="0"
+         title="the always-on archive: open the Timelapse page"></div>
+    <div class="pfoot"><span class="pstat"></span></div>
+    <div class="pnote" hidden></div>`;
+  const q = s => el.querySelector(s);
+  const p = { id, el, kind: "acq", label: "Acquire", dot: q(".dot"), q,
+              stat: q(".pstat"), note: q(".pnote"), holdUntil: 0,
+              rates: [...el.querySelectorAll(".q-rate")], every: q(".q-every"),
+              tag: q(".q-tag"), tlstop: q(".q-tlstop"), rec: q(".q-rec"),
+              recinfo: q(".q-recinfo"), tl: q(".q-tl"), arch: q(".q-arch") };
+  p.line = (msg, isErr, hold) => {
+    if (!hold && Date.now() < p.holdUntil) return;
+    p.stat.textContent = msg || "";
+    p.stat.title = msg || "";
+    p.stat.classList.toggle("err", !!isErr);
+    if (hold) p.holdUntil = Date.now() + 5000;
+  };
+  for (const b of p.rates) b.onclick = () => acqTimelapse(Number(b.dataset.s));
+  p.every.addEventListener("keydown", ev => {
+    if (ev.key !== "Enter") return;
+    ev.preventDefault();
+    const s = parseEvery(p.every.value);
+    if (!(s >= 1)) { p.line("interval: at least 1 s (5, 30 s, 2 min, 0.5 Hz)", true, true); return; }
+    acqTimelapse(s);
+  });
+  p.tlstop.onclick = acqTimelapseStop;
+  p.rec.onclick = acqRecord;
+  const openPage = () => openFull("timelapse", TIMELAPSE_URL);
+  q(".q-open").onclick = openPage;
+  p.arch.onclick = openPage;
+  p.arch.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openPage(); } };
+  q(".a-prev").onclick = () => moveId(id, -1, [...panels.keys()]);
+  q(".a-next").onclick = () => moveId(id, +1, [...panels.keys()]);
+  q(".a-hide").onclick = () => hideId(id);
+  // A saved arrangement from before this card would put it last: it belongs
+  // on top, where taking data is one click.
+  if (pref.order.length && !pref.order.includes(id)) pref.order.unshift(id);
+  acq.card = p;
+  panels.set(id, p);
+  setAcqEnabled(false);
+  return p;
+}
+
+function setAcqEnabled(on) {
+  const p = acq.card;
+  if (!p) return;
+  for (const b of [...p.rates, p.every, p.tag, p.tlstop, p.rec]) {
+    if (!b.dataset.busy) b.disabled = !on;
+  }
+}
+
+async function acqTimelapse(seconds) {
+  const p = acq.card, s = acq.s;
+  if (!p || !s) return;
+  const tl = s.timelapse || {};
+  if (tl.running && tl.run) {
+    if (Math.abs(tl.run.interval_s - seconds) < 1e-6) { p.line(`already ${fmtEvery(seconds)}`, false, true); return; }
+    if (!confirm(`Restart the timelapse-all at ${fmtEvery(seconds)}?\n\n`
+               + "The current one stops (its frames are kept) and a new folder starts.")) return;
+    const r = await request(`${ALL_API}/timelapse/stop`);
+    if (!r.ok) { p.line(`stop: ${errOf(r)}`, true, true); return; }
+  }
+  const q = new URLSearchParams({ interval: String(seconds), tag: p.tag.value.trim(),
+                                  fmt: "png", scale: "view", resolution: "full" });
+  for (const b of p.rates) { b.disabled = true; b.dataset.busy = "1"; }
+  const r = await request(`${ALL_API}/timelapse/start?${q}`);
+  for (const b of p.rates) delete b.dataset.busy;
+  if (!r.ok) { p.line(`timelapse: ${errOf(r)}`, true, true); acqPoll.kick(); return; }
+  const j = r.j, bits = [];
+  bits.push(j.started.length ? `timelapse ${fmtEvery(seconds)} on ${j.started.length} camera${j.started.length === 1 ? "" : "s"}`
+                             : "no camera started");
+  if (j.already_running.length) bits.push(`${j.already_running.join(", ")}: own timelapse, left alone`);
+  const failed = Object.entries(j.failed || {});
+  if (failed.length) bits.push(failed.map(([n, e]) => `${n}: ${e}`).join("; "));
+  p.line(bits.join(" · "), !j.started.length || failed.length > 0, true);
+  p.every.value = "";
+  acqPoll.kick();
+}
+
+async function acqTimelapseStop() {
+  const p = acq.card, tl = acq.s && acq.s.timelapse;
+  if (!p || !tl) return;
+  const n = (tl.capturing || []).length;
+  if (!confirm(`Stop the timelapse-all on ${n} camera${n === 1 ? "" : "s"}?\n\nFrames already saved are kept.`)) return;
+  const r = await request(`${ALL_API}/timelapse/stop`);
+  if (!r.ok) p.line(`stop: ${errOf(r)}`, true, true);
+  else p.line(`timelapse stopped on ${Object.keys(r.j.stopped || {}).length} cameras`, false, true);
+  acqPoll.kick();
+}
+
+async function acqRecord() {
+  const p = acq.card, rec = acq.s && acq.s.record;
+  if (!p || !rec) return;
+  p.rec.disabled = true;
+  p.rec.dataset.busy = "1";
+  let r;
+  if (rec.running) {
+    const n = rec.recording.length;
+    if (!confirm(`Stop recording on ${n} camera${n === 1 ? "" : "s"}?\n\nEach file is finalized as it stops.`)) {
+      delete p.rec.dataset.busy; p.rec.disabled = false; return;
+    }
+    r = await request(`${ALL_API}/record/stop`);
+    if (r.ok) p.line(`stopped ${Object.keys(r.j.stopped || {}).length} recordings; finalizing`, false, true);
+  } else {
+    r = await request(`${ALL_API}/record/start`);
+    if (r.ok) {
+      const j = r.j, bits = [`recording ${j.started.length} camera${j.started.length === 1 ? "" : "s"}`];
+      const busy = Object.keys(j.busy || {}), failed = Object.entries(j.failed || {});
+      if (busy.length) bits.push(`${busy.join(", ")} busy`);
+      if (failed.length) bits.push(failed.map(([n, e]) => `${n}: ${e}`).join("; "));
+      p.line(bits.join(" · "), !j.started.length || failed.length > 0, true);
+    }
+  }
+  delete p.rec.dataset.busy;
+  p.rec.disabled = !acq.up;
+  if (!r.ok) p.line(`record: ${errOf(r)}`, true, true);
+  acqPoll.kick();
+  refresh();                       // tiles show REC at once
+}
+
+function paintAcqRec() {
+  const p = acq.card, rec = acq.s && acq.s.record;
+  if (!p || !rec) return;
+  const on = !!rec.running;
+  p.el.classList.toggle("recording", on);
+  p.rec.classList.toggle("warn", on);
+  if (on) {
+    const el = (rec.elapsed_s || 0) + (Date.now() - acq.polledAt) / 1000;
+    p.rec.innerHTML = `&#9632; stop &middot; ${fmtClock(el)}`;
+    p.rec.title = `stop the recording on ${rec.recording.join(", ")}`;
+  } else {
+    p.rec.innerHTML = "&#9679; record all";
+    p.rec.title = "record every connected camera (into recordings/)";
+  }
+  const bits = [];
+  if (on) bits.push(`${rec.recording.length} camera${rec.recording.length === 1 ? "" : "s"}`);
+  if ((rec.others || []).length) bits.push(`${rec.others.length} other recording${rec.others.length === 1 ? "" : "s"}`);
+  p.recinfo.textContent = bits.join(" · ");
+}
+
+function paintAcq() {
+  const p = acq.card;
+  if (!p) return;
+  if (acq.up === false) {
+    p.dot.className = "dot off";
+    p.note.hidden = false;
+    p.note.textContent = "Timelapse all, record all and the always-on archive are new: "
+                       + "restart the panel to get them.";
+    p.tl.textContent = "";
+    p.arch.textContent = "";
+    return;
+  }
+  const s = acq.s;
+  if (!s) return;
+  p.note.hidden = true;
+  const tl = s.timelapse || {}, a = s.archive || {}, rec = s.record || {};
+  // timelapse
+  const cur = tl.running && tl.run ? tl.run.interval_s : null;
+  for (const b of p.rates) b.classList.toggle("sel", cur !== null && Math.abs(Number(b.dataset.s) - cur) < 1e-6);
+  p.tlstop.hidden = !tl.running;
+  const tbits = [];
+  if (tl.running) {
+    const caps = Object.values(tl.cameras || {}).filter(c => c.state === "capturing");
+    const taken = caps.map(c => c.taken || 0);
+    const total = Object.keys(tl.cameras || {}).length;
+    tbits.push(`timelapse ${fmtEvery(cur)} · ${tl.capturing.length}${total > tl.capturing.length ? " of " + total : ""} cameras`);
+    if (taken.length) {
+      const lo = Math.min(...taken), hi = Math.max(...taken);
+      tbits.push(`${lo}${hi !== lo ? "–" + hi : ""} frame${hi === 1 ? "" : "s"}`);
+    }
+    const dir = (tl.run.dir || "").split(/[\\/]/).pop();
+    if (dir) tbits.push(dir);
+  }
+  if ((tl.others || []).length) tbits.push(`${tl.others.length} camera${tl.others.length === 1 ? "" : "s"} in a timelapse of ${tl.others.length === 1 ? "its" : "their"} own`);
+  p.tl.textContent = tbits.join(" · ");
+  p.tl.classList.toggle("on", !!tl.running);
+  p.tl.title = tl.running ? (tl.run.dir || "") : "";
+  // record
+  paintAcqRec();
+  // archive, one line
+  let txt, cls = "";
+  if (!a.available) { txt = "archive: off in this server"; cls = "warn"; }
+  else if (!a.running) { txt = `archive not running: ${a.paused || "stopped"}`; cls = "err"; }
+  else if (!a.enabled) { txt = "archive OFF (switched off on the Timelapse page)"; cls = "warn"; }
+  else if (a.paused) { txt = `archive PAUSED: ${a.paused}`; cls = "err"; }
+  else {
+    const c = a.counts || {};
+    const bits = [`archive on · ${a.rate_hz >= 1 ? a.rate_hz + " Hz" : fmtEvery(a.interval_s)}`];
+    bits.push(`${c.archiving || 0} archiving`);
+    if (c.superseded) bits.push(`${c.superseded} superseded`);
+    const errs = (a.cameras || []).reduce((n, x) => n + (x.errors || 0), 0);
+    if (errs) { bits.push(`${errs} errors`); cls = "warn"; }
+    if (a.disk) bits.push(`${(a.root || "").slice(0, 2)} ${fmtTB(a.disk.free_gb)} free`);
+    txt = bits.join(" · ");
+  }
+  p.arch.textContent = txt;
+  p.arch.className = "qline q-arch " + cls;
+  p.dot.className = "dot " + (rec.running ? "rec" : cls === "err" ? "warn" : a.running && a.enabled ? "" : "off");
+}
+
+const acqPoll = pollLoop(async stale => {
+  const r = await getJSON(ALL_API + "/status");
+  if (stale()) return 0;
+  if (r.status === 404) {
+    acq.up = false;
+    setAcqEnabled(false);
+    paintAcq();
+    return 30000;                  // needs a panel restart: ask again only slowly
+  } else if (r.ok && r.j && r.j.archive) {
+    acq.up = true;
+    acq.s = r.j;
+    acq.polledAt = Date.now();
+    setAcqEnabled(true);
+  } else {
+    // No reply: keep the last picture, lock the buttons.
+    setAcqEnabled(false);
+    if (acq.card) acq.card.line(errOf(r), true);
+  }
+  paintAcq();
+  return ACQ_POLL_MS;
+});
+function startAcqPoll() {
+  acqPoll.start();
+  // The record button's clock runs between polls.
+  if (!acq.tick) acq.tick = setInterval(() => { if (acq.s && acq.s.record && acq.s.record.running) paintAcqRec(); }, 1000);
+}
+function stopAcqPoll() {
+  acqPoll.stop();
+  if (acq.tick) { clearInterval(acq.tick); acq.tick = null; }
+}
 
 // ------------------------------------------------------------------ boot --
-// CH1 only: it is the nebulizer, and CH2 is not used while running. Its full
-// setup, and CH2, are on the generator page.
+// CH1 only: it is the nebulizer. CH2 is the chopper's external reference and
+// lives on the chopper card, which drives it through /chopper (and CH2's 0-5 V
+// reservation); the generator page has both channels in full.
+// Default order: the two cards without time plots first, then every card with
+// one, so the plot column runs unbroken down the side. Acquire (timelapse all,
+// record all, the archive) goes above them all: taking data is one click.
+makeAcqPanel();
 makeRigolPanel(1);
+// The laser's generator is the DG1022Z (/wfg) since 2026-11-03. The DG822 that
+// used to drive it is off the bench, so makeLaserCard() is deliberately NOT
+// called: a second, permanently-unavailable "Laser power" card is noise. Its
+// page is still mounted at /laser if that generator ever comes back.
+makeWfgLaserCard();
 makeScopePanel();
+makeChopperPanel();              // no time plot, so the plot column stays unbroken
+makePressureCard();
 makeSlowPanels();
+new ResizeObserver(() => paintSparks()).observe(panelsEl);   // plots follow the column
 rigolUp = null;                  // force the first paint: fail closed until it answers
 setRigolEnabled(false, "waiting for the generator");
+chopperUp = null;                // the same: fail closed until it answers
+setChopperEnabled(false, "waiting for the chopper");
 if (pref.sideShut) setSideShut(true);
 relayoutAll();
 refresh();

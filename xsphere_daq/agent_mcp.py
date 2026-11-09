@@ -9,17 +9,21 @@ What the AI can do through it:
 
     see       rig_status, look (camera frames as images), history, manifest
     bench     nebulize_and_watch (one short burst while every camera is sampled,
-              only while the operator has armed it, within their budget),
+              only while the operator's AI access is on, within its budget),
               watch (the same capture with nothing fired), filmstrip (any
               moments of a capture, as images), note and journal (the shared
               record of bursts, conditions and comments)
+    watching  glance (every camera now in one picture, with each camera's
+              activity), finish (end the running capture now), monitor
+              (snapshots every ~20 s for runs of minutes or more, no video)
     run lists check_run_list, submit_run_list (waits for the operator's
               approval), list_runs, get_run, shot_images: for scripted
               sequences, when the operator asks for one
     stop      abort_run (stopping is always allowed)
 
-There is deliberately no tool to arm bursts, approve a run or open a hand-over
-window: those are the operator's, on the Experiment tab.
+There is deliberately no tool to turn on AI access (arm bursts), approve a run
+or open a hand-over window: those are the operator's (the AI-access button on
+the dashboard, or the Experiment tab).
 
 Register it with Claude Code (the repo's .mcp.json already does)::
 
@@ -45,9 +49,9 @@ VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
 INSTRUCTIONS = """\
 You are an extra pair of eyes at the xsphere rig, sitting beside the operator.
-The rig: four cameras on a xenon trap (roles: closeup = trap close-up, wide =
+The rig: five cameras on a xenon trap (roles: closeup = trap close-up, wide =
 wide view, topdown = top-down, scatter = trapping beam scattered off a
-droplet), a nebulizer that makes xenon mist (DG822 CH1), and read access to the
+droplet, qpdview = what the QPD sees, after the iris), a nebulizer that makes xenon mist (DG822 CH1), and read access to the
 cryostat's slow control (cube pressure, wall temperatures, gradients).
 
 The open problem: keeping droplets. Nebulized mist falls and evaporates almost
@@ -59,43 +63,97 @@ procedures only a person at the rig knows (for example, recovering xenon that
 collects on the walls after nebulizing). You do not plan or change conditions;
 you watch, interpret, and suggest in words.
 
+KNOW THE RIG FIRST. At the start of a session read system_model, at least
+sections 3 (thermal network: where every temperature sensor and heater is),
+4 (gas handling, vacuum, LN2: every gauge and valve, which are manual and
+unobservable), 6 (how to read the registers) and 7 (operating states and
+their signatures). Then call registers: the slow-control register matrix is
+your proprioception, every register with its value, freshness, 60 s mean,
+what it physically is and any plausibility flag. Three things that model
+says you must not forget:
+- register names "top"/"bottom" match the physical sides since the Pi took
+  the top/bottom swap (by 2026-10-24, from a branch, not yet main): top =
+  LJ RTD3 / PLC RTD6 / Zone 2 / HTR2 / NGE ch2, bottom = LJ RTD2 / PLC RTD5
+  (stuck) / Zone 1 / HTR1 / NGE ch1. The label tells you which naming is
+  live: t_cube_top's says "LJ RTD3"; if it says RTD2, the old naming is back.
+  Anything recorded before the deploy (journal, history, notes up to
+  2026-10-22) used the old names, where "top" meant the physical bottom;
+- "fresh" only means a message arrived: interlock placeholders, stuck and
+  dead sensors show as fresh;
+- many states cannot be read at all (every manual valve, where liquid sits,
+  the laser): infer them from pressure, temperature and the cameras, and say
+  so, or ask.
+
 FIRST, ALWAYS: is there anything to nebulize? The nebulizer makes mist only
 with liquid xenon on it. Liquid exists only above the 816 mbar triple point
 and below the 289.7 K critical temperature, in a cold cube. rig_status starts
-with a READINESS verdict: the panel's own check of that, of whether the
-readings are believable, and of the operator's thresholds. If it says NOT
-READY, do not ask to burst: say what is missing in one or two lines and stop.
-Readings listed under IMPLAUSIBLE (interlock placeholders such as PID PV 500 K
-/ setpoint 3 K, sensors stuck at one value) are not measurements: never reason
-from them.
+with a READINESS verdict (the panel's check of that, of whether the readings
+are believable, and of the operator's thresholds) and then says whether YOU
+MAY BURST now. You may when the operator's AI access is on (their one button
+on the dashboard) and every check passes, except thresholds they have not set:
+by turning access on they vouch for those. If rig_status says you may not,
+say why in one or two lines and stop. Readings listed under IMPLAUSIBLE
+(interlock placeholders such as PID PV 500 K / setpoint 3 K, sensors stuck at
+one value) are not measurements: never reason from them.
 
-Your loop, once READY:
-1. rig_status (readiness, conditions, saturation, whether you are armed) and look.
+THE WALL RTDs READ HIGH (the operator, 2026-10-25). The cube's RTDs read 1-2 K
+above the liquid they sit next to, so a coldest wall "+1-2 K above the dew
+point" does NOT mean there is no liquid. With liquid in the cell the pressure
+is pinned at P_sat of the liquid, so the pressure is the better thermometer of
+it. Whether liquid is there is settled by a short pulse watched on the
+cameras, not by arguing from RTDs.
+
+WHERE TO LOOK. Liquid pools on the bottom window, under the trap. The topdown
+camera looks straight down the bore onto it: a puddle, its surface rippling or
+jetting when the nebulizer pulses, shows there first. closeup and wide look at
+the trap at mid-height and cannot see the floor; they show mist that rises
+into the trap. scatter shows the trapping beam's scattered light.
+
+Your loop, once you may burst:
+1. rig_status (readiness, whether you may burst, conditions, saturation) and look.
 2. nebulize_and_watch: one short burst (start with 1-2 s) while every camera is
-   sampled. It works only while the operator has armed you and the rig is
-   READY, within their per-burst maximum and total budget. Nebulizing too long
-   puts xenon on the walls, so spend the budget deliberately and say how much
-   is left.
+   sampled. It works only while the operator's AI access is on, within its
+   per-burst maximum, total budget and gap. Nebulizing too long puts xenon on
+   the walls, so spend the budget deliberately and say how much is left.
+   It ENDS BY ITSELF about 3 s after every camera has gone quiet: post_s is
+   only the most it will run. Ask for record=true only for a burst worth
+   keeping as full-rate video; the 10 Hz film is always kept.
 3. Read the result: per-camera timings and the contact sheets (frames, and
-   |frame - pre-roll| where faint mist stands out). Use filmstrip to look
-   closer, e.g. the wide view from 0 to 2 s after off in 0.1 s steps.
+   |frame - pre-roll| where faint mist stands out), topdown first. Use filmstrip
+   to look closer, e.g. topdown or wide from -1 to 2 s around off in 0.1 s
+   steps.
 4. Say what you see and what it suggests physically, and file your reading
    with note so it sits beside the burst and its conditions. Then ask: "give it
    another go", or "try the nozzle zone 1 K lower and burst again".
 5. journal shows earlier bursts with their conditions; compare across them.
+WATCH AS IT HAPPENS, the way the operator does: glance for a few seconds,
+decide whether it needs more attention or less, and end it when it is over.
+Never commit to a long capture and look only at the end (a droplet gone in
+17 s once cost a 60 s capture; a 1 h one would have cost an hour).
+- If you do not know how long something will last (a trapped droplet, a
+  slow change), start the capture with wait=false, then call glance every
+  few seconds (one picture of every camera, each labelled ACTIVE or quiet,
+  plus how long all have been quiet) and finish as soon as it is over.
+- For runs of minutes or more use monitor: a snapshot of every camera about
+  every 20 s, no video. Glance at it as it goes and stop it when done.
+  Bursts can be fired while a monitor runs.
+- A camera whose picture changed for good (the beam halo, say) keeps a
+  capture "active" to its maximum: decide from the glance and finish it, or
+  pass quiet_on with the cameras that matter (e.g. ["closeup"]).
 Use watch when the operator nebulizes by hand, or to watch something evolve.
 Use run lists only when the operator asks for a scripted sequence; their
-nebulizing shots obey the same readiness and arming rules.
-Operator-only actions (arming, approving, hand-over, the operator's own burst)
-need the operator's key. You have no tool for them and must not obtain the key
+nebulizing shots obey the same readiness and AI-access rules.
+Operator-only actions (turning AI access on, arming with other limits,
+approving, hand-over, the operator's own burst) need the operator's key. You have no tool for them and must not obtain the key
 by any other means: ask the operator.
 
 Physics anchors (order of magnitude, xenon near 165 K and 1 bar):
 - rig_status gives the dew point T_sat(P) and each wall's superheat
   (T_wall - T_sat). Positive means droplets evaporate there. A closed cell is
   pinned to P_sat of its coldest wall, so saturation everywhere needs
-  near-isothermal walls at T_sat. Within about 0.5 K is inside the gauge and
-  RTD uncertainty.
+  near-isothermal walls at T_sat. The RTDs read 1-2 K high and Setra #1 reads
+  about 4 % high, so absolute superheats are uncertain by about 2 K; wall-to-wall
+  differences are better than that.
 - In pure vapour, evaporation is limited by heat conduction from the gas:
   lifetime ~ rho_l L r^2 / (2 k dT). With rho_l = 2.94 g/cm^3, L = 96 kJ/kg and
   k_gas ~ 3.3 mW/m/K, a 10 um droplet lives ~1 s at 1 K superheat (scales as
@@ -159,6 +217,10 @@ def t_rig_status(args):
     lines = []
     rd = st.get("readiness") or {}
     lines.append(rd.get("summary") or "READINESS: unknown")
+    ab = st.get("ai_burst")
+    if ab is not None:
+        lines.append(("YOU MAY BURST NOW: " if ab.get("allowed") else "You may not burst: ")
+                     + str(ab.get("why")))
     for i in rd.get("items") or []:
         mark = {True: "ok ", False: "NO ", None: "?? "}[i.get("ok")]
         lines.append(f"  {mark}{i.get('id'):10s} {i.get('msg')}")
@@ -203,11 +265,30 @@ def t_rig_status(args):
     lines.append(f"  LN2 vessel base {v('t_lnvessel_base')} K, cryostat level probe "
                  f"{v('level_cryostat_probe')} V")
     neb = st.get("nebulizer") or {}
+    # A generator the panel cannot ask has no known output, whatever was cached.
+    out = ("unknown" if not neb.get("available") or neb.get("output") is None
+           else "ON" if neb["output"] else "off")
     lines.append(f"Nebulizer: {'available' if neb.get('available') else 'UNAVAILABLE'}"
                  f"{' (SIMULATED)' if neb.get('sim') else ''}, output "
-                 f"{'ON' if neb.get('output') else 'off'}, {neb.get('function')} "
+                 f"{out}, {neb.get('function')} "
                  f"{neb.get('frequency')} Hz {neb.get('amplitude')} Vpp "
                  f"offset {neb.get('offset')} V {neb.get('error') or ''}")
+    ch = st.get("chopper")
+    if ch is not None:                        # absent on a panel without a chopper link
+        if not ch.get("available"):
+            lines.append(f"Chopper: UNAVAILABLE {ch.get('error') or ''}")
+        else:
+            run = (("running, LOCKED" if ch.get("locked") else "running, NOT locked")
+                   if ch.get("running") else "stopped")
+            src = (f"follows EXT REF IN (DG822 CH{ch.get('ext_ref_channel')}) at "
+                   f"{ch.get('ext_input_hz')} Hz x {ch.get('nharmonic')}/{ch.get('dharmonic')}"
+                   if ch.get("external") else f"internal {ch.get('frequency_hz')} Hz")
+            rings = " / ".join(f"{k} {v:g}" for k, v in (ch.get("chop_hz") or {}).items()
+                               if isinstance(v, (int, float)))
+            lines.append(f"Chopper: {'(SIMULATED) ' if ch.get('sim') else ''}{run}, "
+                         f"{ch.get('reference')} ({src}), rings {rings or '?'} Hz, "
+                         f"REF OUT {ch.get('refout_hz')} Hz to scope "
+                         f"{ch.get('ref_out_scope_input')}")
     for c in st.get("cameras") or []:
         state = ("not in this panel" if not c.get("present") else
                  f"{'ok' if c.get('ok') else 'DOWN ' + str(c.get('error'))}, "
@@ -221,14 +302,15 @@ def t_rig_status(args):
                  "".join(f"\n  {p['id']} '{p['title']}'" for p in pend))
     b = st.get("bench") or {}
     if b.get("armed"):
-        lines.append(f"AI bursts: ARMED for {b.get('minutes_left')} min more, up to "
-                     f"{b.get('max_burst_s')} s each, {b.get('budget_left_s')} of "
-                     f"{b.get('budget_s')} s budget left, next burst "
+        lines.append(f"AI access: ON for {b.get('minutes_left')} min more"
+                     + (" (the operator vouches for unset thresholds)" if b.get("vouch") else "")
+                     + f": bursts up to {b.get('max_burst_s')} s each, "
+                     f"{b.get('budget_left_s')} of {b.get('budget_s')} s budget left, next "
                      + ("allowed now" if not b.get("next_burst_in_s") else
                         f"in {b.get('next_burst_in_s')} s"))
     else:
-        lines.append("AI bursts: not armed (ask the operator to arm them on the "
-                     "Experiment tab if you want to nebulize)")
+        lines.append("AI access: off (the operator turns it on with the AI-access "
+                     "button on the dashboard if they want you to nebulize)")
     if b.get("capturing"):
         lines.append(f"Capturing now: {b['capturing']}")
     ho = st.get("handover") or {}
@@ -455,18 +537,20 @@ def _obs_reply(r: dict, show) -> list:
                f"{n.get('amplitude')} Vpp)" if neb else "no nebulizing")
             + f"; on at {tl.get('nebulizer_on')} s, off at {tl.get('nebulizer_off')} s, "
               f"end at {tl.get('end')} s (shot time)"
+            + {"quiet": ", ended when every camera went quiet",
+               "observer": ", ended by the observer"}.get(r.get("ended"), "")
             + (" -- ABORTED" if r.get("aborted") else ""))
     lines = [head, _conditions_text(r.get("conditions") or {}),
              "Per camera:"] + _metrics_lines(r.get("metrics"), bool(neb))
     a = r.get("arming") or {}
     if r.get("kind") == "burst" and r.get("by") == "ai":
         lines.append(f"Budget: {a.get('budget_left_s')} of {a.get('budget_s')} s left; "
-                     f"armed {a.get('minutes_left')} min more; next burst in "
+                     f"AI access on {a.get('minutes_left')} min more; next burst in "
                      f"{a.get('min_gap_s')} s at the earliest")
     for w in r.get("warnings") or []:
         lines.append(f"warning: {w}")
-    lines.append(f"Look closer: filmstrip(obs_id='{r.get('id')}', role='wide', "
-                 f"t_from=0, t_to=2, frames=11, rel='off', diff=true)")
+    lines.append(f"Look closer: filmstrip(obs_id='{r.get('id')}', role='topdown', "
+                 f"t_from=-1, t_to=2, frames=16, rel='off', diff=true)")
     return [_text("\n".join(lines))] + _obs_images(r.get("id"), r.get("files"), show)
 
 
@@ -484,31 +568,131 @@ def _capture_error(code: int, r) -> list:
     return [_text(f"{what}: {detail}")]
 
 
+# Contact sheets returned as images when the caller names none: topdown first,
+# because liquid pools on the bottom window and topdown looks straight onto it.
+DEFAULT_SHOW = ["topdown", "wide", "closeup"]
+
+
 def t_burst(args):
     neb = float(args.get("nebulize_s") or 0)
     pre, post = float(args.get("pre_s") or 1.5), float(args.get("post_s") or 12)
     body = {"nebulize_s": neb, "pre_s": pre, "post_s": post, "by": "ai",
-            "record": bool(args.get("record", True)), "note": args.get("note") or ""}
+            "record": bool(args.get("record", False)), "note": args.get("note") or "",
+            "wait": bool(args.get("wait", True))}
     if args.get("cameras"):
         body["cameras"] = args["cameras"]
+    for k in ("until_quiet_s", "quiet_on"):
+        if k in args:
+            body[k] = args[k]
     # The capture itself, plus up to two minutes waiting for the previous
     # burst's recordings to finish encoding.
     code, r = _req("POST", "/burst", body, timeout=pre + neb + post + 180)
     if code != 200:
         return _capture_error(code, r), True
-    return _obs_reply(r, args.get("show") or ["wide", "closeup"])
+    if r.get("running"):
+        return [_text(_started_text(r))]
+    return _obs_reply(r, args.get("show") or DEFAULT_SHOW)
 
 
 def t_watch(args):
     sec = float(args.get("seconds") or 10)
     body = {"seconds": sec, "by": "ai", "record": bool(args.get("record", False)),
-            "note": args.get("note") or ""}
+            "note": args.get("note") or "", "wait": bool(args.get("wait", True))}
     if args.get("cameras"):
         body["cameras"] = args["cameras"]
+    for k in ("until_quiet_s", "quiet_on"):
+        if k in args:
+            body[k] = args[k]
     code, r = _req("POST", "/watch", body, timeout=sec + 60)
     if code != 200:
         return _capture_error(code, r), True
-    return _obs_reply(r, args.get("show") or ["wide", "closeup"])
+    if r.get("running"):
+        return [_text(_started_text(r))]
+    return _obs_reply(r, args.get("show") or DEFAULT_SHOW)
+
+
+def _started_text(r: dict) -> str:
+    return (f"{r.get('kind')} {r.get('id')} started in the background (at most "
+            f"{r.get('max_s')} s; until_quiet_s {r.get('until_quiet_s')}). Call glance "
+            f"every few seconds; finish when it is over. Its result is filed in the "
+            f"journal when it ends.")
+
+
+def t_glance(args):
+    width = int(args.get("width") or 400)
+    code, lv = _req("GET", "/live")
+    if code != 200:
+        raise ToolError(f"live: HTTP {code}: {lv}")
+    lines = []
+    cap = lv.get("capture")
+    if cap:
+        lines.append(f"{cap.get('kind')} {cap.get('id')} running: {cap.get('phase')}, "
+                     f"t = {cap.get('elapsed_s')} s of at most {cap.get('max_end_s')} s; "
+                     f"all cameras quiet for {cap.get('quiet_for_s')} s "
+                     f"(ends at {cap.get('until_quiet_s')})")
+        for role, c in (cap.get("cameras") or {}).items():
+            lines.append(f"  {role:8s} {'ACTIVE' if c.get('active') else 'quiet '}  "
+                         f"spot {c.get('spot')} DN, haze {c.get('diffuse')} DN above the "
+                         f"pre-roll; last active at {c.get('last_active')} s")
+    else:
+        lines.append("No capture running.")
+    last = lv.get("last")
+    if last:
+        lines.append(f"Last capture: {last.get('kind')} {last.get('id')} ended "
+                     f"{last.get('ended')} at {last.get('end_s')} s"
+                     + (f" ({last.get('error')})" if last.get("error") else ""))
+    mon = lv.get("monitor") or {}
+    ml = mon.get("live")
+    if mon.get("running") and ml:
+        lines.append(f"Monitor {ml.get('id')}: snapshot {ml.get('snapshots')} every "
+                     f"{ml.get('every_s')} s, t = {ml.get('elapsed_s')} s; changing now: "
+                     f"{', '.join(ml.get('changing') or []) or 'nothing'}")
+    elif mon.get("last"):
+        m = mon["last"]
+        lines.append(f"Last monitor {m.get('id')}: {m.get('summary') or m.get('error')}")
+    out = [_text("\n".join(lines))]
+    code, jpg = _req("GET", f"/glance.jpg?width={width}", raw=True)
+    if code == 200 and isinstance(jpg, (bytes, bytearray)):
+        out.append(_image(bytes(jpg)))
+    return out
+
+
+def t_finish(args):
+    code, r = _req("POST", "/finish", {})
+    if code != 200:
+        raise ToolError(f"finish: HTTP {code}: {r}")
+    return [_text(f"Finishing {r.get('id')}: it ends now and is filed normally."
+                  if r.get("finishing") else "Nothing was running.")]
+
+
+def t_monitor(args):
+    action = (args.get("action") or "status").lower()
+    if action == "start":
+        body = {"minutes": args.get("minutes", 30), "every_s": args.get("every_s", 20),
+                "note": args.get("note") or ""}
+        if args.get("cameras"):
+            body["cameras"] = args["cameras"]
+        code, r = _req("POST", "/monitor", body)
+        if code != 200:
+            return _capture_error(code, r), True
+        return [_text(f"Monitor {r.get('id')} started: a snapshot of {', '.join(r.get('cameras') or [])} "
+                      f"every {r.get('every_s')} s for up to {r.get('minutes')} min, no video. "
+                      f"Glance as it goes; monitor(action='stop') when done.")]
+    if action == "stop":
+        code, r = _req("POST", "/monitor/stop", {})
+    else:
+        code, r = _req("GET", "/monitor")
+    if code != 200:
+        raise ToolError(f"monitor: HTTP {code}: {r}")
+    if r.get("running"):
+        lv = r.get("live") or {}
+        return [_text(f"Monitor {lv.get('id')} running: snapshot {lv.get('snapshots')}, "
+                      f"t = {lv.get('elapsed_s')} s; changing now: "
+                      f"{', '.join(lv.get('changing') or []) or 'nothing'}")]
+    last = r.get("last") or {}
+    return [_text(f"No monitor running. Last: {last.get('id')}: "
+                  f"{last.get('summary') or last.get('error') or 'none'}"
+                  + (f" (filmstrip works on it with rel='start')" if last.get("id") else ""))]
 
 
 def t_filmstrip(args):
@@ -578,6 +762,53 @@ def t_journal(args):
     return [_text("\n".join(lines))]
 
 
+# -------------------------------------------------------- proprioception ----
+def t_registers(args):
+    q = f"?group={urllib.parse.quote(args['group'])}" if args.get("group") else ""
+    code, r = _req("GET", "/registers" + q)
+    if code != 200:
+        raise ToolError(f"registers: HTTP {code}: {r}")
+    slow = r.get("slow") or {}
+    c = r.get("counts") or {}
+    lines = [f"Slow control {slow.get('kind')} {slow.get('url', '')}: "
+             + ("ok" if slow.get("ok") else f"NOT OK: {slow.get('error')}")
+             + f"; snapshot {slow.get('age_s')} s old; {c.get('fresh')} fresh, "
+               f"{c.get('stale')} stale, {c.get('invalid')} invalid. Notes after each register "
+               f"are from the {r.get('notes_from')}; values, freshness and flags are live."]
+    for f in r.get("flags") or []:
+        lines.append(f"FLAG [{f.get('severity')}] {f.get('msg')}")
+    brief = bool(args.get("brief"))
+    for g, rows in (r.get("groups") or {}).items():
+        lines.append(f"\n== {g} ({len(rows)})")
+        for x in rows:
+            v = x.get("value")
+            avg = x.get("avg60")
+            line = (f"{x['id']} = {v} {x.get('unit') or ''}".rstrip()
+                    + (f" (avg60 {round(avg, 4) if isinstance(avg, float) else avg})"
+                       if avg is not None and avg != v else "")
+                    + ("" if x.get("freshness") == "fresh" else f" [{x.get('freshness')}]")
+                    + (f" FLAGS {','.join(x['flags'])}" if x.get("flags") else ""))
+            if not brief and (x.get("physical") or x.get("known")):
+                line += f" | {x.get('physical') or x.get('label')}"
+                if x.get("location"):
+                    line += f" @ {x['location']}"
+                if x.get("known"):
+                    line += f" | known: {x['known']}"
+            lines.append(line)
+    for topic, payload in (r.get("extra") or {}).items():
+        lines.append(f"\n(raw, not a register) {topic} = {payload}")
+    return [_text("\n".join(lines))]
+
+
+def t_system_model(args):
+    q = f"?section={urllib.parse.quote(str(args['section']))}" if args.get("section") else ""
+    code, r = _req("GET", "/system-model" + q, raw=True)
+    if code != 200:
+        detail = r.get("detail") if isinstance(r, dict) else code
+        raise ToolError(f"system_model: {detail}")
+    return [_text(bytes(r).decode("utf-8", "replace"))]
+
+
 _RUN_LIST_SCHEMA = {
     "type": "object",
     "description": "A run list: {title, author?, rationale?, steps: [...]}. Each step "
@@ -592,31 +823,56 @@ _RUN_LIST_SCHEMA = {
 }
 
 _ROLES = {"type": "array", "items": {"type": "string"},
-          "description": "closeup, wide, topdown, scatter (default: all)"}
+          "description": "closeup, wide, topdown, scatter, qpdview (default: all)"}
 _SHOW = {"type": "array", "items": {"type": "string"},
          "description": "cameras whose contact sheets to return as images "
-                        "(default wide, closeup); metrics come for all"}
+                        "(default topdown, wide, closeup); metrics come for all"}
 
 TOOLS = {
+    "system_model": (
+        t_system_model, "The rig's system model (docs/system-model.md): physical layout, where "
+        "every temperature sensor, heater, gauge and valve is, the gas-handling topology, how "
+        "to read the registers, which readings are dead or placeholders, operating states and "
+        "their register signatures, open questions. Read sections 3, 4, 6 and 7 at the start "
+        "of a session.",
+        {"type": "object", "properties": {
+            "section": {"type": "string", "description": "a section number (1-8) or a word in "
+                        "its title; omit for the whole document"}}}),
+    "registers": (
+        t_registers, "Proprioception: the slow-control register matrix, every register with "
+        "its live value, freshness, 60 s mean, what it physically is and where, known problems, "
+        "and any plausibility flag now. 'fresh' alone does not mean believable.",
+        {"type": "object", "properties": {
+            "group": {"type": "string", "description": "one register group, e.g. temperature, "
+                      "pressure, pid, level, valve, pneumatic, heater_supply, turbo, vacuum"},
+            "brief": {"type": "boolean", "description": "values and flags only, no annotations"}}}),
     "rig_status": (t_rig_status, "Call first. READINESS to nebulize (with reasons), "
                    "implausible readings, vapour saturation (whether liquid is possible; dew "
                    "point, per-wall superheat), gradients, LN2, nebulizer, cameras, whether AI "
-                   "bursts are armed and the budget left, any run.",
+                   "AI access is on (and so whether you may burst) and the budget left, any run.",
                    {"type": "object", "properties": {}}),
     "nebulize_and_watch": (
         t_burst, "One short nebulizer burst while every camera is sampled; returns when "
         "the capture is done (pre_s + nebulize_s + post_s, ~15 s): conditions at the "
-        "burst, per-camera mist timings, and contact sheets. Only when rig_status says "
-        "READY (liquid xenon possible, believable readings, the operator's thresholds "
-        "met) and the operator has armed AI bursts, within their per-burst maximum and "
-        "total budget. Refused, with the reasons, otherwise.",
+        "burst, per-camera mist timings, and contact sheets (topdown first). Only when "
+        "rig_status says you may burst: the operator's AI access is on, liquid xenon is "
+        "possible, readings are believable, and every threshold they set is met (they "
+        "vouch for the ones they have not), within the per-burst maximum, budget and "
+        "gap. Refused, with the reasons, otherwise.",
         {"type": "object", "properties": {
             "nebulize_s": {"type": "number", "description": "seconds of nebulizing; start with 1-2"},
             "post_s": {"type": "number", "description": "seconds to keep watching after off (default 12)"},
             "pre_s": {"type": "number", "description": "baseline before (default 1.5)"},
             "cameras": _ROLES, "show": _SHOW,
-            "record": {"type": "boolean", "description": "also save the full-rate videos (default true)"},
-            "note": {"type": "string", "description": "why this burst; filed in the journal"}},
+            "record": {"type": "boolean", "description": "also save full-rate videos "
+                       "(default false: only for a burst worth keeping)"},
+            "note": {"type": "string", "description": "why this burst; filed in the journal"},
+            "wait": {"type": "boolean", "description": "false: start it and return at once, "
+                     "then glance and finish (default true)"},
+            "until_quiet_s": {"type": ["number", "null"], "description": "end this long "
+                              "after every camera went quiet (default 3; null: run to post_s)"},
+            "quiet_on": {"type": "array", "items": {"type": "string"},
+                         "description": "the cameras whose quiet ends it (default all)"}},
          "required": ["nebulize_s"]}),
     "watch": (
         t_watch, "Capture every camera for N seconds without nebulizing (the operator "
@@ -625,6 +881,35 @@ TOOLS = {
             "seconds": {"type": "number", "description": "2-120, default 10"},
             "cameras": _ROLES, "show": _SHOW,
             "record": {"type": "boolean", "description": "also save videos (default false)"},
+            "note": {"type": "string"},
+            "wait": {"type": "boolean", "description": "false: start it and return at once, "
+                     "then glance and finish (default true)"},
+            "until_quiet_s": {"type": ["number", "null"], "description": "end this long "
+                              "after the last thing seen (only once something was seen)"},
+            "quiet_on": {"type": "array", "items": {"type": "string"}}}}),
+    "glance": (
+        t_glance, "Look over now, as a person at the bench would every few seconds: one "
+        "picture of every camera, each labelled ACTIVE or quiet, plus the running "
+        "capture's phase and time, how long all cameras have been quiet, the last "
+        "capture's outcome and any monitor. Use it to decide whether to keep watching "
+        "or finish.",
+        {"type": "object", "properties": {
+            "width": {"type": "integer", "description": "px per camera tile (default 400)"}}}),
+    "finish": (
+        t_finish, "End the running capture now and file it normally: you have seen "
+        "enough. (abort_run is for run lists; this is for a burst or watch.)",
+        {"type": "object", "properties": {}}),
+    "monitor": (
+        t_monitor, "For runs of minutes or more: a snapshot of every camera every "
+        "every_s (default 20 s), each compared with the start and with the last, no "
+        "video. action=start|stop|status. Glance while it runs; bursts can still be "
+        "fired.",
+        {"type": "object", "properties": {
+            "action": {"type": "string", "enum": ["start", "stop", "status"]},
+            "minutes": {"type": "number", "description": "the most it runs (default 30)"},
+            "every_s": {"type": "number", "description": "seconds between snapshots "
+                        "(default 20)"},
+            "cameras": _ROLES,
             "note": {"type": "string"}}}),
     "filmstrip": (
         t_filmstrip, "Frames from a burst or watch at any moments, as one image: evenly "
@@ -653,7 +938,7 @@ TOOLS = {
     "look": (t_look, "Current frame from each camera (or the given roles) as images.",
              {"type": "object", "properties": {
                  "roles": {"type": "array", "items": {"type": "string"},
-                           "description": "closeup, wide, topdown, scatter (default: all)"},
+                           "description": "closeup, wide, topdown, scatter, qpdview (default: all)"},
                  "width": {"type": "integer", "description": "pixels, default 640"}}}),
     "history": (t_history, "Conditions over the last N minutes (pressure, wall temperatures, "
                 "dew point, superheat, gradient setpoints, nebulizer, run), sampled every 5 s.",

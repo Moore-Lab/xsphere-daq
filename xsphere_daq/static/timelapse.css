@@ -1,0 +1,86 @@
+/* xsphere-daq Timelapse & archive page — the shell's visual language (shell.css). */
+
+html, body { min-height:100%; }
+body { margin:0; background:#111; color:#ddd; font-family:system-ui,sans-serif;
+       font-size:13px; }
+.wrap { padding:12px 16px 28px; max-width:1180px; }
+.top { display:flex; align-items:baseline; gap:10px; margin-bottom:4px; }
+.top .apptitle { font-size:15px; }
+.top .sub { color:#888; font-size:12px; }
+.embedded .top .apptitle { display:none; }
+#status { color:#7cf; font-size:12px; margin-left:auto; }
+#status.err { color:#c77; }
+
+h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:#9ab;
+     border-bottom:1px solid #2a2a2a; padding-bottom:5px; margin:16px 0 10px; }
+h2 .h2sub { text-transform:none; letter-spacing:0; color:#667; font-size:12px;
+            font-weight:normal; margin-left:6px; }
+
+.banner { background:#33260f; border:1px solid #a75; color:#fda; border-radius:6px;
+          padding:8px 12px; margin:10px 0; }
+.banner[hidden] { display:none; }
+
+.card { background:#1a1a1a; border:1px solid #333; border-radius:6px; padding:10px; }
+.card.on { border-color:#4a8; box-shadow:0 0 0 1px #2c6a4c inset; }
+.card.recording { border-color:#a33; box-shadow:0 0 0 1px #a33 inset; }
+.card.paused { border-color:#a75; }
+.row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:4px 0 6px; }
+.bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:8px 0 4px; }
+label { color:#aaa; }
+.unit { color:#aaa; }
+.hint { color:#777; font-size:12px; }
+.card > .hint { margin-top:8px; line-height:1.45; }
+code { color:#bcd; font-size:12px; }
+.presets { display:flex; gap:4px; flex-wrap:wrap; }
+.statusline { color:#8a8; font-size:12px; padding-top:4px; min-height:1.15em;
+              word-break:break-word; }
+.statusline.err { color:#c77; }
+.statusline.warn { color:#fb3; }
+.statusline[hidden] { display:none; }
+.card.on .statusline:first-of-type { color:#8fd6b0; }
+.clock { font-family:ui-monospace,Consolas,monospace; color:#f99; font-size:14px; }
+
+button { background:#264; color:#dfd; border:1px solid #486; border-radius:4px;
+         padding:5px 10px; cursor:pointer; font-size:13px; }
+button:hover { background:#386; }
+button:disabled { opacity:.45; cursor:default; }
+button.ghost { background:#222; color:#bbb; border-color:#444; }
+button.ghost:hover { background:#333; }
+button.warn { background:#622; color:#fdd; border-color:#a55; }
+button.warn:hover { background:#833; }
+button.tiny { padding:2px 8px; font-size:12px; }
+button.sel { background:#2c5a3e; border-color:#5a9; color:#fff; }
+button[hidden] { display:none; }
+:focus-visible { outline:2px solid #4a8; outline-offset:1px; }
+input[type=text], input[type=number], select {
+  background:#222; color:#ddd; border:1px solid #444; border-radius:3px;
+  padding:3px 5px; font-size:13px; }
+input[type=number] { width:76px; }
+#t-every { width:5.5em; }
+#t-tag { width:16em; }
+
+table.grid { border-collapse:collapse; margin-top:8px; width:100%; font-size:12px; }
+table.grid th { text-align:left; color:#889; font-weight:normal; padding:3px 8px 3px 0;
+                border-bottom:1px solid #2a2a2a; white-space:nowrap; }
+table.grid td { padding:3px 8px 3px 0; border-bottom:1px solid #1f1f1f;
+                vertical-align:top; }
+table.grid .n { text-align:right; font-variant-numeric:tabular-nums; }
+table.grid td.mono, table.grid td.path { font-family:ui-monospace,Consolas,monospace;
+                                         font-size:11.5px; color:#9ab; }
+table.grid td.path { word-break:break-all; }
+table.grid tbody:empty::after { content:"—"; color:#555; }
+td .st-archiving, td .st-capturing, td .st-recording { color:#8fd6b0; }
+td .st-superseded { color:#7cf; }
+td .st-paused, td .st-warn, td .st-encoding { color:#fb3; }
+td .st-err, td .st-disconnected, td .st-error { color:#c77; }
+td .st-off, td .st-sim, td .st-idle, td .st-stopped { color:#777; }
+td.err { color:#c77; }
+
+#toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%);
+         background:#432; color:#fda; border:1px solid #a75; border-radius:6px;
+         padding:8px 14px; display:none; z-index:10; max-width:80vw; }
+
+@media (max-width: 700px) {
+  .wrap { padding:10px 16px 24px; }
+  table.grid { display:block; overflow-x:auto; }
+}

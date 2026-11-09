@@ -8,7 +8,9 @@ single process (one uvicorn, one browser window):
                  the window (-> static/dashboard.html; built on the subsystems'
                  own APIs)
     /cameras     camera dock (camera_dock.webapp): live streams, controls,
-                 recording, timelapse, presets
+                 recording, timelapse, presets; timelapse all / record all;
+                 the always-on archive (every camera at 1 Hz onto
+                 D:\\xsphere-data\\camera\\archive, camera_dock/archive.py)
     /analysis    droplet analysis (analysis.droplab.server): detect, track,
                  distributions, longitudinal — on the dock's recordings
     /rigol       Rigol DG822 signal generator (rigol_dg822.webapp): per-channel
@@ -23,6 +25,12 @@ single process (one uvicorn, one browser window):
                  API the AI's tools (xsphere_daq.agent_mcp) talk to
     /slow        the dashboard's slow-control subset (xsphere_daq.slowpanel):
                  valves, chamber turbo, zone setpoint / PV — proxied to the Pi
+    /chopper     Thorlabs MC2000B optical chopper (mc2000b.webapp): run/stop,
+                 frequency, phase, reference mode, and DG822 CH2 as its
+                 external reference (xsphere_daq.chopper_link)
+    /kcube       Thorlabs KPA101 K-Cube beam position aligners (kpa101.webapp),
+                 one card per quadrant diode: sum/X/Y live, mode, loop and
+                 output settings, the settings behind a per-cube lock
 
 The shell keeps a tab bar across the top: Home, Analysis, and one tab per
 camera, created when that camera connects. Tabs hold their state (each is a
@@ -38,7 +46,12 @@ safe state and not merely the tidy one). The scope is owned the same way, and
 its teardown matters more than most: a process that exits while the ps4000a
 driver is mid-transfer can leave a thread spinning inside the DLL that survives
 taskkill /F and holds the device until it is physically re-plugged (see
-_scope_safe_stop). Subsystems are mounted defensively —
+_scope_safe_stop). The chopper too: opened on startup, and on shutdown its
+blade stopped before the serial port is released (_chopper_safe_stop). Its
+cables tie it to the generator and the scope — DG822 CH2 drives its EXT REF IN,
+its REF OUT goes to scope input E — and xsphere_daq.chopper_link is where that
+wiring is kept: CH2 is reserved to a 0-5 V envelope whenever the generator is
+here, with or without the chopper. Subsystems are mounted defensively —
 an analysis stack that fails to import (missing scipy, say), or a generator with
 no VISA backend, leaves a tab that explains itself instead of taking the rig
 down.
@@ -52,6 +65,16 @@ Run it::
     python -m xsphere_daq.panel zelux --rigol off      # cameras only
     python -m xsphere_daq.panel sim --scope sim        # simulated scope too
     python -m xsphere_daq.panel zelux --scope off      # no scope
+    python -m xsphere_daq.panel sim --rigol sim --chopper sim   # simulated chopper on sim CH2
+    python -m xsphere_daq.panel zelux --chopper COM9   # name the chopper's port
+    python -m xsphere_daq.panel sim --kcube sim        # two simulated KPA101s
+    python -m xsphere_daq.panel zelux --kcube 69254645,69254669   # these K-Cubes
+    python -m xsphere_daq.panel zelux:32943 --roster cameras.json
+
+Cameras can be added and removed from the dashboard while the panel runs
+(camera_dock.webapp's roster endpoints). With --roster FILE the panel keeps that
+list: the command-line cameras are only the seed for a FILE that does not exist
+yet, and from the first add or remove on, FILE is what a restart brings up.
 
 Then open http://<host>:<port>/.
 """
@@ -59,9 +82,12 @@ Then open http://<host>:<port>/.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import threading
+import time
+from datetime import datetime
 
 # The camera dock is a submodule at <repo>/xsphere-camera-dock; put it on the path
 # so ``camera_dock`` (and the ``analysis`` package beside it) import.
@@ -75,6 +101,12 @@ if _DOCK not in sys.path:
 # on the path so ``rigol_dg822`` imports. Dependency direction is top ->
 # subsystems. Unlike the dock it is NOT imported here: it is optional, so the
 # import happens inside _rigol_app where a failure becomes a page.
+# The DG1022Z that replaced the DG822 on the laser, and now carries the
+# arbitrary-waveform work as well. Same arrangement as every other subsystem.
+_WFG = os.path.join(_REPO, "xsphere-rigol-dg1022z")
+if _WFG not in sys.path:
+    sys.path.insert(0, _WFG)
+
 _RIGOL = os.path.join(_REPO, "xsphere-rigol-dg822")
 if _RIGOL not in sys.path:
     sys.path.insert(0, _RIGOL)
@@ -85,6 +117,20 @@ if _RIGOL not in sys.path:
 _SCOPE = os.path.join(_REPO, "picoscope-4824a")
 if _SCOPE not in sys.path:
     sys.path.insert(0, _SCOPE)
+
+# The Thorlabs MC2000B chopper is the same arrangement at <repo>/thorlabs-mc2000b
+# (package ``mc2000b``, not ``thorlabs_mc2000b``: that name belongs to an
+# unrelated package on PyPI). Optional, imported inside _chopper_app.
+_CHOPPER = os.path.join(_REPO, "thorlabs-mc2000b")
+if _CHOPPER not in sys.path:
+    sys.path.insert(0, _CHOPPER)
+
+# The Thorlabs KPA101 K-Cubes (beam position aligners, one per quadrant diode)
+# are the same arrangement at <repo>/thorlabs-kpa101, package ``kpa101``.
+# Optional, imported inside _kcube_app.
+_KCUBE = os.path.join(_REPO, "thorlabs-kpa101")
+if _KCUBE not in sys.path:
+    sys.path.insert(0, _KCUBE)
 
 from camera_dock import webapp  # noqa: E402  (after sys.path wiring)
 
@@ -102,6 +148,13 @@ def _unavailable_app(title: str, reason: str):
     from fastapi.responses import HTMLResponse
 
     stub = FastAPI(title=f"{title} (unavailable)")
+    # "disabled with --wfg off" is a launch choice, not a missing package:
+    # say where to switch it on rather than sending anyone to pip.
+    if reason.startswith("disabled with --"):
+        hint = ("It was switched off when the panel was launched. Turn it on "
+                "in launch_daq.bat (or on the command line) and restart.")
+    else:
+        hint = "Install the missing dependency and restart."
 
     @stub.get("/")
     def index():
@@ -112,7 +165,7 @@ def _unavailable_app(title: str, reason: str):
             f"<h2 style='color:#c77'>{title} is unavailable</h2>"
             f"<pre style='white-space:pre-wrap;color:#bbb'>{reason}</pre>"
             "<p style='color:#888'>The rest of the panel is unaffected. "
-            "Install the missing dependency and restart.</p></body>",
+            f"{hint}</p></body>",
             status_code=503)
 
     return stub
@@ -158,8 +211,23 @@ def _rigol_app(spec: str):
         # the session opens nothing — the instrument is the lifespan's business.
         if spec == "sim":
             session = DG822Session(simulate=True)
+        elif spec == "auto":
+            # NOT "the first DG822 on the bus" any more: a second one drives the
+            # laser's current input, and discovery order is not a promise. Take
+            # the nebulizer's own serial when it is there, and otherwise
+            # anything that is demonstrably not the laser's.
+            picked = _pick_generator(exclude=_laser_serial())
+            if picked is _NO_SAFE_GENERATOR:
+                return _unavailable_app(
+                    "Rigol DG822",
+                    f"the only DG822 on the bus is the laser's "
+                    f"({_laser_serial()}), which drives pump-diode current "
+                    f"through MOD IN and must never be driven as a nebulizer.\n\n"
+                    f"Plug in the nebulizer's generator ({NEBULIZER_SERIAL}), or "
+                    f"name one explicitly with --rigol <serial>."), None
+            session = DG822Session(picked)
         else:
-            session = DG822Session(None if spec == "auto" else spec)
+            session = DG822Session(spec if "::" in spec else _visa_for_serial(spec))
         return create_rigol(session, manage_lifecycle=False), session
     except Exception as exc:                  # never sink the panel
         return _unavailable_app("Rigol DG822", f"{type(exc).__name__}: {exc}"), None
@@ -215,6 +283,276 @@ def _rigol_safe_stop(session) -> None:
     rigol_stop(session)                       # never raises
 
 
+#: The generator that drives the nebulizer (and, on CH2, the chopper's EXT REF).
+#: Pinned because a second, identical DG822 now drives the laser's current
+#: input: see _pick_generator.
+NEBULIZER_SERIAL = "DG8A262801366"
+
+
+def _laser_serial() -> str:
+    """The laser generator's serial, or "" if laser_link cannot be imported."""
+    try:
+        from .laser_link import LASER_SERIAL
+        return LASER_SERIAL
+    except Exception:
+        return ""
+
+
+#: _pick_generator's "there is a generator here but none of them may be opened
+#: as the nebulizer's". Distinct from None, which means "nothing to choose
+#: between, discover as before" — returning None in the refusing case would
+#: hand discovery the very instrument being protected.
+_NO_SAFE_GENERATOR = object()
+
+
+def _pick_generator(exclude: str = ""):
+    """Which DG822 ``--rigol auto`` should open.
+
+    Two identical generators are on this bench and only one of them may be
+    driven as a nebulizer: the other is wired to a laser's pump-current input,
+    where a 113 kHz burst is not a mistake you get to undo. So "auto" is
+    resolved here instead of by first-found discovery:
+
+    1. the nebulizer's own serial, if that resource is on the bus;
+    2. otherwise any DG822 that is not *exclude* — a rig with one generator,
+       or a replacement box, still comes up;
+    3. :data:`_NO_SAFE_GENERATOR` if the only generators present are excluded;
+    4. None when nothing is listed at all (no VISA backend, no instruments),
+       which leaves the session to discover exactly as it always did — there
+       is nothing on the bus for discovery to get wrong.
+
+    Listing resources does not open them, so this costs nothing and touches
+    no instrument.
+    """
+    try:
+        import pyvisa
+        names = list(pyvisa.ResourceManager().list_resources())
+    except Exception:
+        return None
+    dg = [r for r in names if "0x1AB1::0x0643" in r]
+    if not dg:
+        return None
+    for r in dg:
+        if NEBULIZER_SERIAL in r:
+            return r
+    others = [r for r in dg if not (exclude and exclude in r)]
+    if not others:
+        return _NO_SAFE_GENERATOR
+    print(f"[panel] --rigol auto: {NEBULIZER_SERIAL} is not on the bus; "
+          f"taking {others[0]}", flush=True)
+    return others[0]
+
+
+#: The DG1022Z on this rig. It took over from the DG822 (DG8A253704064) as the
+#: laser's generator on 2026-11-03; note the different USB PID, 0x0642 where
+#: the DG800 series is 0x0643.
+WFG_SERIAL = "DG1ZA262302976"
+
+
+def _wfg_app(spec: str):
+    """The /wfg app and its session: the DG1022Z, waveforms and laser power.
+
+    ``spec`` is the --wfg value: a VISA resource, a bare serial, "sim", "auto"
+    or "off". Returns ``(app, session)``.
+
+    "auto" means :data:`WFG_SERIAL`, not "the first generator found": there are
+    three Rigol generators on this bench now and discovery order is not a
+    promise. This one's CH1 is cabled to the laser's current input (presently
+    to PicoScope input D instead), which is not a thing to reach by luck.
+    """
+    if spec == "off":
+        return _unavailable_app("Rigol DG1022Z", "disabled with --wfg off"), None
+    try:
+        from rigol_dg1022z.webapp import WfgSession, create_app as create_wfg
+        if spec == "sim":
+            session = WfgSession(simulate=True)
+        else:
+            resource = spec
+            if spec == "auto":
+                resource = f"USB0::0x1AB1::0x0642::{WFG_SERIAL}::INSTR"
+            elif "::" not in spec:
+                resource = f"USB0::0x1AB1::0x0642::{spec}::INSTR"
+            session = WfgSession(resource)
+        # laser=True adds /wfg/api/laser/*, which the dashboard's Laser power
+        # card drives. One owner of the VISA session, two views of it.
+        return create_wfg(session, manage_lifecycle=False, laser=True), session
+    except Exception as exc:                  # never sink the panel
+        return _unavailable_app("Rigol DG1022Z",
+                                f"{type(exc).__name__}: {exc}"), None
+
+
+def _wfg_connect(app, session) -> None:
+    """Open the DG1022Z and take its laser channel over. Never raises.
+
+    ``prepare`` leaves a channel that is already driving DC inside its
+    envelope exactly where it is — a panel restart under a running laser then
+    disturbs nothing — and otherwise claims it at 0 V, which is what MOD IN
+    already reads with the output off. Either way it then RESERVES the channel
+    in the instrument session, which is what stops the waveform page putting a
+    20 Vpp buffer on the laser's current input.
+
+    ``target_v=0.0`` rather than the off level for the same reason as the
+    DG822 version: bringing the panel up is not an instruction to change the
+    laser.
+    """
+    if session is None:
+        return
+    from rigol_dg1022z.webapp import start as wfg_start
+    wfg_start(session)
+    lp = getattr(getattr(app, "state", None), "laser", None)
+    if lp is None or not getattr(session, "ok", False):
+        return
+    try:
+        lp.prepare(target_v=0.0)
+    except Exception as exc:
+        print(f"[wfg] could not take the laser channel over: {exc}", flush=True)
+
+
+def _wfg_safe_stop(app, session) -> None:
+    """Park the laser dark, then release the generator. Never raises.
+
+    The laser channel is parked at -10 V with its output STILL DRIVING, for
+    the reason the DG822 version documents at length: MOD IN reads an output
+    that has stopped as the front-panel current, so switching it off is how
+    the laser comes ON. The other channel goes off as usual.
+
+    Both halves are needed. ``lp.park`` ramps it dark; the generator's own
+    ``park`` underneath used to then switch the output off, undoing exactly
+    that. It now has an exception for a channel reserved with
+    ``on_violation="restore_dc"``, which is why the ordering here is safe
+    rather than merely conventional.
+    """
+    if session is None:
+        return
+    lp = getattr(getattr(app, "state", None), "laser", None)
+    if lp is not None:
+        try:
+            lp.park(timeout_s=8.0)
+        except Exception as exc:
+            print(f"[wfg] could not park the laser channel: {exc}", flush=True)
+    try:
+        from rigol_dg1022z.webapp import stop as wfg_stop
+        wfg_stop(session)
+    except Exception:
+        pass
+
+
+def _laser_app(spec: str, ai_gate=None, is_operator=None):
+    """The /laser app, the second DG822's session, and the LaserLink.
+
+    ``ai_gate`` / ``is_operator`` carry the operator's one AI-access arm down
+    to the laser, so a single arm covers the nebulizer and the laser and
+    nothing else needs arming separately. See laserpanel.create_app.
+
+    ``spec`` is the --laser value: a VISA resource string, a bare serial, "sim",
+    "auto" or "off". Returns ``(app, session, link)``; session and link are None
+    whenever there is nothing for the lifecycle to open.
+
+    "auto" deliberately means *the serial this laser's generator has*
+    (laser_link.LASER_SERIAL), not "the first DG822 on the bus". There are two
+    identical DG822s on this rig now and discovery order is not a promise: a
+    first-found rule could put the nebulizer's drive on the laser's current
+    input, or the laser's ramp on the nebulizer. Both are hardware events, so
+    neither generator is addressed by discovery any more.
+    """
+    if spec == "off":
+        from .laserpanel import create_app as create_laser
+        return create_laser(None, reason="disabled with --laser off"), None, None
+    try:
+        from rigol_dg822.webapp import DG822Session, create_app as create_rigol
+
+        from . import laser_link
+        from .laserpanel import create_app as create_laser
+
+        if spec == "sim":
+            session = DG822Session(simulate=True)
+        else:
+            resource = spec
+            if spec == "auto":
+                resource = _visa_for_serial(laser_link.LASER_SERIAL)
+            elif "::" not in spec:            # a bare serial
+                resource = _visa_for_serial(spec)
+            session = DG822Session(resource)
+        link = laser_link.LaserLink(session)
+        gen_app = create_rigol(session, manage_lifecycle=False)
+        return (create_laser(link, generator_app=gen_app,
+                             ai_gate=ai_gate, is_operator=is_operator),
+                session, link)
+    except Exception as exc:                  # never sink the panel
+        from .laserpanel import create_app as create_laser
+        return (create_laser(None, reason=f"{type(exc).__name__}: {exc}"),
+                None, None)
+
+
+def _visa_for_serial(serial: str) -> str:
+    """The USB VISA resource string for a Rigol serial number.
+
+    Built rather than discovered: the DG822's resource is
+    ``USB0::0x1AB1::0x0643::<serial>::INSTR``, so naming the serial is enough
+    and no bus scan is needed to tell two identical generators apart.
+    """
+    return f"USB0::0x1AB1::0x0643::{serial}::INSTR"
+
+
+def _laser_connect(session, link) -> None:
+    """Open the laser's generator and bring MOD IN up at its off level. Never raises.
+
+    Order is the point: :meth:`LaserLink.prepare` writes DC -10 V with the
+    output still off and only then switches the output on, so the laser's
+    current input never sees the generator's power-on default (a 1 kHz sine
+    about 0 V, which through 0.1 A/V is the pump current swinging around the
+    front-panel setting).
+    """
+    if session is None:
+        return
+    from rigol_dg822.webapp import start as rigol_start
+    rigol_start(session)                      # never raises; records ok/error
+    if link is None or not getattr(session, "ok", False):
+        return
+    try:
+        # target_v=0: take the channel over and change NOTHING. With the output
+        # off MOD IN already reads 0 V, so switching on is not a step and the
+        # laser stays exactly where the front-panel dial has it. Starting or
+        # restarting the DAQ never disturbs a running laser; turning it off is
+        # one unguarded click away on the page or the dashboard.
+        link.prepare(target_v=0.0)
+    except Exception as exc:
+        print(f"[laser] could not bring up MOD IN: {exc}", flush=True)
+
+
+def _laser_safe_stop(session, link) -> None:
+    """Park the laser dark, then release the instrument. Never raises.
+
+    SAFE HERE MEANS THE OPPOSITE OF ``_rigol_safe_stop``, and that asymmetry is
+    the whole reason this is a separate function. On the nebulizer's generator
+    an output left driving is the hazard, so its stop switches outputs off. On
+    this one, MOD IN reads an output that has stopped as 0 V, which is the
+    laser's front-panel current — switching the output off is how you turn the
+    laser ON at half power.
+
+    So: ramp to -10 V (bounded; a step down to dark beats leaving it lit with
+    nobody left to lower it), then release the VISA session with CH1 still
+    driving. The unused CH2 is switched off as usual. launch_daq.bat and the
+    page both say that this generator's output stays live after shutdown, so it
+    is never a surprise — and the laser's own OFF button remains the real one.
+    """
+    if session is None:
+        return
+    keep = ()
+    if link is not None:
+        try:
+            link.safe_park(timeout_s=8.0)
+            keep = (link.channel,)
+        except Exception as exc:
+            print(f"[laser] could not park MOD IN at -10 V: {exc}", flush=True)
+            # Still keep the channel on: whatever level it is stuck at, an
+            # output that stops is the front-panel current, which is worse than
+            # any level inside the reserved envelope.
+            keep = (getattr(link, "channel", 1),)
+    from rigol_dg822.webapp import stop as rigol_stop
+    rigol_stop(session, keep_on=keep)         # never raises
+
+
 def _scope_app(spec: str):
     """The PicoScope 4824A app and its controller, or a stub explaining what is missing.
 
@@ -256,11 +594,12 @@ def _slow_link(spec: str):
 
 
 def _experiment_app(sessions: dict, rig_session, link, runs_dir: str,
-                    roles: str = "", key_file: str = None):
+                    roles: str = "", key_file: str = None, chopper=None):
     """The experiment surface and its run executor, or a stub saying why not.
 
     ``link`` is the slow-control link (_slow_link) it reads conditions from
-    and, for approved run lists only, writes a few setpoints to.
+    and, for approved run lists only, writes a few setpoints to. ``chopper`` is
+    the chopper_link.ChopperLink whose snapshot every record carries.
 
     Returns ``(app, start, stop)``. Same never-sink-the-panel contract as the
     instruments: a bad experiment.json becomes a tab that explains itself.
@@ -269,7 +608,7 @@ def _experiment_app(sessions: dict, rig_session, link, runs_dir: str,
         from . import experiment, rig as rigmod
         if link is None:
             raise RuntimeError("the slow-control link could not be built")
-        rig = rigmod.Rig(sessions, rig_session, link)
+        rig = rigmod.Rig(sessions, rig_session, link, chopper=chopper)
         rig.override_roles(roles)
         app = experiment.create_app(rig, runs_dir, key_file=key_file)
         # The Experiment tab asks for the key once per browser (operator-only
@@ -346,23 +685,358 @@ def _scope_safe_stop(ctrl) -> None:
         pass
 
 
+def _chopper_app(spec: str, *, reference=None, external=None):
+    """The MC2000B chopper app and its controller, or a stub saying why not.
+
+    ``spec`` is the --chopper value: "auto" (the one chopper on the USB bus,
+    found by its USB descriptor without opening any port), "sim", a COM port
+    ("COM9"), or "off". ``reference`` is chopper_link.RigolReference, the
+    page's handle on DG822 CH2; ``external`` feeds a simulated chopper what a
+    simulated CH2 puts out. Same never-sink contract as _rigol_app, and
+    constructing the controller opens nothing.
+    """
+    if spec == "off":
+        # The rail lists the entry unconditionally, so "off" still needs a page.
+        return _unavailable_app("Thorlabs MC2000B chopper", "disabled with --chopper off"), None
+    try:
+        from mc2000b import Chopper
+        from mc2000b.webapp import create_app as create_chopper
+        chopper = Chopper("sim" if spec == "sim" else spec,
+                          external=external if spec == "sim" else None)
+        return create_chopper(chopper, manage_lifecycle=False, reference=reference), chopper
+    except Exception as exc:                  # never sink the panel
+        return _unavailable_app("Thorlabs MC2000B chopper", f"{type(exc).__name__}: {exc}"), None
+
+
+def _chopper_connect(chopper) -> None:
+    """Open the chopper. Never raises.
+
+    Unplugged, powered off, or COM9 held by another program (a second panel,
+    Thorlabs' own software) leaves the controller unconnected with the reason
+    in its state, as an unreachable camera does. "auto" never falls through to
+    the simulator: a missing chopper must not quietly become a simulated one.
+    """
+    if chopper is None:
+        return
+    # A few tries a moment apart when the port is merely busy: on 11-02 COM9 was
+    # held for a second at a time by something else on this PC (a device scanner,
+    # it seems), and one unlucky start must not leave the tab unavailable.
+    for attempt in range(4):
+        try:
+            if chopper.connect():
+                return
+        except Exception:
+            return                            # the controller carries its own error
+        if "in use" not in (chopper.error or ""):
+            return
+        time.sleep(0.75)
+
+
+def _chopper_safe_stop(chopper) -> None:
+    """Stop the blade, then release the serial port. Never raises, bounded.
+
+    STOPPED IS THE SAFE STATE, by the same reasoning as the generator's outputs
+    off (_rigol_safe_stop): the shutdown path finalizes recordings first, so no
+    measurement is lost, and a spinning blade left with no process watching it
+    is a hazard on a rig that is often unattended — the user guide warns of skin
+    abrasion. It is also the only coherent state left: the generator's safe stop
+    has just switched CH2 off, so a chopper locked to it has lost its reference.
+    The settings (frequency, phase, reference mode) are the operator's and stay
+    on the chopper, so a restart only needs the blade started again.
+
+    Bounded by the driver's 1 s reply timeout: the "shut down" button must not
+    hang on a chopper that has been unplugged.
+    """
+    if chopper is None:
+        return
+    try:
+        if chopper.connected:
+            chopper.stop()
+    except Exception:
+        pass                                  # unplugged, or already stopped
+    try:
+        chopper.close()
+    except Exception:
+        pass
+
+
+def _kcube_app(spec: str, *, is_operator=None):
+    """The KPA101 K-Cube app and its :class:`kpa101.Cubes`, or a stub saying why not.
+
+    ``spec`` is the --kcube value: "auto" (every KPA101 on USB, found by its
+    USB descriptor when the panel starts), "sim", serials separated by commas
+    ("69254645,69254669"), or "off". ``is_operator`` is the Experiment tab's
+    operator-key check: opening a cube's lock and every write need the key,
+    as the laser card's enable does. Same never-sink contract as _chopper_app,
+    and building the cubes opens nothing.
+    """
+    if spec == "off":
+        return _unavailable_app("Thorlabs KPA101 K-Cubes", "disabled with --kcube off"), None
+    try:
+        from kpa101 import Cubes
+        from kpa101.webapp import create_app as create_kcube
+        cubes = Cubes(spec)
+        return create_kcube(cubes, manage_lifecycle=False, is_operator=is_operator), cubes
+    except Exception as exc:                  # never sink the panel
+        return _unavailable_app("Thorlabs KPA101 K-Cubes", f"{type(exc).__name__}: {exc}"), None
+
+
+def _kcube_connect(cubes) -> None:
+    """Open every K-Cube. READS ONLY, never raises.
+
+    Connecting reads each cube's identity, settings and a first reading and
+    changes nothing on it: a KPA101 runs its alignment loop by itself, and a
+    panel coming up is not an instruction to touch it. A cube held by Kinesis
+    or unplugged shows on its card as not connected, with the reason.
+    """
+    if cubes is None:
+        return
+    try:
+        cubes.connect_all()
+    except Exception as exc:
+        print(f"[kcube] connecting failed: {exc}", flush=True)
+
+
+def _kcube_release(cubes) -> None:
+    """Release every K-Cube's USB handle, and nothing else. Never raises.
+
+    The opposite of the chopper's safe stop, on purpose: a KPA101 runs its loop
+    standalone, so the safe state is the one it is in. Stopping or switching it
+    to monitor would drop the beam alignment the experiment is using, for no
+    better reason than the panel exiting.
+    """
+    if cubes is None:
+        return
+    try:
+        cubes.close()
+    except Exception:
+        pass
+
+
+def load_roster(path: str):
+    """The camera tokens saved in ``path``, or None when there is no file yet.
+
+    None and [] mean different things: no file means the panel has never
+    changed its roster, so the command line seeds it; an empty list means the
+    operator removed every camera, and a restart must not bring them back.
+    """
+    if not path or not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    tokens = doc.get("cameras") if isinstance(doc, dict) else None
+    if not isinstance(tokens, list) or not all(isinstance(t, str) for t in tokens):
+        raise ValueError(f'{path}: expected {{"cameras": ["zelux:32943", ...]}}')
+    return tokens
+
+
+def save_roster(path: str, tokens) -> None:
+    """Write the roster atomically: a crash mid-write must not leave half a file,
+    which the next start would have to reject or, worse, half-believe."""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"cameras": list(tokens),
+                   "saved": datetime.now().isoformat(timespec="seconds"),
+                   "note": "written by the panel when a camera is added or removed "
+                           "on the dashboard; delete this file to go back to the "
+                           "cameras named in launch_daq.bat"},
+                  f, indent=2)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def roster_tokens(camera_names, roster: str = "") -> list:
+    """The cameras to bring up: the roster file's, else the command line's.
+
+    The command line only seeds a roster file that does not exist yet. Never
+    raises over the file — the panel's own bookkeeping must not keep the rig
+    from starting — but says so loudly, since the cameras that come up may then
+    include some the operator removed.
+    """
+    if not roster:
+        return list(camera_names)
+    try:
+        saved = load_roster(roster)
+    except Exception as exc:
+        print(f"!! {roster} is unreadable ({exc}); using the command-line "
+              f"cameras instead. The next add or remove rewrites it.", flush=True)
+        return list(camera_names)
+    if saved is None:
+        return list(camera_names)
+    print(f"cameras: {len(saved)} from {roster} (the panel's own list, kept as "
+          f"the dashboard adds and removes them; delete it to use the command "
+          f"line's again)", flush=True)
+    return saved
+
+
+def _camera_busy(exp_app, name: str):
+    """Why ``name`` cannot be removed right now, or None.
+
+    A burst, a watch and every step of a run list hold rig.action_lock while
+    they drive the cameras that play their roles (bench.py, runs.py). Pulling
+    one of those cameras out mid-capture loses that capture's data, so it waits
+    until the capture is over. A camera no role points at is never in a
+    capture, and a camera that plays a role can be removed between captures.
+    """
+    rig = getattr(getattr(exp_app, "state", None), "rig", None)
+    if rig is None or not rig.action_lock.locked():
+        return None
+    for r in rig.roles:
+        if r.get("camera") == name:
+            return (f"'{name}' is the {r.get('role')} camera of a capture that is "
+                    f"running now; remove it once that has finished")
+    return None
+
+
+def _camera_role(exp_app, name: str) -> str:
+    """The experiment role a camera plays (closeup, wide, ...), or ''.
+
+    For the archive's frames.csv and the timelapse-all folder names. Read live,
+    so a --roles override counts.
+    """
+    rig = getattr(getattr(exp_app, "state", None), "rig", None)
+    for r in (getattr(rig, "roles", None) or []):
+        if r.get("camera") == name:
+            return str(r.get("role") or "")
+    return ""
+
+
+def _archive_start(cam_app) -> None:
+    """Start the dock's always-on camera archive. Never raises."""
+    arch = getattr(cam_app.state, "archive", None)
+    if arch is None:
+        return
+    try:
+        arch.start()
+        print(f"camera archive: {arch.root} (every camera at {arch.config['rate_hz']:g} Hz"
+              f"{'' if arch.config['enabled'] else ', switched off'})", flush=True)
+    except Exception as exc:
+        print(f"!! camera archive did not start: {exc}", flush=True)
+
+
+def _archive_stop(cam_app) -> None:
+    arch = getattr(cam_app.state, "archive", None)
+    if arch is None:
+        return
+    try:
+        arch.stop()
+    except Exception:
+        pass
+
+
+def _chopper_wiring() -> dict:
+    """The chopper's cabling: experiment.json's "chopper" block, else the defaults.
+
+    A block that cannot be right (the reference on the nebulizer's channel) is
+    reported loudly and the defaults used: the panel must still start, and the
+    defaults are the cabling as it actually is (chopper_link's docstring).
+    """
+    from . import chopper_link
+    try:
+        from .rig import load_config
+        return chopper_link.wiring(load_config())
+    except Exception as exc:
+        print(f"!! chopper wiring in experiment.json ignored ({exc}); using CH2 -> EXT REF "
+              f"IN and REF OUT -> scope E", flush=True)
+        return chopper_link.wiring(None)
+
+
 def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
-                 slow: str = "off", runs_dir: str = "", roles: str = ""):
+                 slow: str = "off", runs_dir: str = "", roles: str = "",
+                 roster_file: str = "", chopper: str = "off",
+                 laser: str = "off", wfg: str = "off", kcube: str = "off"):
     """Build the top-level FastAPI panel: shell at / + subsystems mounted under it.
 
     ``slow`` defaults to "off" here, unlike the instruments: "auto" reaches
     across the network to another system, so a panel built in a test or a
     script must ask for it. The command line (serve/main) defaults to "auto".
+
+    ``chopper`` defaults to "off" for a different reason: a serial port has one
+    owner, and "auto" would take the REAL MC2000B on COM9 — in a test whose
+    lifespan runs, that means opening it and stopping its blade on teardown,
+    under a live experiment. The command line defaults to "auto".
+
+    ``kcube`` defaults to "off" for the same reason: "auto" would take the real
+    KPA101s, whose USB handles are exclusive, from whoever holds them.
+
+    ``roster_file``: where to save the camera roster each time the dashboard
+    adds or removes one (see load_roster). Empty: changes last until restart.
     """
     from contextlib import asynccontextmanager
 
     from fastapi import FastAPI, HTTPException
     from fastapi.responses import FileResponse, RedirectResponse
 
-    cam_app = webapp.create_app(sessions, manage_lifecycle=False)
+    # exp_app is built below; the guard looks it up when a removal is asked
+    # for, by which time it exists.
+    cam_app = webapp.create_app(
+        sessions, manage_lifecycle=False,
+        remove_guard=lambda name: _camera_busy(exp_app, name),
+        on_roster_change=(lambda tokens: save_roster(roster_file, tokens))
+                         if roster_file else None,
+        role_of=lambda name: _camera_role(exp_app, name))
     ana_app = _analysis_app()
     rig_app, rig_session = _rigol_app(rigol)
     scope_app, scope_ctrl = _scope_app(scope)
+    # The laser's AI gate is the SAME arm as the nebulizer's: the operator's one
+    # "AI access" button on the dashboard. Both look it up through exp_app,
+    # which is built further down, so both are late-bound — the same trick the
+    # chopper's `busy` uses a few lines below.
+    def _exp_state(name):
+        return getattr(getattr(exp_app, "state", None), name, None)
+
+    def _laser_is_operator(key: str) -> bool:
+        check = _exp_state("is_operator")
+        # No experiment surface means no key to check against, so nobody is the
+        # operator and the laser is operator-only: refuse rather than open up.
+        return bool(check and check(key))
+
+    def _laser_ai_gate():
+        bench = _exp_state("bench")
+        if bench is None:
+            return False, ("this panel has no experiment surface, so there is no "
+                           "AI access to arm; the laser is operator-only here")
+        try:
+            arming = bench.arming()
+        except Exception as exc:
+            return False, f"could not read AI access: {exc}"
+        if not arming.get("armed"):
+            return False, ("the laser is not available to the AI: AI access is "
+                           "off. The operator's one AI access button on the "
+                           "dashboard arms the nebulizer and the laser together.")
+        return True, ""
+
+    wfg_app, wfg_session = _wfg_app(wfg)
+    laser_app, laser_session, laser = _laser_app(
+        laser, ai_gate=_laser_ai_gate, is_operator=_laser_is_operator)
+
+    # The chopper's cables (chopper_link): CH2 drives its EXT REF IN, so CH2 is
+    # reserved to 0-5 V whenever the generator is here — with or without the
+    # chopper subsystem, because the cable is there either way.
+    from . import chopper_link
+    wiring = _chopper_wiring()
+    ref_ch = wiring["ext_ref_rigol_channel"]
+    chopper_link.protect_ext_ref(rig_session, ref_ch)
+    # exp_app is built below; the check looks it up when a write is asked for.
+    busy = lambda: chopper_link.generator_busy(            # noqa: E731
+        getattr(getattr(exp_app, "state", None), "rig", None), rig_session,
+        wiring["nebulizer_channel"])
+    reference = (chopper_link.RigolReference(rig_session, ref_ch, busy=busy)
+                 if rig_session is not None else None)
+    # Only simulators are cabled in software; real ones by the BNC.
+    external = (chopper_link.sim_external(rig_session, ref_ch)
+                if chopper == "sim" and rig_session is not None and rig_session.sim else None)
+    chopper_app, chopper_ctrl = _chopper_app(chopper, reference=reference, external=external)
+    clink = chopper_link.ChopperLink(chopper_ctrl, rig_session, wiring_=wiring, busy=busy)
+    # The KPA101 K-Cubes: opening a cube's lock and writing to it take the
+    # operator key, the laser card's rule (no AI path to re-tuning a loop).
+    kcube_app, kcubes = _kcube_app(kcube, is_operator=_laser_is_operator)
+    daq = getattr(scope_ctrl, "daq", None)
+    if chopper_ctrl is not None and daq is not None and hasattr(daq, "extra_modules"):
+        # Every DAQ file then carries the chopper's state as a "Chopper" module;
+        # the snapshot is the link's, so the acquisition thread does no serial I/O.
+        daq.extra_modules = clink.daq_modules
+
     slow_link = _slow_link(slow)
     slow_app = _slow_app(slow_link)
     exp_app, exp_start, exp_stop = _experiment_app(
@@ -372,14 +1046,24 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
         runs_dir or os.path.join(_REPO, "runs-sim" if slow == "sim" else "runs"), roles,
         # ...and its own operator key, so a panel started for testing can never
         # load, create or reveal the one that unlocks the rig.
-        key_file=os.path.join(_REPO, "runs-sim", "operator.key") if slow == "sim" else None)
+        key_file=os.path.join(_REPO, "runs-sim", "operator.key") if slow == "sim" else None,
+        chopper=clink)
 
     @asynccontextmanager
     async def lifespan(app):
         webapp.start_all(sessions)            # bring the rig up
+        # Every camera at 1 Hz onto D:, for as long as the panel runs.
+        _archive_start(cam_app)
         _rigol_connect(rig_session)
+        _wfg_connect(wfg_app, wfg_session)    # DG1022Z: CH1 taken over at 0 V
+        _laser_connect(laser_session, laser)  # MOD IN up at -10 V before anything
         _scope_connect(scope_ctrl, scope)
+        _chopper_connect(chopper_ctrl)
+        clink.start()                         # chopper snapshot + CH2 watch
+        _kcube_connect(kcubes)                # KPA101s: reads only
         exp_start()                           # conditions history + run executor
+        # The dashboard cards' last-hour record of slow-control readings.
+        getattr(slow_app.state, "start", lambda: None)()
         try:
             yield
         finally:
@@ -387,12 +1071,28 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
             # executor switches the nebulizer off as it stops, and must not be
             # left driving instruments that are being torn down under it.
             exp_stop()
+            getattr(slow_app.state, "stop", lambda: None)()
             # Outputs off first: it is the only step here that clears a physical
             # hazard, so it must not queue behind another subsystem's teardown.
             _rigol_safe_stop(rig_session)
+            # The laser is the other kind of hazard and gets the opposite
+            # treatment: ramped dark, then released with its output still
+            # driving, because a stopped output is the front-panel current.
+            _laser_safe_stop(laser_session, laser)
+            # The DG1022Z the same way: its laser channel is parked dark with
+            # the output still driving, the other channel switched off.
+            _wfg_safe_stop(wfg_app, wfg_session)
             # Then the scope: releasing the ps4000a handle cleanly is what keeps
             # the next run from meeting a device held by a zombie thread.
             _scope_safe_stop(scope_ctrl)
+            # Then the chopper, after the outputs: its stop is bounded but slow
+            # (a serial exchange and the firmware's deaf window), and it must not
+            # delay outputs-off. Its link thread first, so nothing reads the
+            # chopper or CH2 while they are being let go.
+            clink.stop(timeout=2.0)
+            _chopper_safe_stop(chopper_ctrl)
+            # The K-Cubes are only let go: each keeps running its loop as it is.
+            _kcube_release(kcubes)
             # Starlette does not run a mounted sub-app's lifespan, so the
             # panel runs droplab's cleanup itself (releases open video files).
             for hook in getattr(ana_app.state, "shutdown_hooks", []):
@@ -400,6 +1100,7 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
                     hook()
                 except Exception:
                     pass
+            _archive_stop(cam_app)            # writes what is queued, before the cameras go
             webapp.stop_all(sessions)
 
     app = FastAPI(lifespan=lifespan, title="xsphere-daq fast control")
@@ -462,7 +1163,7 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
         if getattr(app.state, "shutting_down", False):
             return {"shutting_down": True, "finalizing": []}
         app.state.shutting_down = True
-        recording = [n for n, s in sessions.items() if s.rec_state == "recording"]
+        recording = [n for n, s in list(sessions.items()) if s.rec_state == "recording"]
 
         def run():
             try:
@@ -478,19 +1179,31 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
     app.mount("/scope", scope_app)
     app.mount("/experiment", exp_app)
     app.mount("/slow", slow_app)
+    app.mount("/chopper", chopper_app)
+    # The laser app mounts the second generator's own DG822 page beneath itself
+    # at /laser/generator, so one rail entry carries both pages.
+    app.mount("/laser", laser_app)
+    app.mount("/wfg", wfg_app)
+    app.mount("/kcube", kcube_app)
+    app.state.chopper_link = clink
+    app.state.kcubes = kcubes
     return app
 
 
 def serve(camera_names, host: str = "127.0.0.1", port: int = 8000,
           rigol: str = "auto", scope: str = "auto", slow: str = "auto",
-          roles: str = "") -> None:
+          roles: str = "", roster: str = "", chopper: str = "auto",
+          laser: str = "off", wfg: str = "off", kcube: str = "auto") -> None:
     import uvicorn
+    if roster:
+        roster = os.path.abspath(roster)
+    tokens = roster_tokens(camera_names, roster)
     sessions = {}
-    for tok in camera_names:
-        key = tok.replace(":", "-")           # URL-safe /cameras/cam/{key}
+    for tok in tokens:
+        key = webapp.token_key(tok)           # URL-safe /cameras/cam/{key}
         if key in sessions:
             raise SystemExit(f"duplicate camera '{tok}' — each must be distinct")
-        sessions[key] = webapp.CameraSession(key, webapp.make_camera(tok))
+        sessions[key] = webapp.CameraSession(key, webapp.make_camera(tok), token=tok)
     # timeout_graceful_shutdown is load-bearing, not tuning: uvicorn drains open
     # connections BEFORE running lifespan shutdown, and an MJPEG stream only ends
     # when its camera goes away — which is what lifespan shutdown does. Without a
@@ -499,7 +1212,9 @@ def serve(camera_names, host: str = "127.0.0.1", port: int = 8000,
     #
     # Built as a Server rather than uvicorn.run() so POST /shutdown can ask it to
     # exit (server.should_exit) — os.kill(SIGINT) is not reliable on Windows.
-    app = create_panel(sessions, rigol=rigol, scope=scope, slow=slow, roles=roles)
+    app = create_panel(sessions, rigol=rigol, scope=scope, slow=slow, roles=roles,
+                       roster_file=roster, chopper=chopper, laser=laser,
+                       wfg=wfg, kcube=kcube)
     config = uvicorn.Config(app, host=host, port=port, timeout_graceful_shutdown=5)
     server = uvicorn.Server(config)
     app.state.server = server
@@ -509,12 +1224,20 @@ def serve(camera_names, host: str = "127.0.0.1", port: int = 8000,
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Launch the xsphere-daq fast-control panel.")
-    parser.add_argument("cameras", nargs="+",
+    parser.add_argument("cameras", nargs="*",
                         help="cameras to bring up: a driver token, or "
                              "token:SERIAL for a specific unit (e.g. zelux, "
                              "zelux:12345, ids:4103060588, sim). Unknown or "
                              "paused tokens still "
-                             "appear in the panel, marked unavailable.")
+                             "appear in the panel, marked unavailable. With "
+                             "--roster, only the seed for a roster file that "
+                             "does not exist yet.")
+    parser.add_argument("--roster", default="", metavar="FILE",
+                        help="keep the camera roster in FILE: cameras added or "
+                             "removed on the dashboard are saved there, and a "
+                             "restart brings up FILE's cameras instead of the "
+                             "command line's. Without it, dashboard changes "
+                             "last until the panel restarts.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--rigol", default="auto", metavar="SPEC",
@@ -534,6 +1257,55 @@ def main() -> None:
                              "(default), or 'off' to leave the subsystem out. "
                              "A scope that does not answer still gets a tab, "
                              "marked unavailable.")
+    parser.add_argument("--chopper", default="auto", metavar="SPEC",
+                        help="which Thorlabs MC2000B optical chopper the /chopper "
+                             "page opens with: a COM port (e.g. COM9), 'sim' for "
+                             "the simulated chopper (driven by the simulated "
+                             "generator's CH2 when --rigol sim), 'auto' to take "
+                             "the one chopper on the USB bus, found by its USB "
+                             "descriptor (default), or 'off'. A chopper that "
+                             "does not answer still gets a tab, marked "
+                             "unavailable. Whatever this says, generator CH2 is "
+                             "reserved to 0-5 V into High-Z: it is cabled to the "
+                             "chopper's EXT REF IN. NOTE: the panel stops the "
+                             "blade when it shuts down.")
+    parser.add_argument("--laser", default="off", metavar="SPEC",
+                        help="which DG822 drives the Mephisto laser's MOD IN "
+                             "('Current Laser Diode', +/-10 V at 0.1 A/V): a "
+                             "serial (default target DG8A253704064), a full "
+                             "VISA resource, 'sim', 'auto' for that serial, or "
+                             "'off' (default). Defaults to 'off' because this "
+                             "generator commands pump-diode current and must "
+                             "be asked for deliberately. CAUTION: with the "
+                             "laser's front-panel dial at 1.000 A, MOD IN at "
+                             "0 V is 1.0 A -- so an output that STOPS turns the "
+                             "laser ON. The panel therefore parks this channel "
+                             "at -10 V and leaves its output DRIVING at "
+                             "shutdown, the opposite of --rigol. The laser's "
+                             "own OFF button and interlock remain the real off.")
+    parser.add_argument("--wfg", default="off", metavar="SPEC",
+                        help="the Rigol DG1022Z at /wfg: arbitrary waveforms "
+                             "(DC, sine, Dirac combs with Monte-Carlo phases, "
+                             "band-limited noise) and the laser-power card's "
+                             "amps. A serial (default DG1ZA262302976), a VISA "
+                             "resource, 'sim', 'auto' for that serial, or "
+                             "'off' (default). Its CH1 is the laser's current "
+                             "modulation input when cabled -- the panel takes "
+                             "that channel over at 0 V, which disturbs "
+                             "nothing, and parks it at -10 V with the output "
+                             "STILL DRIVING at shutdown, because an output "
+                             "that stops is the front-panel current.")
+    parser.add_argument("--kcube", default="auto", metavar="SPEC",
+                        help="which Thorlabs KPA101 K-Cubes (beam position "
+                             "aligners, one per quadrant diode) the /kcube page "
+                             "shows: 'auto' for every KPA101 on USB, found by "
+                             "its USB descriptor (default), 'sim' for two "
+                             "simulated cubes, serials separated by commas "
+                             "(e.g. 69254645,69254669), or 'off'. Connecting "
+                             "only READS; shutting down only releases the "
+                             "cubes, which keep running their loops. A cube "
+                             "open in Kinesis shows as in use: its USB handle "
+                             "is exclusive.")
     parser.add_argument("--slow", default="auto", metavar="SPEC",
                         help="the slow-control web app the Experiment tab reads "
                              "conditions from (pressure, cube temperatures, "
@@ -551,7 +1323,8 @@ def main() -> None:
                              "'wide=sim,scatter=sim-2' for a simulated panel.")
     args = parser.parse_args()
     serve(args.cameras, host=args.host, port=args.port, rigol=args.rigol,
-          scope=args.scope, slow=args.slow, roles=args.roles)
+          scope=args.scope, slow=args.slow, roles=args.roles, roster=args.roster,
+          chopper=args.chopper, laser=args.laser, wfg=args.wfg, kcube=args.kcube)
 
 
 if __name__ == "__main__":

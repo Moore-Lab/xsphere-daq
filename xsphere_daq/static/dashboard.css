@@ -42,7 +42,12 @@ aside#side { flex:0 0 auto; width:340px; display:flex; flex-direction:column;
 #sidehead .sub { color:#888; font-size:12px; }
 .embedded #sidehead .apptitle { display:none; }
 #sidehead .spacer { flex:1 1 auto; }
-#status { color:#7cf; font-size:11px; overflow:hidden; text-overflow:ellipsis; }
+#status { color:#7cf; font-size:11px; overflow:hidden; text-overflow:ellipsis;
+          white-space:nowrap; min-width:0; flex:0 1 auto; }
+#sidehead .sub { min-width:0; overflow:hidden; text-overflow:ellipsis; flex:0 1 auto; }
+/* The AI access pill brings its own look (access.js); here it only must not
+   be squeezed out of the header row. */
+#ai-access { flex:0 0 auto; font-size:12px; }
 #status.err { color:#c77; }
 
 /* A band under the cameras instead, when layout() finds that buys bigger tiles:
@@ -65,12 +70,27 @@ aside#side.collapsed #panels { display:none; }
 #hiddenlist { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
 #hiddenlist:empty { display:none; }
 
-/* Small cards pair up two to a row once the column is wide enough; the wide
-   ones (scope, temperature table) take a row of their own, and dense flow
-   lets a later small card fill the gap a wide one leaves. */
-#panels { flex:1 1 auto; overflow-y:auto; padding:8px; display:grid; gap:8px;
-          grid-template-columns:repeat(auto-fill, minmax(250px, 1fr));
-          grid-auto-flow:row dense; align-content:start; }
+/* Adding a camera: same place and voice as the arrange help. */
+aside#side.collapsed #addcam { display:none; }
+#addcam { padding:8px 10px; font-size:12px; border-bottom:1px solid #1e1e1e;
+          line-height:1.4; display:flex; flex-direction:column; gap:6px; }
+#addcam[hidden] { display:none; }
+#addcam .addrow { display:flex; gap:4px; align-items:center; }
+#addcam .addrow input { flex:1 1 auto; font-family:ui-monospace,Consolas,monospace; }
+#addcam .addhint { color:#9ab; }
+#addcam code { color:#cde; font-family:ui-monospace,Consolas,monospace; }
+#addfound { display:flex; flex-wrap:wrap; gap:4px; }
+#addfound:empty, #addmsg:empty { display:none; }
+#addmsg { color:#7cf; word-break:break-word; }
+#addmsg.err { color:#c77; }
+
+/* One column of cards, all the same width, so every last-hour plot can sit
+   in the same place: the right-hand --plotw of the card. Pressures, zones,
+   valves and the turbo then share one time base down the column, a time
+   tick at the same x on every plot. */
+#panels { flex:1 1 auto; overflow-y:auto; padding:8px; display:grid; gap:6px;
+          grid-template-columns:minmax(0,1fr); align-content:start;
+          --plotw:36%; }
 .panel.wide { grid-column:1 / -1; }
 
 /* -------------------------------------------------------- camera tiles --- */
@@ -103,7 +123,18 @@ aside#side.collapsed #panels { display:none; }
 .tbar .t-pin.on { color:#7cf; background:#1d2a33; }
 .tbar .arr { display:none; gap:2px; }
 .arranging .tbar .arr { display:flex; }
-.arranging .tbar .t-rec, .arranging .tbar .t-pin, .arranging .tbar .t-open { display:none; }
+.arranging .tbar .t-rec, .arranging .tbar .t-pin, .arranging .tbar .t-open,
+.arranging .tbar .t-del { display:none; }
+/* Only on a panel whose dock can change its roster (probeRosterApi). */
+body:not(.roster) .tbar .t-del, body:not(.roster) #addcambtn,
+body:not(.roster) #addcam { display:none; }
+/* Remove sits apart from the everyday buttons and reads as a close box. */
+.tbar .t-del { margin-left:2px; font-size:12px; color:#777; }
+.tbar .t-del:hover:not(:disabled) { background:#3a1414; color:#f99; }
+.view .noimg.confirm { z-index:2; background:rgba(13,13,13,.94); }
+.view .noimg.confirm .big { color:#fdd; }
+.view .noimg.confirm .small { max-width:44ch; line-height:1.4; }
+.view .noimg.confirm .cbtns { display:flex; gap:8px; }
 
 .view { position:relative; flex:1 1 auto; min-height:0; background:#000; }
 .view img { display:block; width:100%; height:100%; object-fit:contain; }
@@ -137,14 +168,22 @@ aside#side.collapsed #panels { display:none; }
 
 /* ----------------------------------------------------- generator panels -- */
 .panel { background:#171717; border:1px solid #2e2e2e; border-radius:5px;
-         padding:7px 8px 8px; min-width:0; }
+         padding:6px 8px 6px; min-width:0; }
+/* A status line with nothing to say takes no room. */
+.pfoot:has(> .pstat:only-child:empty) { display:none; }
 .panel[hidden] { display:none; }
 .panel.on { border-color:#a33; box-shadow:0 0 0 1px #a33 inset; }
-.phead { display:flex; align-items:center; gap:6px; margin-bottom:6px;
+.phead { display:flex; align-items:center; gap:6px; margin-bottom:4px;
          white-space:nowrap; min-width:0; }
 .phead .dot { width:8px; height:8px; border-radius:50%; background:#4a8; flex:0 0 auto; }
 .phead .dot.off { background:#5a5a5a; }
 .phead .dot.rec { background:#f55; animation:recblink 1.6s infinite; }
+/* The chopper's "running, not yet locked". */
+.phead .dot.warn { background:#fb3; }
+.pgrid .extrow { grid-column:span 2; display:flex; gap:6px; align-items:center; min-width:0; }
+.pgrid .extrow .eq { grid-column:auto; flex:1 1 auto; min-width:0; white-space:nowrap;
+                     overflow:hidden; text-overflow:ellipsis; }
+.pgrid .extrow button { flex:0 0 auto; white-space:nowrap; }
 .phead b { font-size:13px; }
 .panel.on .phead b { color:#fdd; }
 .phead .pmeta { color:#888; font-size:11px; flex:1 1 auto; overflow:hidden;
@@ -180,27 +219,68 @@ button.ghost.on { background:#1d3a2a; border-color:#4a8; color:#bfe8d2; }
 
 /* ------------------------------------------------------------ scope card -- */
 .phead .ind { font-size:11px; font-weight:600; flex:0 0 auto; }
-.scv { display:block; width:100%; height:130px; border:1px solid #222;
+.scv { display:block; width:100%; height:84px; border:1px solid #222;
        border-radius:3px; background:#060606; }
-.srow { display:flex; gap:4px; align-items:center; margin-top:5px; flex-wrap:wrap; }
-.srow .u { color:#777; font-size:11px; }
-.srow .s-level { width:52px; }
-.schips { display:flex; gap:3px; margin-top:5px; flex-wrap:wrap; }
-.schips .chip { padding:1px 0; width:24px; font-size:11px; background:#1a1a1a;
-                color:#777; border-color:#333; }
-.schips .chip.on { background:color-mix(in srgb, var(--cc) 22%, #111);
-                   color:var(--cc); border-color:var(--cc); }
-.smeas { display:flex; flex-direction:column; gap:2px; margin-top:4px; }
-.mrow { display:flex; gap:6px; align-items:center; font-size:11px; color:#aaa;
-        min-width:0; }
-.mrow .sw { width:8px; height:8px; border-radius:2px; flex:0 0 auto; }
-.mrow select { padding:0 2px; font-size:11px; }
-.mrow .mv { color:#9ab; font-variant-numeric:tabular-nums; overflow:hidden;
-            text-overflow:ellipsis; white-space:nowrap; min-width:0; }
-.mrow.over .mv { color:#fb3; }
+/* A DAQ run in progress is data being written: the card says so the way a
+   recording camera tile does. */
+.panel.recording { border-color:#c33; box-shadow:0 0 0 1px #c33 inset; }
+/* Two rows in a wide card: rate | length | acquisitions, then name | trigger. */
+.dgrid { display:grid; gap:4px 6px; align-items:center; margin-top:5px;
+         grid-template-columns:auto minmax(0,.9fr) auto minmax(0,1.7fr) auto minmax(0,.6fr); }
+.dgrid label { color:#999; font-size:11px; white-space:nowrap; }
+.dgrid .pair { display:flex; gap:3px; align-items:center; min-width:0; }
+.dgrid .pair input { flex:1 1 auto; width:0; min-width:36px; }
+.dgrid .pair.span3 { grid-column:span 3; }
+.dgrid .pair.span3 input { flex:0 1 60px; }
+.dgrid .u { color:#777; font-size:11px; flex:0 0 auto; white-space:nowrap; }
+.dgrid .d-bits { flex:0 0 34px !important; width:34px !important; }
+/* One line; the whole plan, warnings and all, is in its tooltip. */
+.d-plan { font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden;
+          text-overflow:ellipsis; }
+.d-plan.err { color:#fb3; }
+/* The eight inputs in one row: letter (on / off), range, last rms. */
+.dchans { display:grid; grid-template-columns:repeat(8, minmax(0,1fr)); gap:3px;
+          margin-top:5px; }
+.dch { display:flex; flex-direction:column; gap:2px; min-width:0; padding:2px;
+       border:1px solid #262626; border-radius:3px; background:#121212; }
+.dch.on { border-color:color-mix(in srgb, var(--cc) 55%, #262626); }
+.dch .chip { padding:0; font-size:11px; font-weight:600; background:#1a1a1a;
+             color:#666; border-color:#333; }
+.dch.on .chip { background:color-mix(in srgb, var(--cc) 22%, #111); color:var(--cc);
+                border-color:var(--cc); }
+.dch select { width:100%; min-width:0; padding:0 1px; font-size:10px; }
+.dch:not(.on) select { opacity:.55; }
+.dch .mv { color:#9ab; font-size:10px; text-align:center; min-height:12px;
+           font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden;
+           text-overflow:ellipsis; }
+/* The last acquisition hit this input's range limit (dashboard.js daqClipped). */
+.dch.clip { border-color:#c44; }
+.dch.clip .mv { color:#fb3; font-weight:600; }
 
 /* ----------------------------------------------------- slow-control cards -- */
 .phead .phx { flex:0 0 auto; }
+.phead .phx.lock { display:flex; align-items:center; gap:5px; font-size:11px; color:#888;
+                   white-space:nowrap; flex:0 1 auto; min-width:0; }
+.phead .phx.lock .lk-txt { overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.phead .phx.lock .lk-btn { flex:0 0 auto; }
+.phead .phx.lock .lk-txt.warn { color:#fb3; font-weight:600; }
+.phead a.gf { color:#999; text-decoration:none; padding:1px 6px; border-radius:4px;
+              font-size:14px; line-height:1; }
+.phead a.gf:hover { background:#2a2a2a; color:#ddd; }
+.phead a.gf[hidden] { display:none; }
+/* Last-hour plots: a sparkline per reading, a strip per valve. */
+canvas.spark { display:block; width:100%; height:16px; min-width:0; }
+canvas.vstrip { display:block; width:100%; height:8px; border-radius:1px;
+                align-self:center; min-width:0; }
+.trow.tplot canvas.plot { flex:0 0 var(--plotw); width:var(--plotw); }
+
+.pgauges { display:grid; grid-template-columns:minmax(0,1fr) auto auto var(--plotw);
+           gap:2px 6px; align-items:center; font-size:12px; }
+.pgauges .gn { color:#aaa; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pgauges .gv { color:#dde; text-align:right; font-variant-numeric:tabular-nums;
+               font-weight:600; }
+.pgauges .gv.stale { color:#fb3; }
+.pgauges .gu { color:#666; font-size:10.5px; }
 /* A lock that is open (valve or turbo control enabled) is stated loudly: the
    buttons below it act on hardware. Amber, as on the Pi's own control page. */
 .panel.slow.armed { border-color:#a75; box-shadow:0 0 0 1px #6a4a20 inset; }
@@ -209,7 +289,7 @@ button.ghost.on { background:#1d3a2a; border-color:#4a8; color:#bfe8d2; }
 .lockrow .lk-txt { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis;
                    white-space:nowrap; }
 .lockrow .lk-txt.warn { color:#fb3; font-weight:600; }
-.vrow { display:grid; grid-template-columns:minmax(0,1fr) 54px auto auto; gap:5px;
+.vrow { display:grid; grid-template-columns:minmax(0,1fr) 54px auto auto var(--plotw); gap:5px;
         align-items:center; padding:2px 0; font-size:12px; }
 .vrow .vname { color:#bbb; font-size:11.5px; overflow:hidden; text-overflow:ellipsis;
                white-space:nowrap; }
@@ -239,7 +319,12 @@ button.ghost.on { background:#1d3a2a; border-color:#4a8; color:#bfe8d2; }
 .u-fault { color:#fb3; font-size:11px; margin-top:3px; }
 .u-fault[hidden] { display:none; }
 .tgrid { display:grid; gap:3px 6px; align-items:center; font-size:12px;
-         grid-template-columns:auto auto auto auto minmax(0,1fr) minmax(0,.8fr); }
+         grid-template-columns:minmax(0,1fr) auto auto auto 76px 76px var(--plotw); }
+.tgrid .ptime { display:flex; justify-content:space-between; text-transform:none;
+                letter-spacing:0; }
+.tgrid .tpv { display:flex; align-items:center; gap:4px; white-space:nowrap; }
+.tgrid .t-def { padding:0 5px; font-size:10px; text-transform:none; letter-spacing:0; }
+.tgrid .t-def.armed { background:#3a2e14; border-color:#a75; color:#fda; }
 .tgrid .th { color:#667; font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; }
 .tgrid .r { text-align:right; font-variant-numeric:tabular-nums; }
 .tgrid .tz { color:#bbb; }
@@ -271,4 +356,86 @@ body.stale #stage { opacity:.7; }
   main#stage { flex:0 0 auto; height:70vh; }
   aside#side { width:auto !important; border-left:0; border-top:1px solid #242424; }
   #sidetoggle { display:none; }
+}
+
+/* ------------------------------------------------------- laser power ---- */
+/* The Mephisto's pump current. Amber, not green: a lit laser is a fact to
+   notice. The reading is large because it is the number that matters, and the
+   OFF button is the widest thing in the card because it is the one control
+   that must never be hunted for. */
+.phead .dot.lit { background:#fb3; }
+
+.lz { padding:7px 9px 4px; }
+.lz-read { display:flex; align-items:baseline; gap:5px; }
+.lz-a { font-size:28px; line-height:1.1; font-weight:600; color:#fd8;
+        font-variant-numeric:tabular-nums; }
+.lz-a.dim { color:#6a6a6a; }
+.lz-u { font-size:13px; color:#997; }
+.lz-v { font-size:11px; color:#888; margin-left:auto;
+        font-variant-numeric:tabular-nums; }
+
+.lz-bar { height:6px; background:#0c0c0c; border-radius:3px; margin:6px 0 8px;
+          overflow:hidden; }
+.lz-fill { height:100%; width:0%; border-radius:3px;
+           background:linear-gradient(90deg,#4a6,#fd8,#f86);
+           transition:width .18s linear; }
+
+/* OFF gets a row to itself: it is the control that must never be hunted for,
+   and sharing a line with the current box made it wrap at narrow widths. */
+.lz-off { display:block; width:100%; font-weight:600; margin-bottom:6px; }
+.lz-row { display:flex; align-items:center; gap:6px; }
+/* Same shape as .pgrid/.dgrid .pair: without display:flex the unit is an
+   inline span and wraps under the box at narrow widths. */
+.lz-row .pair { display:flex; gap:3px; align-items:center; flex:1 1 auto;
+                min-width:0; }
+.lz-in { flex:1 1 auto; width:0; min-width:3.2em; }
+.lz-arm { flex:0 0 auto; white-space:nowrap; }
+.lz-go { flex:0 0 auto; }
+.lz-arm.on { background:#a33; border-color:#d66; color:#fff; }
+/* The modulation row: ± amplitude, frequency, start, stop. */
+.lz-mod { margin-top:5px; }
+.lz-mod .pm { color:#997; font-size:12px; flex:0 0 auto; }
+.lz-mamp, .lz-mhz { flex:1 1 auto; width:0; min-width:3.2em; }
+.lz-mgo, .lz-mstop { flex:0 0 auto; }
+.lz-mgo.on { background:#7a5a10; border-color:#fb3; color:#fff; }
+
+/* ------------------------------------------------- acquire (all cameras) -- */
+/* Timelapse all, record all, and the archive in one line. */
+.qgrid { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 6px;
+         align-items:center; }
+.qgrid label { color:#999; font-size:11px; white-space:nowrap; }
+.qrow { display:flex; gap:4px; align-items:center; flex-wrap:wrap; min-width:0; }
+.qrow .q-every { width:4.5em; }
+.qrow .q-tag { flex:1 1 auto; width:0; min-width:6em; }
+.qrow .q-tlstop { margin-left:auto; }
+.qrow .q-recinfo { color:#c99; font-size:11px; overflow:hidden; text-overflow:ellipsis;
+                   white-space:nowrap; min-width:0; }
+.qline { color:#8a8; font-size:11px; margin-top:5px; overflow:hidden;
+         text-overflow:ellipsis; white-space:nowrap; }
+.qline:empty { display:none; }
+.qline.on { color:#8fd6b0; }
+.q-arch { cursor:pointer; }
+.q-arch:hover { text-decoration:underline; }
+.q-arch.warn { color:#fb3; }
+.q-arch.err { color:#c77; }
+
+/* A card in a narrow column (one column of 320 px, a half-screen window)
+   reflows rather than spilling sideways: the DAQ settings go one per row,
+   and the temperature table drops SET and output, which its plot (dashed)
+   and the setpoint box already show. Last in the file, so it wins over the
+   cards' own rules. */
+#panels .panel { container-type:inline-size; }
+@container (max-width: 430px) {
+  .dgrid { grid-template-columns:auto minmax(0,1fr); }
+  .dgrid .pair.span3 { grid-column:span 1; }
+  .dchans { grid-template-columns:repeat(4, minmax(0,1fr)); }
+  .tgrid { grid-template-columns:minmax(0,1fr) auto 66px 58px; }
+  .tgrid .c-sp, .tgrid .c-out, .tgrid .t-sp, .tgrid .t-out { display:none; }
+  /* Too narrow for a plot column: each plot becomes a full-width line under
+     its row, which still lines up down the single column of cards. */
+  .pgauges { grid-template-columns:minmax(0,1fr) auto auto; }
+  .vrow { grid-template-columns:minmax(0,1fr) 54px auto auto; }
+  .pgauges .plot, .tgrid .plot, .vrow .plot { grid-column:1 / -1; }
+  .trow.tplot { flex-wrap:wrap; }
+  .trow.tplot canvas.plot { flex-basis:100%; width:100%; }
 }

@@ -22,6 +22,7 @@ endpoints call, which keeps a shot's frame sampling free of HTTP and JPEG.
 from __future__ import annotations
 
 import collections
+import fnmatch
 import json
 import os
 import threading
@@ -31,6 +32,40 @@ from typing import Dict, List, Optional, Tuple
 from . import readiness, saturation
 
 CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "experiment.json")
+# What each slow-control register physically is, from the 2026-10-22 system study
+# (docs/system-model.md). The register view joins it onto the live values.
+SENSOR_MAP_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sensor_map.json")
+
+
+# The Pi's registers carry their group; a simulated one may not. Same names.
+_GROUPS = (("p_", "pressure"), ("vac_", "vacuum"), ("t_", "temperature"),
+           ("r_", "temperature"), ("dt_vertical", "derived"), ("dt_longitudinal", "derived"),
+           ("dt_", "temperature"), ("pid_", "pid"), ("gradient_", "gradient"),
+           ("level_", "level"), ("valve_", "valve"), ("pneumatic_", "pneumatic"),
+           ("nge_", "heater_supply"), ("turbo_", "turbo"), ("env_", "environment"),
+           ("pv_interlock", "interlock"), ("interlocks_", "service"), ("service_", "service"))
+
+
+def _guess_group(sid: str) -> str:
+    for prefix, g in _GROUPS:
+        if sid.startswith(prefix):
+            return g
+    return "other"
+
+
+def load_sensor_map(path: str = SENSOR_MAP_PATH) -> List[dict]:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return list(json.load(fh).get("rows") or [])
+    except (OSError, ValueError):
+        return []
+
+
+def _mtime(path: str) -> Optional[float]:
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return None
 
 HISTORY_EVERY_S = 5.0
 HISTORY_HOURS = 24
@@ -50,10 +85,15 @@ def _num(v):
 
 
 class Rig:
-    def __init__(self, sessions: dict, rigol, slow, config: Optional[dict] = None) -> None:
+    def __init__(self, sessions: dict, rigol, slow, config: Optional[dict] = None, *,
+                 chopper=None) -> None:
         self.sessions = sessions or {}
         self.rigol = rigol                          # DG822Session or None
         self.slow = slow                            # slowlink.SlowLink
+        # chopper_link.ChopperLink or None. Read through its snapshot only: a
+        # condition read runs before and after every shot, and must never wait
+        # on the chopper's serial link.
+        self.chopper_link = chopper
         self.config = config if config is not None else load_config()
         self.roles: List[dict] = list(self.config.get("cameras", []))
         self.controls: Dict[str, dict] = dict(self.config.get("controls", {}))
@@ -70,6 +110,8 @@ class Rig:
         # When each measured reading last changed, for the stuck-sensor flag;
         # fed by the history sampler every HISTORY_EVERY_S (readiness.py).
         self.tracker = readiness.StuckTracker()
+        self.sensor_map = load_sensor_map()
+        self._sensor_map_mtime = _mtime(SENSOR_MAP_PATH)
 
     # ------------------------------------------------------------ cameras --
     def override_roles(self, spec: str) -> None:
@@ -127,8 +169,8 @@ class Rig:
         s = self.session(role)
         return s.to8(data) if s is not None else data
 
-    def look_jpeg(self, role: str, width: int = 800, quality: int = 85) -> Optional[bytes]:
-        """One labelled, downscaled frame for a person or a model to look at."""
+    def look_image(self, role: str, width: int = 800):
+        """One downscaled BGR frame of ``role`` now, or None."""
         import cv2
         s = self.session(role)
         if s is None or not s.ok:
@@ -143,6 +185,14 @@ class Rig:
         if bgr.shape[1] > width:
             h = int(round(bgr.shape[0] * width / bgr.shape[1]))
             bgr = cv2.resize(bgr, (int(width), h), interpolation=cv2.INTER_AREA)
+        return bgr
+
+    def look_jpeg(self, role: str, width: int = 800, quality: int = 85) -> Optional[bytes]:
+        """One labelled, downscaled frame for a person or a model to look at."""
+        import cv2
+        bgr = self.look_image(role, width)
+        if bgr is None:
+            return None
         r = self.role(role) or {"role": role, "label": ""}
         label = f"{r.get('role')}: {r.get('label', '')}  ({r.get('camera', role)})"
         cv2.putText(bgr, label, (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
@@ -153,11 +203,27 @@ class Rig:
         return jpg.tobytes() if ok else None
 
     # ---------------------------------------------------------- nebulizer --
+    def chopper_state(self) -> dict:
+        """The optical chopper as the records keep it. Never raises, no I/O.
+
+        A failure here would cost the shot record it is part of (conditions()
+        runs unguarded around every shot), so anything unexpected becomes an
+        error string instead.
+        """
+        if self.chopper_link is None:
+            return {"available": False, "error": "no chopper in this panel"}
+        try:
+            return self.chopper_link.summary()
+        except Exception as exc:
+            return {"available": False, "error": f"{type(exc).__name__}: {exc}"}
+
     def nebulizer(self, fresh: bool = False) -> dict:
         """The nebulizer channel's state. ``fresh`` asks the instrument itself
-        whether the output is on (one SCPI query), for decisions to fire: the
-        session's cache does not see a front-panel switch-on, and keeps old
-        values when reads start failing. Display paths use the cache."""
+        whether the output is on (one SCPI query), and ``output`` is None when
+        it cannot: the session's cache does not see the output switched at the
+        generator's front panel until a page polls /rigol/api/state, and keeps
+        old values when reads start failing. Decisions to fire, conditions()
+        and the history ask; settings and availability checks use the cache."""
         d = {"available": False, "channel": self.neb_channel,
              "label": (self.config.get("nebulizer") or {}).get("label", "")}
         if self.rigol is None:
@@ -184,7 +250,7 @@ class Rig:
             except Exception as exc:
                 on, d["error"] = None, f"could not read CH{self.neb_channel}: {exc}"
             if on is None:
-                d["available"] = False
+                d["available"], d["output"] = False, None
                 d["error"] = d.get("error") or f"could not read CH{self.neb_channel}'s output"
             else:
                 d["output"] = bool(on)
@@ -221,12 +287,26 @@ class Rig:
             return None
         return st.get("value")
 
+    @staticmethod
+    def _steady(states: dict, sid: str):
+        """A fresh reading's 60 s mean when the store keeps one, else its value.
+
+        Single cube-RTD samples scatter 0.25-0.85 K, more than the superheats
+        and spreads that matter; 60 s means are good to <0.1 K. A stale or
+        invalid reading gives None (docs/system-model.md §6.2)."""
+        st = states.get(sid) or {}
+        if st.get("freshness") not in ("fresh", None):
+            return None
+        avg = (st.get("avg") or {}).get("avg_60s")
+        return avg if isinstance(avg, (int, float)) and not isinstance(avg, bool) \
+            else st.get("value")
+
     def saturation(self, states: Optional[dict] = None) -> dict:
         cfg = self.config.get("saturation") or {}
         if states is None:
             states = self.slow_snapshot().get("states", {})
-        p = _num(self._value(states, cfg.get("pressure", "p_xe_cube"), True))
-        walls = {name: _num(self._value(states, sid, True))
+        p = _num(self._steady(states, cfg.get("pressure", "p_xe_cube")))
+        walls = {name: _num(self._steady(states, sid))
                  for name, sid in (cfg.get("walls") or {}).items()}
         return saturation.assess(p, walls, cfg.get("gas", "xenon"))
 
@@ -326,7 +406,7 @@ class Rig:
                             "freshness": st.get("freshness"),
                             "group": sig.get("group", "")}
         sat = self.saturation(states)
-        neb = self.nebulizer()
+        neb = self.nebulizer(fresh=True)            # what rig_status and the tabs show
         fl = self.flags(states)
         ready = readiness.evaluate(self.config, snap, sat, fl, neb)
         ready["summary"] = readiness.summary(ready)
@@ -339,6 +419,7 @@ class Rig:
             "flags": fl,
             "readiness": ready,
             "nebulizer": neb,
+            "chopper": self.chopper_state(),
             "cameras": self.camera_status(),
         }
 
@@ -357,8 +438,13 @@ class Rig:
         row["min_superheat_k"] = sat.get("min_superheat_k")
         for sid in ("gradient_base", "gradient_dv", "gradient_dl"):
             row[sid] = _num(self._value(states, sid))
-        neb = self.nebulizer()
-        row["nebulizer_on"] = neb.get("output")
+        # Asked of the generator, not its session's cache: runs and lab-book
+        # entries time the mist by this column, and on 2026-10-29 the cache kept
+        # an output switched off outside the panel at "on" for a minute. One
+        # query a tick under the session's lock (ready below uses it too); None
+        # when the generator cannot be asked.
+        neb = self.nebulizer(fresh=True)
+        row["nebulizer_on"] = neb.get("output") if neb.get("available") else None
         row["liquid_possible"] = sat.get("liquid_possible")
         fl = readiness.flags(self.config, states, self.tracker)
         # A string, not a list: history is also served as CSV (agent_mcp history).
@@ -391,6 +477,73 @@ class Rig:
         t, self._hist_thread = self._hist_thread, None
         if t is not None:
             t.join(timeout=HISTORY_EVERY_S + 5)
+
+    # -------------------------------------------------------- proprioception --
+    def _sensor_rows(self) -> List[dict]:
+        """sensor_map.json, re-read when the file changes, so a corrected
+        annotation shows without a panel restart. A file that fails to parse
+        (say, mid-edit) keeps the rows already loaded."""
+        mtime = _mtime(SENSOR_MAP_PATH)
+        if mtime is not None and mtime != self._sensor_map_mtime:
+            self._sensor_map_mtime = mtime
+            rows = load_sensor_map(SENSOR_MAP_PATH)
+            if rows:
+                self.sensor_map = rows
+        return self.sensor_map
+
+    def annotation(self, sid: str) -> dict:
+        """The sensor-map row for a register: an exact id beats a pattern."""
+        rows = self._sensor_rows()
+        exact = [r for r in rows if sid in (r.get("match") or [])]
+        if exact:
+            return exact[0]
+        for r in rows:
+            if any(fnmatch.fnmatchcase(sid, pat) for pat in r.get("match") or []):
+                return r
+        return {}
+
+    def registers(self, group: Optional[str] = None) -> dict:
+        """The slow-control register matrix, grouped, with what each register
+        physically is (sensor_map.json) and any plausibility flag on it now.
+        "fresh" only means a message arrived: the flags and the notes say
+        whether to believe it (docs/system-model.md §6)."""
+        snap = self.slow_snapshot()
+        states = snap.get("states") or {}
+        fl = self.flags(states)
+        on: Dict[str, List[str]] = {}
+        for f in fl:
+            for sid in f.get("signals") or []:
+                on.setdefault(sid, []).append(f"{f['id']}:{f['severity']}")
+        groups: Dict[str, List[dict]] = {}
+        counts = {"fresh": 0, "stale": 0, "invalid": 0}
+        for sid, st in sorted(states.items(), key=lambda kv: ((kv[1] or {}).get("group") or "",
+                                                              kv[0])):
+            st = st or {}
+            fr = st.get("freshness")
+            if fr in counts:
+                counts[fr] += 1
+            g = st.get("group") or _guess_group(sid)
+            if group and g != group:
+                continue
+            a = self.annotation(sid)
+            groups.setdefault(g, []).append({
+                "id": sid, "value": st.get("value"), "unit": st.get("unit") or "",
+                "freshness": fr, "age_s": st.get("age_s"),
+                "avg60": (st.get("avg") or {}).get("avg_60s"),
+                "label": st.get("label") or "",
+                "physical": a.get("physical", ""), "location": a.get("location", ""),
+                "device": a.get("device", ""), "known": a.get("health", ""),
+                "use_for": a.get("use_for", ""), "flags": on.get(sid, []),
+            })
+        raw = snap.get("raw") or {}
+        extra = {}
+        for topic in ("xsphere/sensors/pressure/ghs/setra/4",):
+            if topic in raw:
+                extra[topic] = (raw[topic] or {}).get("payload")
+        return {"slow": {**self.slow.describe(), "ok": snap.get("ok"),
+                         "error": snap.get("error", ""), "age_s": snap.get("age_s")},
+                "counts": counts, "groups": groups, "flags": fl, "extra": extra,
+                "notes_from": "2026-10-22 system study (docs/system-model.md)"}
 
     def history(self, minutes: float = 60.0, every: int = 1) -> List[dict]:
         cut = time.time() - float(minutes) * 60.0

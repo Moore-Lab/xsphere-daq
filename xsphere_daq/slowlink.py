@@ -174,7 +174,9 @@ class SimSlowLink(SlowLink):
     kind = "sim"
 
     _VESSELS = ("cryostat", "primary_xe", "ballast")
-    _PV_DEFAULT = {"top": "rtd2", "bottom": "rtd3", "nozzle": "rtd1"}
+    # The RTD wiring as the Pi names it since the top / bottom swap of
+    # 2026-10-15: rtd3 is the top cube, rtd2 the bottom, rtd1 the nozzle.
+    _PV_DEFAULT = {"top": "rtd3", "bottom": "rtd2", "nozzle": "rtd1"}
     # Valve sense, as the PLC driver applies it: ballast and bottle are
     # normally open (relay energised = closed), the pump valve normally closed.
     _NORMALLY_OPEN = {"ballast": True, "pump": False, "bottle": True}
@@ -200,11 +202,11 @@ class SimSlowLink(SlowLink):
         self.commands: list = []                  # every command, for tests
 
     def _eval(self, expr: str) -> Optional[float]:
-        """A setpoint/PV expression over rtd1 (nozzle), rtd2 (top) and rtd3
-        (bottom), as the PLC driver evaluates them. None if it cannot."""
+        """A setpoint/PV expression over rtd1 (nozzle), rtd2 (bottom) and rtd3
+        (top), as the PLC driver evaluates them. None if it cannot."""
         import ast
-        names = {"rtd1": self.pv["nozzle"], "rtd2": self.pv["top"],
-                 "rtd3": self.pv["bottom"]}
+        names = {"rtd1": self.pv["nozzle"], "rtd2": self.pv["bottom"],
+                 "rtd3": self.pv["top"]}
 
         def ev(n):
             if isinstance(n, ast.Expression):
@@ -333,6 +335,13 @@ class SimSlowLink(SlowLink):
         s[t + "fault"] = st(False, None, "GHS turbo error active")
         s[t + "warning"] = st(False, None, "GHS turbo warning active")
         s[t + "last_error"] = st("none (simulated pump)", None, "GHS turbo last error")
+        # The other four gauges (p_xe_cube is the snapshot's own): steady
+        # values of the right size, so the dashboard's pressures card has
+        # something real-looking to format.
+        s["p_primary_bottle"] = st(928.8, "mbar", "primary Xe bottle (sim)")
+        s["p_backup_bottle"] = st(77.6, "mbar", "backup Xe bottle (sim)")
+        s["vac_ghs"] = st(1.14, "mbar", "gas-handling vacuum (sim)")
+        s["vac_outer"] = st(1.7e-7, "mbar", "outer chamber vacuum (sim)")
         for z in self._PV_DEFAULT:
             spe, pve = self.sp_expr[z], self.pv_expr[z]
             s[f"pid_{z}_mode"] = st("auto", None, f"{z} PID mode")

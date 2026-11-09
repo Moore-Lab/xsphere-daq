@@ -162,7 +162,9 @@ def test_mounting_preserves_the_whole_command_surface(panel):
 
     assert not missing, f"{len(missing)} command(s) lost when mounted: {missing}"
     # 29 until 2026-09-16 (the five sweep-* commands, scope mode), then 34
-    # until 2026-10-14 (daq-* and the files library, eight more).
-    assert len(COMMANDS) == 42, (
+    # until 2026-10-14 (daq-* and the files library, eight more), then 42
+    # until 2026-10-25 (sweep-run, from the scope-mode audit fixes: start or
+    # re-arm in one step).
+    assert len(COMMANDS) == 43, (
         "the registry changed size; update this number deliberately so the "
         "CLI/page/panel parity claim stays honest")

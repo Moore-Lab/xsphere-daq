@@ -16,12 +16,34 @@ limits themselves.
 
 Bench (bursts, watches, the journal):
 
+    GET  /api/access                is AI access on? limits, budget left, and
+                                    whether the AI may burst right now (why not)
+    POST /api/access                {"on": true, "minutes"?}: operator key; arms
+                                    with the default limits and vouches for unset
+                                    thresholds. {"on": false}: anyone, turns it off
+    GET  /static/access.js          the AI-access button, for any page to mount
     GET  /api/arm                   are AI bursts armed? limits, budget left
     POST /api/arm                   {"minutes", "max_burst_s", "budget_s",
                                     "min_gap_s"}; {"minutes": 0} disarms
     POST /api/burst                 {"nebulize_s", "pre_s", "post_s", "cameras",
-                                    "record", "note", "by"} -> the observation
-    POST /api/watch                 {"seconds", "cameras", "record", "note", "by"}
+                                    "record", "note", "by", "wait", "until_quiet_s",
+                                    "quiet_on"} -> the observation. post_s is the
+                                    most it runs: it ends until_quiet_s (default
+                                    3; null = never) after every camera in
+                                    quiet_on (default all) went quiet. "wait":
+                                    false starts it and returns its id at once
+    POST /api/watch                 {"seconds", "cameras", "record", "note", "by",
+                                    "wait", "until_quiet_s" (ends only after
+                                    something was seen), "quiet_on"}
+    GET  /api/live                  the running capture now (phase, elapsed, each
+                                    camera's activity, how long all are quiet),
+                                    the last one's outcome, any monitor
+    GET  /api/glance.jpg?width=     every camera now, in one labelled picture
+    POST /api/finish                end the running capture now; filed normally
+    GET  /api/monitor               the snapshot monitor: running? latest snapshot
+    POST /api/monitor               {"minutes", "every_s" (20), "cameras", "note"}:
+                                    snapshots of every camera, no video
+    POST /api/monitor/stop          end it (filed in the journal)
     POST /api/stop                  stop whatever is capturing or running now
     GET  /api/journal?limit=        bursts, watches and notes, oldest first
     POST /api/journal               {"text", "by", "obs"}: a note
@@ -29,6 +51,13 @@ Bench (bursts, watches, the journal):
     GET  /api/obs/{id}/files/{p}    its files (sheets, csv, film frames)
     GET  /api/obs/{id}/filmstrip?role=&t_from=&t_to=&n=&diff=&rel=off|on|start
                                     frames at any moments of it, as one JPEG
+
+Proprioception and the system model:
+
+    GET  /api/registers?group=      every slow-control register, grouped, with
+                                    what it physically is (sensor_map.json) and
+                                    any plausibility flag on it now
+    GET  /api/system-model?section= docs/system-model.md, whole or one section
 
 Run lists:
 
@@ -75,6 +104,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import re
 import secrets
 
 from . import bench as benchmod
@@ -83,6 +113,8 @@ from . import runs as runsmod
 from . import shot as shotmod
 
 _STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+MODEL_DOC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         "docs", "system-model.md")
 
 STEP_DOC = {
     "set": "control, value: one setpoint (see controls for limits and max_step)",
@@ -164,6 +196,11 @@ def create_app(rig, runs_dir: str, operator_key: str = None, key_file: str = Non
     app.state.runner = runner
     app.state.store = store
     app.state.bench = bench
+    # Published so other mounted subsystems can judge "operator or AI?" the same
+    # way these routes do, instead of each inventing its own answer. The laser
+    # (/laser) uses it together with `bench.arming()`, so the operator's ONE AI
+    # access button arms the nebulizer and the laser together.
+    app.state.is_operator = is_operator
     app.state.operator_key_file = key_path if operator_key is None else None
     app.state.operator_key_fingerprint = fingerprint(key)
 
@@ -177,7 +214,7 @@ def create_app(rig, runs_dir: str, operator_key: str = None, key_file: str = Non
     @app.get("/static/{fname}")
     def static_file(fname: str):
         path = os.path.join(_STATIC, os.path.basename(fname))
-        if not os.path.isfile(path) or not fname.startswith(("runs.", "bench.")):
+        if not os.path.isfile(path) or not fname.startswith(("runs.", "bench.", "access.")):
             raise HTTPException(404)
         return _page(path)
 
@@ -209,6 +246,7 @@ def create_app(rig, runs_dir: str, operator_key: str = None, key_file: str = Non
                            if r.get("status") == "pending"]
         cond["handover"] = runner.handover()
         cond["bench"] = {**bench.arming(), "capturing": bench.current}
+        cond["ai_burst"] = bench.ai_verdict(cond.get("readiness") or rig.readiness())
         return cond
 
     @app.get("/api/readiness")
@@ -223,6 +261,35 @@ def create_app(rig, runs_dir: str, operator_key: str = None, key_file: str = Non
     @app.get("/api/history")
     def history(minutes: float = 60.0, every: int = 1):
         return {"every_s": 5.0 * max(1, every), "rows": rig.history(minutes, every)}
+
+    @app.get("/api/registers")
+    def registers(group: str = ""):
+        """Proprioception: every slow-control register, grouped, with what it
+        physically is and any plausibility flag on it now."""
+        return rig.registers(group or None)
+
+    @app.get("/api/system-model")
+    def system_model(section: str = ""):
+        """docs/system-model.md, whole or one '## N.' section (by number or by
+        a word in its title): where every sensor and actuator is, how the gas
+        handling is plumbed, which readings to distrust."""
+        try:
+            with open(MODEL_DOC, encoding="utf-8") as fh:
+                text = fh.read()
+        except OSError:
+            raise HTTPException(404, "docs/system-model.md is missing")
+        if section:
+            parts = re.split(r"(?m)^(?=## )", text)
+            want = section.strip().lower()
+            hit = [s for s in parts if s.startswith("## ") and (
+                s[3:].lstrip().startswith(want.rstrip(".") + ".")
+                or want in s.splitlines()[0].lower())]
+            if not hit:
+                titles = [s.splitlines()[0][3:] for s in parts if s.startswith("## ")]
+                raise HTTPException(404, f"no section {section!r}; sections: {titles}")
+            text = "\n".join(hit)
+        return Response(text, media_type="text/markdown; charset=utf-8",
+                        headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/look/{role}")
     def look(role: str, width: int = 800):
@@ -327,9 +394,30 @@ def create_app(rig, runs_dir: str, operator_key: str = None, key_file: str = Non
                              body.get("max_burst_s", d["max_burst_s"]),
                              body.get("budget_s", d["budget_s"]),
                              body.get("min_gap_s", d["min_gap_s"]),
-                             by="operator")
+                             by="operator", vouch=bool(body.get("vouch", True)))
         except (TypeError, ValueError) as exc:
             raise HTTPException(422, str(exc))
+
+    # The dashboard's one "AI access" button: arming with the default limits,
+    # vouching for the thresholds the operator has not set (bench.py). Turning
+    # it on takes the operator key; anyone may turn it off.
+    @app.get("/api/access")
+    def get_access():
+        return {**bench.arming(), "ai_burst": bench.ai_verdict(rig.readiness())}
+
+    @app.post("/api/access")
+    def set_access(body: dict = Body(...), x_operator_key: str = Header(default="")):
+        if not body.get("on"):
+            bench.disarm(by=who(x_operator_key, "ai"))
+            return get_access()
+        need_operator(x_operator_key)
+        d = bench.defaults
+        try:
+            bench.arm(body.get("minutes", d["minutes"]), d["max_burst_s"], d["budget_s"],
+                      d["min_gap_s"], by="operator", vouch=True)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(422, str(exc))
+        return get_access()
 
     def _capture(fn, *args, **kw):
         try:
@@ -345,7 +433,19 @@ def create_app(rig, runs_dir: str, operator_key: str = None, key_file: str = Non
             raise HTTPException(422, str(exc))
         except RuntimeError as exc:
             raise HTTPException(503, str(exc))
+        if rec.get("running"):                        # started in the background
+            return {**rec, "arming": bench.arming()}
         return _obs_summary(rec)
+
+    def _quiet(body: dict, default):
+        """until_quiet_s from a request: absent -> the default, null/0 -> none."""
+        if "until_quiet_s" not in body:
+            return default
+        v = body.get("until_quiet_s")
+        try:
+            return float(v) if v else None
+        except (TypeError, ValueError):
+            raise HTTPException(422, "until_quiet_s must be a number of seconds or null")
 
     def _obs_summary(rec: dict) -> dict:
         return {
@@ -356,6 +456,7 @@ def create_app(rig, runs_dir: str, operator_key: str = None, key_file: str = Non
             "nebulizer": {k: (rec.get("nebulizer") or {}).get(k)
                           for k in ("frequency", "amplitude", "offset")},
             "conditions": benchmod._conditions_line(rec.get("conditions_before") or {}),
+            "ended": rec.get("ended"),
             "metrics": shotmod.digest(rec),
             "files": {r: c.get("files") for r, c in (rec.get("cameras") or {}).items()},
             "readiness": rec.get("readiness"),
@@ -372,14 +473,56 @@ def create_app(rig, runs_dir: str, operator_key: str = None, key_file: str = Non
                         override=op and bool(body.get("override")),
                         pre_s=body.get("pre_s", 1.5), post_s=body.get("post_s", 12.0),
                         cameras=body.get("cameras"), record=bool(body.get("record", True)),
-                        note=str(body.get("note") or ""))
+                        note=str(body.get("note") or ""), wait=bool(body.get("wait", True)),
+                        until_quiet_s=_quiet(body, benchmod.QUIET_S),
+                        quiet_on=body.get("quiet_on"))
 
     @app.post("/api/watch")
     def watch(body: dict = Body(...), x_operator_key: str = Header(default="")):
         return _capture(bench.watch, body.get("seconds", 10.0),
                         operator=is_operator(x_operator_key), cameras=body.get("cameras"),
                         record=bool(body.get("record", False)),
-                        note=str(body.get("note") or ""))
+                        note=str(body.get("note") or ""), wait=bool(body.get("wait", True)),
+                        until_quiet_s=_quiet(body, None), quiet_on=body.get("quiet_on"))
+
+    # Watching as it happens: glance every few seconds, end it when it is over.
+    @app.get("/api/live")
+    def live():
+        return bench.live()
+
+    @app.get("/api/glance.jpg")
+    def glance(width: int = 400):
+        jpg = bench.glance_jpeg(width=max(160, min(int(width), 1200)))
+        if not jpg:
+            raise HTTPException(503, "no camera to glance at")
+        return Response(content=jpg, media_type="image/jpeg",
+                        headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/finish")
+    def finish():
+        cur = bench.current
+        return {"finishing": bench.finish(), "id": cur}
+
+    @app.get("/api/monitor")
+    def monitor_status():
+        return bench.monitor_status()
+
+    @app.post("/api/monitor")
+    def monitor_start(body: dict = Body(...), x_operator_key: str = Header(default="")):
+        try:
+            return bench.monitor_start(body.get("minutes", 30.0),
+                                       body.get("every_s", benchmod.MONITOR_EVERY_S),
+                                       cameras=body.get("cameras"),
+                                       by=who(x_operator_key, "ai"),
+                                       note=str(body.get("note") or ""))
+        except benchmod.Busy as exc:
+            raise HTTPException(409, str(exc))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(422, str(exc))
+
+    @app.post("/api/monitor/stop")
+    def monitor_stop():
+        return bench.monitor_stop()
 
     @app.post("/api/stop")
     def stop_all(by: str = "ai", x_operator_key: str = Header(default="")):

@@ -55,9 +55,22 @@ must be to the dew point, the largest wall spread, and the LN2-vessel temperatur
 means cooling is on. An empty threshold fails its item, so the AI cannot burst at all
 until you have said what ready means. Restart the panel after editing.
 
-The AI may burst only when the rig is READY **and** you have armed it. Your own burst
-needs neither: when the rig is not ready, the page lists why and asks before firing,
-and an override is filed in the journal with the burst.
+The AI may burst only when you have given it access (armed it) **and** the rig passes
+the checks. Your own burst needs no arming: when the rig is not ready, the page lists
+why and asks before firing, and an override is filed in the journal with the burst.
+
+**AI access: one button (2026-10-25).** The **AI access** button (on the Experiment
+tab's header; the dashboard mounts the same button) arms the AI with the default limits
+for 60 min. Turning it on takes the operator key; anyone can turn it off with one
+click, and it expires by itself. While it is on, **you vouch for the readiness
+thresholds you have not set**: they stop blocking the AI's bursts. Thresholds you did
+set still bind, and so do the built-in checks (slow control answering, readings fresh
+and believable, interlocks, liquid physically possible, generator ready). Arming on the
+Experiment tab with your own limits vouches the same way (`POST /api/arm` with
+`"vouch": false` arms without vouching). A burst fired on your vouching is marked in
+the journal. Slow control stays read-only either way. Any page can mount the button:
+`<span id="ai-access"></span>` plus `<script src="/experiment/static/access.js" defer>`
+(a page that builds its header later calls `xsAiAccess.mount()`).
 
 ## A session at the bench
 
@@ -84,6 +97,43 @@ The **journal** (left column) is the shared record: every burst and watch with i
 conditions and timings, and every note, yours and the AI's. Click a capture to see
 its conditions, timings, notes and contact sheets. In a new conversation the AI calls
 `journal` to catch up.
+
+## Watching as it happens (2026-10-25)
+
+The operator's rule: look over for a few seconds, decide whether it needs more attention
+or less, and end it when it is over. Never commit to a long capture and look only at
+the end. (A trapped droplet that evaporated 17 s after the burst cost a 60 s capture;
+an hour-long one would have cost an hour.)
+
+- **A burst ends by itself** `until_quiet_s` (default 3 s) after every camera in
+  `quiet_on` (default all) has shown nothing above its pre-roll threshold. That is
+  measured from off at the earliest. `post_s` is only the most it runs, and the record
+  says how it ended: `quiet`, `observer`, `full`, `aborted` or `refused`. A watch ends
+  on quiet only if asked, and only after something was seen, because a watch usually
+  waits for a hand burst.
+- **Background captures:** `"wait": false` starts a burst or watch and returns its id at
+  once.
+  - `GET /api/live` gives the phase, elapsed time, each camera's activity now and how
+    long all have been quiet.
+  - `GET /api/glance.jpg` gives every camera now in one labelled picture.
+  - `POST /api/finish` ends the capture and files it normally.
+- **The AI's tools:** `glance`, `finish`, `monitor`, plus `wait` / `until_quiet_s` /
+  `quiet_on` on `nebulize_and_watch` and `watch`.
+- **Long runs: the monitor.** `POST /api/monitor {"minutes", "every_s": 20}` takes a
+  3-frame snapshot of every camera every 20 s, with no video. Each snapshot is compared
+  with the first and with the previous one. A camera counts as "changing" when its haze
+  or its brightest point changed 3x more than it usually does between snapshots, so drift
+  and a moving scene do not count. Snapshots share the film format, so `filmstrip`
+  works on a monitor (`rel="start"`). It only reads frames, so bursts can be fired while
+  it runs. It ends on `POST /api/monitor/stop`, on `stop`, or at its `minutes`, and is
+  filed in the journal.
+- **Videos are deliberate.** The AI's bursts no longer record full-rate video unless
+  asked; the 10 Hz film is always kept. A recording ends with its capture: at most about
+  2 min, and usually seconds now that captures end on quiet. Long runs use the monitor,
+  not video.
+- **A camera whose picture changed for good** (the beam halo after a burst, say) keeps a
+  capture "active" to its maximum. Glance and finish it, or pass `quiet_on` with the
+  cameras that matter (e.g. `["closeup"]`).
 
 ## What a burst records (`shot.py`)
 
@@ -197,7 +247,9 @@ step reference.
 ## HTTP API (`/experiment`)
 
 Bench: `GET /api/readiness`, `GET /api/operator` (is this browser's key valid),
-`GET|POST /api/arm`, `POST /api/burst`, `POST /api/watch`, `POST /api/stop`,
+`GET|POST /api/access` (the AI-access button; `GET` also says whether the AI may burst
+now and why), `GET /api/live`, `GET /api/glance.jpg`, `POST /api/finish`,
+`GET|POST /api/monitor`, `POST /api/monitor/stop`, `GET|POST /api/arm`, `POST /api/burst`, `POST /api/watch`, `POST /api/stop`,
 `GET|POST /api/journal`, `GET /api/obs/{id}`, `/api/obs/{id}/files/{path}`,
 `/api/obs/{id}/filmstrip`. Status: `GET /api/state`, `/api/manifest`, `/api/history`,
 `/api/look/{role}`. Run lists: `POST /api/validate`, `GET|POST /api/runs`,

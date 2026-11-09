@@ -161,7 +161,9 @@ function journalItem(e) {
          + (e.nebulize_s ? ` · ${e.nebulize_s} s` : "") + (e.aborted ? " · aborted" : ""),
          e.readiness && e.readiness.override
            ? el("span", { class: "hot" }, ` · OVERRIDE: not ready (${(e.readiness.failing || []).join(", ")})`)
-           : ""),
+           : e.readiness && e.readiness.vouched
+             ? el("span", { class: "hot" }, ` · AI access: you vouched for unset ${(e.readiness.unset || []).join(", ")}`)
+             : ""),
       el("div", { class: "c" }, wallsLine(e.conditions)),
       el("div", { class: "m" }, metricsLine(e.metrics)),
       e.text ? el("div", { class: "n" }, e.text) : "");
