@@ -1,0 +1,129 @@
+# Notion: connector, page, editing, uploads
+
+## Connector
+
+- **Workspace.** The lab book lives in Lucas's own workspace, "Lucas Darroch's Space". The connector signs in with his Notion account (darroch.lucas@gmail.com).
+- **On the new Claude account**, add the Notion connector in the claude.ai settings (Connectors) and sign in with that account. No token or key is stored in this repo, and none should be.
+- **Tool names** carry a per-connector prefix (`mcp__<id>__notion-fetch`), and the prefix will differ on the new account. The base names you need:
+  - `notion-search` and `notion-fetch`;
+  - `notion-update-page`;
+  - `notion-create-file-upload`.
+
+  If they are listed as deferred, load them with ToolSearch first.
+- **Unreachable links.** Older pages link to a separate `notion.so/moorelab` workspace, which the connector can't reach.
+
+## Where things are
+
+- **AI Development** (the lab book): https://app.notion.com/p/404f784aa314818daac2f5702f3cbfbb, page id `404f784aa314818daac2f5702f3cbfbb`.
+- **Parent hub**, Xenon Microsphere Pages: https://app.notion.com/p/b85f784aa31483c0915581a4dfe6876c.
+- **Lucas's own notebooks** sit under Xenon Microsphere Pages > Lab Notebooks ("Lucas Xenon Microsphere Lab Notebook - 2026"). They are his. Don't edit them.
+
+## Page structure (as of 2026-10-28)
+
+```
+Back to [Xenon Microsphere Pages](link)
+Gauges: one-line note (Setra #4 is the chamber gauge, Setra #1 reads the lines)
+H1 toggle  October
+  H2 toggle  10/25/2026 - Teaching AI the system
+    intro line + "At a glance" list (one line per topic, same order)
+    H3  Triple point and calibration
+    H3  Trapping: particles and droplets
+    H3  Moving xenon (cryopumping)
+    H3  First nebulizer bursts (01:06-01:53)
+    H3  Freeze, thaw and freeze again (night)
+    H3  AI control and permissions
+    H3  Teaching the AI the rig
+    H3  Open
+  H2 toggle  10/26/2026            (not yet named by Lucas)
+    intro line + "At a glance"
+    H3  Why the droplets evaporate
+    H3  Thin film on the nebulizer (afternoon)
+    H3  Night wrap-up and next steps
+  H2 toggle  10/27/2026            (not yet named by Lucas)
+    intro line + "At a glance"
+    H3  Thin pool from the gas side
+    H3  Ballast cryopump test and the chamber gauge
+    H3  Holding the film for nebulizing
+    H3  Control notes              (text only)
+```
+
+Each H3 topic holds three things in order:
+1. A 2-4 line summary.
+2. The lead picture or video.
+3. H4 toggles in time order.
+
+Each H4 toggle opens with its picture, then one bold verdict line, then the details. The page holds 79 media items and 80 toggles (10/28); a fetch is about 120,000 characters.
+
+## Reading the page
+
+- **Fetch output.** `notion-fetch` on the page returns about 106,000 characters, too many to show. The harness saves it to a file in the session's `tool-results` folder and prints the path.
+- **File format.** The file is JSON with a `text` field, and the page body sits between `<content>` and `</content>`. Parse it with Python: `tools/check_page.py` does this.
+- **How Notion stores the markup:**
+  - Toggles: `<toggle heading="h3">\nTitle\n ... </toggle>`.
+  - Media: `<image source="...">caption</image>` and `<video source="...">caption</video>`.
+  - Formatting: bold comes back as `<b>`, code as `<code>`.
+  - Escapes: `\:` inside time ranges (`11\:00-15\:25`), `\_` in underscores (`watch\_20261025\_230502`), and `\~`.
+  - Existing media: `notion-file-block://<block>/<file>?space_id=...&name=<filename>`.
+- **On Windows**, set `PYTHONIOENCODING=utf-8` before printing page text, or ±, × and arrows crash the console.
+
+## Editing
+
+**Small edits: `update_content`.** Call `notion-update-page` with `command: "update_content"` and `content_updates: [{old_str, new_str}, ...]`.
+- One call can hold several replacements.
+- `old_str` must match the stored text exactly, escapes included. A miss gives a `no_match` warning, so check the result.
+- Anchor on nearby text that has no underscores or time ranges, or write the escaped form. In JSON, `\:` is written `\\:`.
+- You can insert whole toggles this way. On 10/26 a new H3 topic went in by anchoring on the end of the previous topic, including its two `</toggle>` lines, plus the next topic's opening lines.
+
+**Limits on images and videos.**
+- `update_content` can't match image or video blocks, so it can't move, delete or re-caption them.
+- You can still insert new ones next to text: swap a placeholder line, or prepend the image to a verdict line.
+
+**Whole-page rewrites: `replace_content`.** Send the entire page as `new_str`.
+- Use it only to reorder or delete. It is about 100,000 characters, so it is slow and expensive.
+- Build the text with a script from the fetched page (`tools/reorder_topics.py`), read it through, then send it.
+- Reused `notion-file-block://` sources keep their pictures, but each keeps its **original caption** and ignores a new one. To change a caption, upload the file again.
+
+**Formatting rules.**
+- Put an image on its own line, with blank lines around it. Inside a paragraph it renders as literal text.
+- Write file and script names as inline code (`` `runs/ln2_pulse.py` ``). Otherwise Notion turns names like `pulse.py` into fake web links.
+
+## Uploading pictures and videos
+
+1. **Create the upload.** Call `notion-create-file-upload` with `{filename}`.
+   - For MP4 add `content_type: "video/mp4"`. Otherwise it is stored as `application/mp4` and shows as a file link, not a player.
+   - The result holds `file_upload_id`, `upload_url` and an `authorization` header (`Bearer <token>`).
+   - **The upload expires about 10 min after it is created**, so place it on the page before then.
+2. **POST the file**, from inside its folder: Git Bash's curl can't read `/c/...` paths inside `-F file=@...`.
+   ```bash
+   cd /c/Users/xbox/Desktop/xsphere-daq/runs/labbook_20261026/film
+   curl -s -X POST "<upload_url>" -H "authorization: Bearer <token>" -F "file=@fig_x.png;type=image/png"
+   ```
+   The reply says `"status":"uploaded"`.
+3. **Place it** with `update_content`: `<image source="file-upload://<file_upload_id>">caption</image>`. After the page saves it, the source becomes a `notion-file-block://` URL.
+
+**Limits and habits.**
+- **Size:** 5 MiB per file (the workspace is on the free plan; a 7.3 MiB upload was refused).
+- **Big edits, in two passes:**
+  1. Write the text first, with a placeholder line where each picture goes (`MEDIA-filmlead-END`).
+  2. Create the uploads, POST them, and swap all the placeholders in one `update_content` call.
+
+  That keeps every upload inside its 10-minute window.
+- **Many files:** write `id`, `token`, `path`, `type` to a TSV in your scratchpad and run `tools/upload_files.sh`. Long tokens pasted inline broke shell quoting. **Never put that TSV in the repo:** it holds tokens.
+- **Same picture in two toggles:** upload it twice, since each upload becomes one block.
+
+## Checking
+
+After every edit, fetch the page and run:
+
+```bash
+PYTHONIOENCODING=utf-8 python docs/ai-handoff/scribe/tools/check_page.py "<saved fetch file>"
+```
+
+It prints:
+- the media count and any media without a caption;
+- leftover placeholders (`MEDIA-`) and unplaced uploads (`file-upload://`);
+- fake links;
+- the H2/H3 outline;
+- the H4 toggles that don't open with a picture.
+
+Text-only toggles are fine for tables, lists and rules: 12 exist on purpose. Add `--media` to list every picture with its caption.
