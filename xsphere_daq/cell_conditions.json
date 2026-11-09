@@ -1,0 +1,87 @@
+{
+  "_about": "The conditions the xenon-cell model (xsphere_daq/xecell.py) depends on. Change a number here when the rig changes, and say where the new one came from. Everything below the volumes is a measurement with a date: re-measure it when its 'expires' condition happens.",
+  "updated": "2026-11-07",
+
+  "volumes_l": {
+    "cube_cold": 0.44,
+    "cube_warm": 0.05,
+    "bottle": 1.0,
+    "ballast": 1.0,
+    "_note": "cube_cold: cube 0.172 + viewports 0.046 + nipple 0.125 + tube 0.09 L (system model 2.1), at the wall temperature. cube_warm: Cross A, gauges and lines on the cube side at room temperature, fitted so that the cube side gives V/T = 2.78 mL/K at 168.5 K (10-26 film point: 2.8 +/- 0.4) and every valve open gives 0.115 mmol/mbar (11-01 warm-up). bottle = XB1 primary, ballast = XB2 (owner, 10-26). The 4 L backup bottle is treated as shut (Setra #3 reads its empty floor)."
+  },
+  "room_k": 296.0,
+
+  "valves": {
+    "bottle": "auto",
+    "ballast": false,
+    "_ballast_disc": "11-08: the ballast's burst disc BD3 has blown (found by Lucas). Most likely 11-05 night / 11-06 morning: the 11-05 18:54:13 cryopump left the ballast pneumatic shut with ~84-94 mmol inside (2.1-2.3 bar abs once warm). Whenever the ballast pneumatic is open, the gas handling is open to the room through the PV2 needle: the chamber then reads the barometer (Setra #1 true = KHVN altimeter within ~1 mbar, 11-08). Kept false here: treat the ballast as shut until the disc is replaced.",
+    "_note": "auto = follow the pneumatic's register (pneumatic_bottle / pneumatic_ballast) and assume the manual valves behind it are open, which is how the owner runs it ('everything is connected', 11-01). Write true/false here when a manual valve is shut, since the slow control cannot see manual valves."
+  },
+
+  "inventory_mmol": {
+    "_INVALID": "11-08: EMPTY. ~90 mmol left through the ballast's blown disc (11-05/06). The ~52 mmol let back in from the bottle on 11-07 14:13 was mixed with room air. On 11-08 ~13:00 Lucas shut the ballast hand valve and pumped the whole system with the diaphragm pump. The bottle's flask was empty (1.08 V), so the bottle was warm and its gas went too: at 13:12 every gauge read its floor. Operations are paused until the disc is replaced. Refill, then re-measure from the all-gas pressure. The 11-07 '119' and '86 mmol' notes below came from the room's air pressure, not xenon.",
+    "value": 0.0,
+    "uncertainty": 5.0,
+    "_open_side": "11-07 22:20: the ballast is shut with ~33 mmol in it, so this is the OPEN side only: 119 - 33 = 86 mmol (110 if the 24 mmol the gauges could not see on 11-07 is in the system after all). Re-measure from the all-gas pressure once the bottle is warm again (xecell's warning that 'condensed' counts stranded gas does not apply: the stranded gas is already subtracted here).",
+    "from": "11-07 16:39-16:50: all gas at 1039 mbar Setra #4 true with the walls at 166-167 K (bottom RTD 165.9, 0.5 K above T_sat, pressure flat for 10 min: nothing condensing); the 16:06 test burst found no liquid on the disc. n = P * S / R = 119 mmol, if the bottle and ballast are at room temperature (one still cold from the cryopumping would hold more). Lucas: xenon was likely lost pumping the last sphere (11-05 pump-downs, turbo). Was 143 +/- 6 from the 11-01 warm-up.",
+    "date": "2026-11-07",
+    "expires": "any xenon moved in or out of the bottle/ballast/cube system (cryopumping into a trap that is then valved off, pumping, adding from the 4 L bottle), or a valve configuration change that strands xenon"
+  },
+
+  "film": {
+    "gauge": "setra4_true",
+    "band_lo": 951.0,
+    "band_hi": 965.0,
+    "_INVALID": "11-08: the cell held mostly air from 11-07 14:13 (blown ballast disc): no film band exists until the air is pumped out and the xenon re-measured.",
+    "predicted": "11-07 22:2x: PREDICTED, not measured. Ballast shut, 86 mmol on the open side, 15 mmol floods: operating_points gives flooding below ~951 mbar, all gas at ~1162 (if 110 mmol: ~1290 and ~1504). Replace with the measured split (nebcheck day) once bursts find it.",
+    "liquid_at_drum_mmol": 15.0,
+    "date": "2026-11-05",
+    "from": "11-05, 889 bursts scored by nebcheck with Setra #4 true from the drive logs. Falling, mist held down to 1118.3 (04:27:41) and flooded at ~1117.5 (04:27:50); rising after a flood, drums lasted up to 1126.3 (03:09:28) and mist was back by ~1128-1130 (03:12:51). So below band_lo it floods, above band_hi it mists, and inside the band the history decides (+/-0.6 mmol around ~1124). The same night on Setra #1 raw: drums <= 1122.9, mist >= 1124.3 at the recoveries. On 10-31 the split was ~1115 on Setra #4 true and 1119/1120 on Setra #1 raw: the two gauges have drifted ~10 mbar apart since, so re-measure the band each day. liquid_at_drum: 11-01, 1115.6 -> 1256.1 mbar from the mist split to all gas = ~16 mmol (14-17).",
+    "expires": "every new day (gauge wander of up to ~10 mbar between days), and any inventory or valve change"
+  },
+  "rtd_offset_k": {
+    "bottom_raw": 1.5,
+    "range": [1.3, 2.3],
+    "from": "bottom RTD (raw rtd2, the PID's PV) minus T_sat(Setra #4 true) with liquid present: +1.35-1.69 K (11-01 morning), +1.4-1.6 K (11-05), +2.07 K at three phases (10-25), +2.2 K at the 10-26 film. It moves with the LN2 tree and the heater powers: the pressure, not the RTD, is the liquid's thermometer.",
+    "date": "2026-11-05"
+  },
+
+  "triple_point": {
+    "p_true_mbar": 817.7,
+    "t_k": 161.405,
+    "bottom_raw_window_k": [163.5, 163.7],
+    "tree_k": [121.5, 127.2],
+    "from": "10-25 hold 8 (50 min): Setra #4 raw 790.39 +/- 1.18, Setra #1 raw 827.29 +/- 1.21 define 817.7 true; bottom PV 163.48 +/- 0.16 with top/nozzle 164.3; freezes through below ~163.2, melts through above ~163.75; tree thermostat --hi 125.5 --drop 0.4.",
+    "date": "2026-10-25"
+  },
+
+  "growth": {
+    "drive_vpp": 10.0,
+    "gain_d3_um3": 20000.0,
+    "evap_um2_s": 15.0,
+    "cycle_s": 9.6,
+    "from": "11-05 policy A (413 burst pairs, 03:15-05:28): the gain per 3-5 s burst is a fixed volume, d^3 +17-25e3 um^3 at 35-110 um (not proportional to the sphere's area); 3 s and 5 s bursts gained about the same. Evaporation -13 um^2/s (60 s test, top 169.5 / bottom 168.3 / nozzle 170.25) to -21..-26 (bottom 168.6). Stall d* = 2 gain / (3 K tau) = 93 um; the largest spheres were 85-110 um.",
+    "date": "2026-11-05"
+  },
+
+  "gauges": {
+    "setra1_true_per_raw": 0.98840,
+    "setra4_true_per_raw": 1.03455,
+    "setra4_useless_below_mbar": 30.0,
+    "_note": "One-point calibrations at the 10-25 triple point. The two true scales agree only near 817.7 and wander 1-2 mbar over hours (and ~10 mbar 10-31 -> 11-05)."
+  },
+
+  "limits": {
+    "chamber_guard_mbar": 1400.0,
+    "burst_disk_abs_mbar": 2000.0,
+    "triple_margin_mbar": 40.0,
+    "_note": "chamber guard: the LN2 thermostat's upper pressure guard. Burst disk: 15 psig ~ 2.0 bar abs, the lower of the two ratings in the notes (system model 4.1). triple_margin: keep the film's pressure at least this far above the triple point so an LN2 over-cool does not freeze it."
+  },
+
+  "cameras": {
+    "nebulizer": "ids-4103060615",
+    "trap": "zelux-32943",
+    "bore_topdown": "ids-4103060588",
+    "_note": "By serial, because the panel's role names went stale when the cameras moved (11-05 03:14): the panel calls 0615 'qpdview' and 0588 'scatter'. 0615 sees the nebulizer disc: drum rings on it, mist fills the view."
+  }
+}
