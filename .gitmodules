@@ -10,3 +10,6 @@
 [submodule "thorlabs-mc2000b"]
 	path = thorlabs-mc2000b
 	url = https://github.com/Moore-Lab/thorlabs-mc2000b.git
+[submodule "pololu-a4988"]
+	path = pololu-a4988
+	url = https://github.com/Moore-Lab/pololu-a4988.git
