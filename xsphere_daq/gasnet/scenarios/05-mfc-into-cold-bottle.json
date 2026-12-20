@@ -1,0 +1,19 @@
+{
+  "title": "An MFC sets the pace: 50 sccm from a warm bottle into an LN2-cooled one, then the LN2 stops",
+  "netlist": "../rigs/demo-mfc/demo-mfc.psch",
+  "dt": 1, "record_every": 10, "until": 7200,
+  "initial": {
+    "valves": {"VA": "open", "VB": "open"}, "others": "closed",
+    "pressure": {"BA": 2000},
+    "open": "SV",
+    "report": true
+  },
+  "events": [
+    {"t": 60, "set": {"MFC-1": 50}, "note": "MFC to 50 sccm (2.2 mmol/min)"},
+    {"t": 660, "expect": {"PA": [1440, 1480], "PB": [0, 0.01], "cond:BB": [21, 23.5]},
+     "note": "10 min: ~22 mmol moved, the receiver stays at P_sat(77 K)"},
+    {"t": 1500, "close": "SV", "ln2": {"JK": 0.05}, "note": "stop the LN2 (flask nearly dry)"},
+    {"t": 7000, "expect": {"PB": [2800, 3300], "PA": [400, 1000]},
+     "note": "the receiver warmed with its xenon inside; the MFC stops once PB passes PA"}
+  ]
+}

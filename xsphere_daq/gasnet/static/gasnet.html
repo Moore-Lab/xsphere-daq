@@ -1,0 +1,174 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gas handling — xsphere-daq</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #111; --panel: #161616; --line: #262626; --text: #ddd; --text2: #9c9c9c; --text3: #777;
+    --ln2: #338ced; --ln2-dry: #2b3540; --air: #7d8590; --warn: #e9a250; --bad: #eb6263; --good: #0aac23;
+    --hl: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px system-ui, sans-serif;
+         display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 8px 12px;
+           border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; margin: 0 4px 0 0; font-weight: 600; }
+  header .grp { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  header .grp[hidden] { display: none; }
+  .note { color: var(--text2); font-size: 12px; line-height: 1.45; }
+  .dim { color: var(--text3); }
+  .ok { color: var(--good); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+  select, input, button { font: inherit; color: var(--text); background: #1c1c1c; border: 1px solid #3a3a3a;
+                          border-radius: 4px; padding: 3px 8px; }
+  input[type=number] { width: 6.5em; }
+  button { cursor: pointer; background: #262626; }
+  button:hover:not(:disabled) { background: #313131; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.on { border-color: #3a8a4a; color: #9e9; }
+  button.warnb { border-color: #7a3a3a; color: #f99; }
+  button.tiny { padding: 0 6px; font-size: 12px; }
+  .pill { padding: 2px 10px; border-radius: 999px; border: 1px solid #444; font-weight: 600; }
+  .pill.read { background: #1d2f45; border-color: #2c5a8a; }
+  .pill.demo { background: #3a2a14; border-color: #8a5a1e; }
+  main { flex: 1; display: flex; min-height: 0; }
+  #drawing { flex: 1; position: relative; min-width: 0; overflow: hidden; background: #0d0d0d; }
+  #pid { width: 100%; height: 100%; display: block; user-select: none; }
+  aside { width: min(470px, 40vw); flex: none; border-left: 1px solid var(--line); overflow-y: auto; overflow-x: hidden; padding: 10px 12px 40px; }
+  aside h2 { font-size: 13px; margin: 14px 0 6px; font-weight: 600; }
+  aside h2:first-child { margin-top: 2px; }
+  aside h2 .sub { color: var(--text2); font-weight: 400; font-size: 12px; margin-left: 6px; }
+  table.st { border-collapse: collapse; width: 100%; font-size: 12px; }
+  table.st td { padding: 3px 4px; border-top: 1px solid #222; vertical-align: top; }
+  table.st tr.grp td { border-top: none; padding-top: 10px; color: var(--text2); font-weight: 600; }
+  table.st tr.row { cursor: pointer; }
+  table.st tr.row:hover td { background: #1d1d1d; }
+  table.st td.tag { font-weight: 600; white-space: nowrap; }
+  table.st td.src { color: var(--text3); font-size: 11px; }
+  .stale { color: var(--warn); }
+  .checks .chk { border-left: 3px solid var(--bad); background: #221515; padding: 6px 8px; margin: 6px 0;
+                 font-size: 12px; line-height: 1.45; }
+  .checks .chk.okc { border-color: var(--good); background: #142014; }
+  #events { font-size: 12px; max-height: 260px; overflow-y: auto; }
+  #events div { padding: 2px 0; border-top: 1px solid #1f1f1f; }
+  #events .t { color: var(--text3); display: inline-block; width: 5.2em; }
+  #events .burst, #events .power { color: var(--bad); }
+  #events .ln2 { color: #7ab8f5; }
+  .wi li { margin: 4px 0; }
+  .wi ol { padding-left: 20px; margin: 6px 0; }
+  .wi .changes li { margin: 2px 0; }
+  details summary { cursor: pointer; color: var(--text2); font-size: 12px; margin: 6px 0; }
+  .charts .chart { margin: 4px 0 10px; }
+  .charts .ctitle { font-size: 12px; color: var(--text2); display: flex; justify-content: space-between; }
+  .legend { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11px; color: var(--text2); margin: 2px 0; }
+  .legend span::before { content: ""; display: inline-block; width: 12px; height: 0; border-top: 2px solid var(--c);
+                         vertical-align: middle; margin-right: 4px; }
+  .legend span.dash::before { border-top-style: dashed; }
+  /* the drawing */
+  svg text { fill: var(--text); font-family: system-ui, sans-serif; }
+  .route { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .route.pipe { stroke-width: .38; }
+  .route.cf { stroke-width: .75; }
+  .route.signal { stroke: #5a5a5a; stroke-width: .13; stroke-dasharray: .5 .35; }
+  .route.thermal { stroke: #6a5a4a; stroke-width: .22; stroke-dasharray: .25 .3; }
+  .route.thermal.cold { stroke: var(--ln2); }
+  .hit { fill: none; stroke: transparent; stroke-width: 1.4; pointer-events: stroke; cursor: pointer; }
+  .pp { stroke-width: .38; stroke-linecap: round; }
+  .pp.cf { stroke-width: .75; }
+  .part { cursor: pointer; }
+  .part .body { fill: #1a1a1a; stroke: #bbb; stroke-width: .14; }
+  .part .act { fill: #1a1a1a; stroke: #bbb; stroke-width: .12; }
+  .part .stem { stroke: #bbb; stroke-width: .12; }
+  .part.closed .body { fill: #0b0b0b; stroke: #e6e6e6; stroke-width: .2; }
+  .part.unknown .body { stroke-dasharray: .3 .22; stroke: #999; }
+  .part.ruptured .body { stroke: var(--bad); }
+  .part .jag { fill: none; stroke: var(--bad); stroke-width: .2; display: none; }
+  .part.ruptured .jag { display: inline; }
+  .part.ruptured .disk { display: none; }
+  .part .disk { fill: none; stroke: #ddd; stroke-width: .16; }
+  .part .rotor { stroke: #888; stroke-width: .14; transform-box: fill-box; transform-origin: center; }
+  .part.on .rotor { stroke: #e6e6e6; animation: spin 1.2s linear infinite; }
+  .part.on .body { stroke: #e6e6e6; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .part .ln2fill { fill: var(--ln2); opacity: .85; }
+  .part .condfill { fill: #b9d7f5; }
+  .part.vessel .body, .part.dewar .body { fill: #121820; }
+  .part.vessel.feeding .body { stroke: var(--ln2); }
+  .part .coil { fill: none; stroke: #e98a3a; stroke-width: .12; }
+  .part.heating .body { fill: #3a2210; stroke: #e98a3a; }
+  .part .bubble { fill: #141414; stroke: #bbb; stroke-width: .12; }
+  .part.extra .body, .part.extra .bubble { stroke-dasharray: .35 .25; }
+  .part.sel .body, .part.sel .bubble { stroke: var(--hl) !important; stroke-width: .3 !important; }
+  .node { fill: #bbb; }
+  .lab { font-size: .95px; font-weight: 600; }
+  .lab.small { font-size: .8px; font-weight: 400; fill: var(--text2); }
+  .lab.land { font-size: .85px; font-style: italic; font-weight: 400; fill: var(--text2); }
+  .val { font-size: .95px; fill: #f0f0f0; }
+  .val.small { font-size: .78px; }
+  .val.hand { fill: #f5c77a; }
+  .val.assumed { fill: #b0a080; font-style: italic; }
+  .val.stale { fill: var(--warn); }
+  .val.bad { fill: var(--bad); font-weight: 700; }
+  .inbub { font-size: .62px; font-weight: 700; text-anchor: middle; pointer-events: none; }
+  .zhl { stroke: var(--hl) !important; filter: drop-shadow(0 0 .25px #fff); }
+  /* floating parts */
+  #tip { position: absolute; pointer-events: none; background: #1d1d1d; border: 1px solid #444;
+         border-radius: 4px; padding: 6px 8px; font-size: 12px; line-height: 1.45; max-width: 340px;
+         display: none; z-index: 5; white-space: pre-line; }
+  #pop { position: absolute; background: #1a1a1a; border: 1px solid #555; border-radius: 6px; padding: 10px 12px;
+         font-size: 12px; line-height: 1.5; width: 330px; display: none; z-index: 6;
+         box-shadow: 0 6px 24px rgba(0,0,0,.6); }
+  #pop h3 { margin: 0 0 4px; font-size: 13px; }
+  #pop .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  #pop .kv { display: grid; grid-template-columns: 7.5em 1fr; gap: 1px 8px; margin: 4px 0; }
+  #pop .kv div:nth-child(odd) { color: var(--text2); }
+  #pop .x { position: absolute; right: 8px; top: 6px; background: none; border: none; font-size: 16px; color: var(--text2); }
+  #pop .sec { border-top: 1px solid #2c2c2c; margin-top: 8px; padding-top: 6px; }
+  #pop .msg { color: var(--bad); min-height: 1em; }
+  #key { position: absolute; left: 10px; bottom: 10px; background: rgba(17,17,17,.88); border: 1px solid #2a2a2a;
+         border-radius: 5px; padding: 6px 9px; font-size: 11px; color: var(--text2); line-height: 1.5; }
+  #key .bar { width: 210px; height: 8px; border-radius: 2px; margin: 3px 0 1px; }
+  #key .ticks { display: flex; justify-content: space-between; width: 210px; }
+  #zoomhint { position: absolute; right: 10px; bottom: 10px; font-size: 11px; color: var(--text3); }
+  #banner { padding: 6px 12px; font-size: 12px; background: #2a1d10; border-bottom: 1px solid #5a3a1a; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Gas handling <span class="dim" id="rigname"></span></h1>
+  <select id="mode" title="Read states: the rig as the slow control reads it. Demo: a model of its own to click around in.">
+    <option value="read">Read states</option>
+    <option value="demo">Demo</option>
+  </select>
+  <span class="pill read" id="modepill">READ</span>
+  <span class="grp" id="readbar">
+    <span>slow control <b id="slow">…</b></span>
+    <span class="note">This page never moves anything on the rig. Set what nobody reads (hand valves) by clicking it.</span>
+  </span>
+  <span class="grp" id="demobar" hidden>
+    <select id="preset"></select>
+    <button id="restart" title="Start this preset again">Start again</button>
+    <button id="play">Pause</button>
+    <select id="speed" title="Model time per second of yours"></select>
+    <span>t = <b id="clock">0:00</b></span>
+    <button id="powerfail" class="warnb" title="Pneumatics to their normal state, LN2 solenoids shut, pumps and heaters off">Power failure</button>
+  </span>
+</header>
+<div id="banner"></div>
+<main>
+  <div id="drawing">
+    <svg id="pid" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="key"></div>
+    <div id="zoomhint">scroll to zoom · drag to pan · double-click to fit</div>
+    <div id="tip"></div>
+    <div id="pop"></div>
+  </div>
+  <aside id="side"></aside>
+</main>
+<script src="static/gasnet.js"></script>
+</body>
+</html>

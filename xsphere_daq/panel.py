@@ -31,6 +31,13 @@ single process (one uvicorn, one browser window):
     /kcube       Thorlabs KPA101 K-Cube beam position aligners (kpa101.webapp),
                  one card per quadrant diode: sum/X/Y live, mode, loop and
                  output settings, the settings behind a per-cube lock
+    /gasnet      the gas handling on its P&ID (xsphere_daq.gasnet.web): the
+                 netlist drawn with every register on it (gauges, TIs, LN2
+                 levels and solenoids, pneumatics, both turbos, heaters), the
+                 hand valves nobody reads set by clicking, checks of the gauges
+                 against the valve states, what-ifs from the live state, and a
+                 Demo mode running the gas model on its own clock. It writes
+                 nothing to the rig, so neither the lock nor Instrument gates it
 
 The shell keeps a tab bar across the top: Home, Analysis, and one tab per
 camera, created when that camera connects. Tabs hold their state (each is a
@@ -813,6 +820,42 @@ def _kcube_release(cubes) -> None:
         pass
 
 
+def _gasnet_app(rig_of, slow: str, runs_dir: str):
+    """The /gasnet app (xsphere_daq/gasnet/web.py). Never raises.
+
+    It reads the register matrix through the experiment surface's rig
+    (``rig_of()``, late-bound like the other subsystems' gates) and writes
+    nothing to the rig. What a person sets for the parts nobody reads (hand
+    valves, needles, a sealed bottle's contents) is kept on the data drive for
+    the real rig, and beside the runs for a sim or test panel, so a test never
+    changes what the rig's page and the AI's forecasts believe.
+    """
+    try:
+        from .gasnet import web as gasweb
+
+        def registers():
+            rig = rig_of()
+            if rig is None:
+                raise RuntimeError("this panel has no experiment surface, so no registers")
+            return rig.registers(None)
+
+        if slow in ("off", "sim"):
+            hand = os.path.join(runs_dir, "gasnet", "hand_states.json") if runs_dir else None
+        else:
+            hand = gasweb.default_hand_path()
+        return gasweb.create_app(registers, hand)
+    except Exception as exc:                  # never sink the panel
+        from fastapi import FastAPI
+        from fastapi.responses import JSONResponse
+        broken = FastAPI(title="Gas handling (not running)")
+        reason = f"the gas page could not start: {type(exc).__name__}: {exc}"
+
+        @broken.get("/{path:path}")
+        def _why(path: str):
+            return JSONResponse({"detail": reason}, status_code=503)
+        return broken
+
+
 def load_roster(path: str):
     """The camera tokens saved in ``path``, or None when there is no file yet.
 
@@ -1049,6 +1092,9 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
         key_file=os.path.join(_REPO, "runs-sim", "operator.key") if slow == "sim" else None,
         chopper=clink)
 
+    # The gas handling on its P&ID: reads the registers through exp_app's rig.
+    gas_app = _gasnet_app(lambda: _exp_state("rig"), slow, runs_dir)
+
     @asynccontextmanager
     async def lifespan(app):
         webapp.start_all(sessions)            # bring the rig up
@@ -1185,6 +1231,7 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
     app.mount("/laser", laser_app)
     app.mount("/wfg", wfg_app)
     app.mount("/kcube", kcube_app)
+    app.mount("/gasnet", gas_app)
     app.state.chopper_link = clink
     app.state.kcubes = kcubes
     return app

@@ -1,0 +1,26 @@
+{
+  "title": "Cryopump the cell into the main bottle (XB-1), seal it, let its flask run dry",
+  "rig": "R3-xenon",
+  "dt": 2, "record_every": 20, "until": 18000,
+  "initial": {
+    "_comment": "Film conditions: every gas valve open except the pump line (AV-2, XV-8) and the 4 L bottle (XV-10, XV-11); the cube held at 165 K; 143 mmol of xenon in the system.",
+    "valves": {"XV-1": "open", "XV-2": "open", "AV-3": "open", "XV-6": "open", "XV-3": "open",
+               "XV-4": "open", "XV-5": "open", "XV-9": "open", "XV-7": "open", "AV-1": "open",
+               "PV-1": 1.0, "PV-2": 1.0},
+    "others": "closed",
+    "temperature": {"TI-1": 165.0, "TI-2": 165.0, "TI-3": 165.0},
+    "add_gas": {"SC-1": 143},
+    "settle": true,
+    "report": true
+  },
+  "events": [
+    {"t": 300, "open": "SV-1", "note": "LN2 onto the main bottle's flask"},
+    {"t": 900, "expect": {"P:SC-1": [0, 0.01], "P:XB-2": [100, 700], "cond:XB-1": [100, 140]},
+     "note": "the cube is empty at once; the ballast drains slowly through the PV-2 needle"},
+    {"t": 2700, "expect": {"cond:XB-1": [141, 143.1], "P:XB-2": [0, 30]}},
+    {"t": 2760, "close": ["XV-1", "SV-1"], "note": "seal the bottle; stop the LN2",
+     "report": true},
+    {"t": 3300, "expect": {"P:XB-1": [0, 0.01], "LI-1": [1.5, 2.0]}},
+    {"t": 17900, "expect": {"P:XB-1": [3200, 3700], "cond:XB-1": [0, 0.001], "lost": [0, 0.001]}}
+  ]
+}

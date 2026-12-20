@@ -1,0 +1,25 @@
+{
+  "title": "11-05-like: cryopump ~90 mmol into the ballast through PV-2, shut AV-1, let it warm",
+  "rig": "R3-xenon",
+  "dt": 1, "record_every": 10, "until": 5400,
+  "initial": {
+    "_comment": "Film conditions with 143 mmol (the 11-04 refill). The ballast's LN2 probe was dead on 11-05 and the flask was cooled by hand; here SV-2 stands in for that. BD-3's rating is not documented: the params file guesses 15 psig.",
+    "valves": {"XV-1": "open", "XV-2": "open", "AV-3": "open", "XV-6": "open", "XV-5": "open",
+               "XV-9": "open", "XV-7": "open", "AV-1": "open", "PV-2": 1.0},
+    "others": "closed",
+    "temperature": {"TI-1": 165.0, "TI-2": 165.0, "TI-3": 165.0},
+    "add_gas": {"SC-1": 143},
+    "settle": true
+  },
+  "events": [
+    {"t": 300, "open": "SV-2", "note": "LN2 onto the ballast: it cryopumps the cell through the PV-2 needle"},
+    {"t": 1020, "close": ["AV-1", "SV-2"], "note": "shut the ballast pneumatic with the xenon inside",
+     "expect": {"cond:XB-2": [84, 95]}, "report": true},
+    {"t": 1080, "ln2": {"JK-2": 0.05}, "note": "the flask is nearly dry (shortened from hours to minutes)"},
+    {"t": 1500, "expect": {"lost": [10, 110]}, "note": "BD-3 should have gone by now"},
+    {"t": 3600, "open": "AV-1", "note": "the 11-07 let-in: the ballast branch is open to the room",
+     "report": true},
+    {"t": 5300, "expect": {"PI-4": [900, 1013.3]}, "report": true,
+     "note": "the cell creeps up to the barometer through the PV-2 needle, taking in air"}
+  ]
+}

@@ -261,6 +261,8 @@ SWAP rests on the operator's 10-15 test; nothing I can read checks it independen
 
 ## 4. Gas handling, vacuum and LN2
 
+**Netlist and simulator (2026-12-20).** The owner's R3 netlist (rev B), with the science chamber, the LN2 system, XB-3 and the pneumatics, is `xsphere_daq/gasnet/rigs/R3-xenon/`. The simulator built on it is `python -m xsphere_daq.gasnet` (docs/gasnet.md). Use it to ask where xenon goes for a valve state and what a sealed region reaches when warm. Its netlist-tag to register map is inferred, so confirm it before relying on it. Note the clash: the netlist's XV-1/2/3 are gas hand valves, while slow control's XV1/2/3 are the LN2 solenoids SV-2/SV-1/SV-3. The panel's **Gas handling** tab (/gasnet, live since the 2026-12-20 14:38 restart; standalone: `python -m xsphere_daq.gasnet serve --port 8020`) draws the netlist with every register on it, keeps what people set for the hand valves (D:\xsphere-data\gasnet), checks the gauges against the valve states, and runs what-ifs from the live state; the AI's `gas_state` and `gas_forecast` tools read the same.
+
 ### 4.1 GHS topology
 
 Sources: P&ID Rev A 2025-03-01, SA:122-175 and N:XFR. Positions of the pneumatic valves within their branches are **not documented**, except one point from the owner (10-25): the ballast pneumatic sits next to the ballast bottle, with the PV2 needle between it and the cube. P&ID Rev A predates the chamber burst disk's move to the cryostat top (it draws BD2 on the VCR9/VCR10 tee at XV5 on the cart; whether a disk remains there is unknown), and its BOM gauge ranges are superseded (9/18/2025: the 3000 psia unit was replaced by a 100 psia manometer for PI1, and is now Setra #3 on the 4 L line) [doc P&ID; N:L25 08/17/2025, 09/18/2025; N:S26 1/19/2026].

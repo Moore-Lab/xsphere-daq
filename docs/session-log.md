@@ -21,6 +21,100 @@ See the [README](../README.md) for project vision.
 
 ---
 
+## 2026-12-20 14:38 — Panel restarted for the gas page
+
+At Lucas' word in chat, "Restart it now", I followed the panel-restart checklist.
+
+**Before the restart:**
+- No driver or fill loop was running.
+- Nothing was recording, timelapsing, capturing on the scope or running a run list.
+- `launch_daq.bat` was unchanged since 11-04, and every `xsphere_daq` file compiled and imported.
+- Saved state is in the session scratchpad:
+  - the scope was already at its defaults (A only, ±5 V);
+  - the IDS cameras restore their own saved settings;
+  - the laser card was disabled at 1.0 A;
+  - Instrument was OFF and the AI held the controls.
+
+**The restart:**
+- `POST /shutdown` at 14:37:26; panel 29012 exited in ~14 s, with no respawn.
+- I closed its launcher (cmd 25488) by PID. The older launcher window from the morning's hard kill (cmd 19120) was left.
+- Relaunched with `explorer.exe launch_daq.bat` at 14:38:06; it answered at 14:38:23.
+
+**After the restart:**
+- All five cameras connected, and the IDS qpdview crop came back by itself.
+- The scope, generators, K-Cubes, tip-tilt and lens all answer.
+- The laser card is disabled at 1.0 A and Instrument is OFF, as before.
+- **/gasnet is live**, and the "Gas handling" tab shows. I stopped the standalone :8020 copy. The AI's gas tools now reach the panel's /gasnet by default.
+- **The close-up Zelux 32943 delivers no frames**: 0 fps, errors climbing, snapshot 503. It was the same before the restart (8622 errors), and the restart did not clear it. It needs a look at the rig, perhaps a replug.
+
+## 2026-12-20 12:20 — The gas page: the P&ID with the rig's states, hand valves, what-ifs and a demo
+
+Lucas asked for a demo in the DAQ webapp. The page should show the P&ID, read and print every state (sensor values and commanded values) and let him set the ones nobody reads (hand valves). He wants to see the turbo on it. A dropdown switches between reading the states and a Demo where clicking, say, a solenoid fills its flask, changes the temperature and so the pressure. That way the model's logic can be judged, and in Read states the AI can anticipate what its actuators will do.
+
+**Built, all uncommitted:**
+- `xsphere_daq/gasnet/live.py`:
+  - maps the registers onto netlist tags (`read_tags`);
+  - keeps the hand-set states in `HandStates`: JSON plus a jsonl log, on `D:\xsphere-data\gasnet` for the rig;
+  - `LiveModel.build` makes a simulator from the registers and the hand-set states, and records where each state came from: register, hand or assumed;
+  - `checks` compares the gauges against the valve states;
+  - `forecast` and `run_forecast` run what-ifs from the live state, and `summarize` says what changed, including lows and highs and when.
+- `xsphere_daq/gasnet/web.py`:
+  - the FastAPI app: layout, live view, hand states, forecast, and demo sessions on their own clock;
+  - `serve()`, and `python -m xsphere_daq.gasnet serve --port 8020` to run it beside a panel.
+- `xsphere_daq/gasnet/static/gasnet.{html,js}`:
+  - the drawing comes straight from flow-suite's JSON export (`rigs/R3-xenon/R3-xenon.json`, copied from the hand-off; a test pins it to the `.psch`);
+  - pipes are coloured by zone pressure, LN2 lines show whether they hold liquid, the OVC turbo sits beside the cryostat;
+  - popovers per part, a states table, what-if charts, and demo history charts.
+- `rigs/R3-xenon/R3-xenon.demos.json`: three demo presets (film, warm bottle, empty). Params gain:
+  - TI-1..3 = bottom/top/nozzle `_cal`, HTR-1..3 = pid_bottom/top/nozzle (inferred);
+  - LI empty/full volts, LI-2 dead;
+  - PI-4 → `p_chamber_setra4`, PI-3's ~1 mbar xenon ceiling;
+  - VP-2 → `turbo_ghs_*`, and the `live` extras (OVC turbo, Setra #3, OVC gauge, barometer).
+- `panel.py` mounts `/gasnet` (`_gasnet_app`, never raises). `shell.js` adds the "Gas handling" tab and drops it on a panel that predates it. It is not under the controls lock or Instrument, since it writes nothing to the rig.
+- `agent_mcp.py`: `gas_state` and `gas_forecast`, at `XSPHERE_GASNET_URL` (default the panel's /gasnet).
+- `tests/test_gasnet_web.py`: 19 tests. With `test_gasnet.py`, 39 pass. The experiment, controls, instrument and panel suites: 234 pass.
+
+**Checked in the browser:**
+- Read states against the live registers (standalone on :8020): AV-1/2/3 open, SV shut, VP-2 1200 Hz with its bearing-temperature warning, the heaters off at the 3 K placeholder, LI-2 dead.
+- Setting XV-1 open put PI-1's 2.30 bar into XB-1 (96 mmol). The what-if "SV-1 opens" gave PI-1 2.2e-3 mbar and 96.4 mmol frozen in XB-1. With the solenoid left open the model drains the dewar in 1 h 40 (no PLC auto-close in the model).
+- Demo "bottle": SV-1 → JK-1 fills → XB-1 77 K → PI-1 2.2e-3 mbar.
+- Demo "film": the cube cryopumps empty in a minute. The ballast bleeds through PV-2. The warm-up check flags XB-1 + cube at 2.22 bar warm, over BD-2.
+- A sim panel on :8056 showed the tab in the shell.
+- The sim cryostat exposed a false check (PTR 90 at its xenon ceiling against a Setra at 980 mbar), now fixed.
+
+**Not done:** the live panel at :8000 has no /gasnet until it is restarted (Lucas' call; panel-restart checklist). Until then the page runs on :8020. Nothing has been set by hand on the rig's file yet, so every hand valve reads as assumed. The register mapping for TIs, heaters, pneumatics and solenoids is inferred and needs Lucas to confirm it.
+
+## 2026-12-20 10:42 — gasnet: a gas-flow simulator built on the P&ID netlist
+
+Lucas handed over the R3 xenon netlist (rev B, from flow-suite) and its P&ID. He asked for a simulator: give it the valve states and it says where the gas goes. His requirements:
+- open paths act as instant;
+- MFCs and similar parts limit the rate;
+- cryopumping condenses gas, and the condensed moles are tracked, so a warmed bottle's pressure is known;
+- the LN2 levels set the bottles at 77 K or room temperature;
+- the coldest chamber TI sets the chamber pressure;
+- every valve's state is shown.
+
+**Built, all uncommitted:**
+- `xsphere_daq/gasnet/`:
+  - `netlist.py` reads `.psch` and JSON;
+  - `substances.py` has the xenon, krypton and argon curves, solid and liquid, with a virial gas;
+  - `model.py` is the simulator: zones, phase-boundary equilibrium, needles, MFCs, the regulator, pumps, burst disks, LN2, the chamber;
+  - `scenario.py` runs scenarios and writes CSV and plots;
+  - `__main__.py` is the CLI.
+- `rigs/R3-xenon/`: the netlist copy, the drawing, and a params file giving every number's source.
+- `rigs/demo-mfc/`: a small MFC demo.
+- `scenarios/01-05`: into vacuum, cryopump and seal, the 11-05 ballast burst, the 12-06 regulator freeze, and the MFC demo.
+- `docs/gasnet.md`, and a pointer in system-model §4.
+
+**Checks:** `tests/test_gasnet.py`, 20 tests, all passing in 14 s, including every bundled scenario's own `expect` checks and mass conservation.
+
+**Findings to confirm with Lucas:**
+- XB-1 sealed warm holds at most 179 mmol (BD-1); the ballast at most 85 mmol (if BD-3 is 15 psig).
+- The modelled S with every valve open is 11.4 mL/K, against 9.54 measured. The gap is ~0.5 L warm, mostly the guessed CF pump-line volumes.
+- The netlist-to-register map is inferred: SV-1 = XV2-LN2, SV-2 = XV1-LN2, AV-1/2/3 = ballast/pump/bottle.
+
+---
+
 ## 2026-11-08 (12:50-13:20) — The ballast's burst disc blew: what the slow-control records show
 
 Lucas found BD3 (on the 1 L ballast) blown and asked whether the ballast pneumatic was shut during the cryopump.

@@ -1,0 +1,40 @@
+Version 1
+
+# Demo -- a mass-flow controller between a warm source bottle and an LN2-cooled receiver.
+#
+# Shows the format with the simulation parameters written into the netlist itself as
+# sim.* keys (volume in L, range in mbar, LN2 in L, flows in sccm). A params JSON next to
+# the netlist would do the same without touching it.
+
+[components]
+  BA     gas_bottle            label="Source"    sim.volume=1.0
+  VA     manual_valve
+  TA     tee
+  PA     pressure_indicator    sim.range_mbar=6895
+  MFC-1  mass_flow_controller  sim.full_scale_sccm=100
+  TB     tee
+  PB     pressure_indicator    sim.range_mbar=6895
+  VB     manual_valve
+  BB     gas_bottle            label="Receiver"  sim.volume=0.5
+  DW     dewar                 label="LN2 dewar" sim.ln2_l=20
+  SV     solenoid_valve
+  JK     cryo_vessel           label="LN2 flask" sim.capacity_l=1 sim.boiloff_lph=0.6 sim.cooldown_l=0.1
+  LI     level_indicator
+
+[pipes]
+  BA.out    -> VA.a
+  VA.b      -> TA.a
+  TA.c      -> PA.p
+  TA.b      -> MFC-1.in
+  MFC-1.out -> TB.a
+  TB.c      -> PB.p
+  TB.b      -> VB.a
+  VB.b      -> BB.out
+  DW.out    -> SV.a
+  SV.b      -> JK.in
+
+[signals]
+  JK.level  -> LI.p
+
+[thermal]
+  BB.wall   -> JK.cold

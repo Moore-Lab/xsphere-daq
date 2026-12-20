@@ -1,0 +1,25 @@
+{
+  "title": "The main bottle (2.8 bar, warm) opened step by step into an evacuated system and a cold cube",
+  "rig": "R3-xenon",
+  "dt": 1, "record_every": 5, "until": 600,
+  "initial": {
+    "_comment": "Everything shut and evacuated; XB-1 holds the inventory at 2.83 bar (the 10-21 reading of Setra #2). The cryostat holds LN2 and the three heaters hold the cube at 165/166/167 K, so the coldest sensor, TI-1, is 165 K.",
+    "valves": {}, "others": "closed",
+    "ln2": {"CR-1": 3.0},
+    "set": {"HTR-1": 165, "HTR-2": 166, "HTR-3": 167},
+    "pressure": {"XB-1": 2832},
+    "report": true
+  },
+  "events": [
+    {"t": 60, "open": "XV-1", "note": "bottle onto Cross B",
+     "expect": {"PI-1": [2700, 2832]}},
+    {"t": 120, "open": ["AV-3", "XV-2", "XV-6"], "note": "on to Cross A",
+     "expect": {"P:XB-1": [2500, 2800]}},
+    {"t": 180, "open": ["XV-5", "XV-9"], "note": "into the cold cube: xenon condenses there",
+     "expect": {"PI-4": [1000, 1030], "cond:SC-1": [10, 120]}},
+    {"t": 300, "set": {"HTR-1": 163}, "note": "colder spot: the pressure follows P_sat(163 K)",
+     "expect": {"PI-4": [895, 910]}},
+    {"t": 420, "set": {"HTR-1": 170, "HTR-2": 170, "HTR-3": 170},
+     "note": "all three at 170 K", "expect": {"PI-4": [1300, 1400]}}
+  ]
+}

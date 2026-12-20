@@ -1223,6 +1223,22 @@ addEntry({ id: "kcube", kind: "kcube", group: "Subsystems",
 addEntry({ id: "timelapse", kind: "timelapse", group: "Subsystems",
            label: "Timelapse & archive", url: TIMELAPSE_URL, icon: "&#9716;" });
 
+// Gas handling on its P&ID (xsphere_daq/gasnet/web.py, 2026-12-20): every
+// register on the netlist's drawing, hand valves set by clicking, what-ifs from
+// the live state, and a Demo of the gas model. It never writes to the rig. Last,
+// so no learnt Alt+digit moves. The glyph is a valve's bowtie. A panel started
+// before /gasnet existed drops the entry (as AWG noise).
+const gasEntry = addEntry({ id: "gasnet", kind: "gasnet", group: "Subsystems",
+                            label: "Gas handling", url: ROOT + "/gasnet/", icon: "&#8904;" });
+fetch(ROOT + "/gasnet/api/presets", { cache: "no-store" }).then(r => {
+  if (r.status !== 404) return;
+  if (activeId === "gasnet") activate("home");
+  gasEntry.el.remove();
+  gasEntry.pane.remove();
+  entries.delete("gasnet");
+  paintRail();
+}).catch(() => {});
+
 window.addEventListener("hashchange", () => {
   const id = location.hash.slice(1);
   if (!id || id === activeId) return;

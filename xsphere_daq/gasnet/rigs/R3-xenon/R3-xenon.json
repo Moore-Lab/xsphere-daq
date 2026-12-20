@@ -1,0 +1,7359 @@
+{
+  "schema": "flowsuite.psch/2",
+  "version": 1,
+  "components": [
+    {
+      "ref": "ATM-3",
+      "type": "atmosphere",
+      "label": "Atmosphere",
+      "props": {
+        "label": "Atmosphere"
+      },
+      "props_raw": {
+        "label": "\"Atmosphere\""
+      }
+    },
+    {
+      "ref": "VCR-12",
+      "type": "vcr_fitting",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "BD-3",
+      "type": "burst_disk",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "VCR-11",
+      "type": "tee",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "TE-6",
+      "type": "welded_tube",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "XB-2",
+      "type": "gas_bottle",
+      "label": "Xe supply 2",
+      "props": {
+        "label": "Xe supply 2"
+      },
+      "props_raw": {
+        "label": "\"Xe supply 2\""
+      }
+    },
+    {
+      "ref": "MNPT-2",
+      "type": "mnpt_thread",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "TE-5",
+      "type": "tube",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "AV-1",
+      "type": "pneumatic_valve",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "PV-2",
+      "type": "needle_valve",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "XV-7",
+      "type": "manual_valve",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "VCR-8",
+      "type": "cross",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "XV-5",
+      "type": "manual_valve",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "T-10",
+      "type": "tee",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "PI-4",
+      "type": "pressure_indicator",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "T-9",
+      "type": "tee",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "VCR-9",
+      "type": "vcr_fitting",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "BD-2",
+      "type": "burst_disk",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "VCR-10",
+      "type": "vcr_fitting",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "ATM-2",
+      "type": "atmosphere",
+      "label": "Atmosphere",
+      "props": {
+        "label": "Atmosphere"
+      },
+      "props_raw": {
+        "label": "\"Atmosphere\""
+      }
+    },
+    {
+      "ref": "XV-9",
+      "type": "manual_valve",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "SC-1",
+      "type": "chamber",
+      "label": "Science chamber",
+      "props": {
+        "label": "Science chamber"
+      },
+      "props_raw": {
+        "label": "\"Science chamber\""
+      }
+    },
+    {
+      "ref": "TI-1",
+      "type": "temperature_indicator",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "TI-2",
+      "type": "temperature_indicator",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "TI-3",
+      "type": "temperature_indicator",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "HTR-1",
+      "type": "heater",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "HTR-2",
+      "type": "heater",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "HTR-3",
+      "type": "heater",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "XV-6",
+      "type": "manual_valve",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "VCR-5",
+      "type": "tee",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "TE-2",
+      "type": "tube",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "AV-3",
+      "type": "pneumatic_valve",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "XV-2",
+      "type": "manual_valve",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "VCR-3",
+      "type": "cross",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "PI-1",
+      "type": "pressure_indicator",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "VCR-4",
+      "type": "vcr_fitting",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "XV-10",
+      "type": "manual_valve",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "RG-1",
+      "type": "regulator",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "XV-11",
+      "type": "manual_valve",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "XB-3",
+      "type": "gas_bottle",
+      "label": "Xe supply 3",
+      "props": {
+        "label": "Xe supply 3"
+      },
+      "props_raw": {
+        "label": "\"Xe supply 3\""
+      }
+    },
+    {
+      "ref": "XV-1",
+      "type": "manual_valve",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "VCR-1",
+      "type": "tee",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "BD-1",
+      "type": "burst_disk",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "VCR-2",
+      "type": "vcr_fitting",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "ATM-1",
+      "type": "atmosphere",
+      "label": "Atmosphere",
+      "props": {
+        "label": "Atmosphere"
+      },
+      "props_raw": {
+        "label": "\"Atmosphere\""
+      }
+    },
+    {
+      "ref": "TE-1",
+      "type": "welded_tube",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "XB-1",
+      "type": "gas_bottle",
+      "label": "Xe supply 1",
+      "props": {
+        "label": "Xe supply 1"
+      },
+      "props_raw": {
+        "label": "\"Xe supply 1\""
+      }
+    },
+    {
+      "ref": "MNPT-1",
+      "type": "mnpt_thread",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "VCR-6",
+      "type": "vcr_fitting",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "PV-1",
+      "type": "needle_valve",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "XV-3",
+      "type": "manual_valve",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "G-1",
+      "type": "gas_purifier",
+      "label": "Getter",
+      "props": {
+        "label": "Getter"
+      },
+      "props_raw": {
+        "label": "\"Getter\""
+      }
+    },
+    {
+      "ref": "XV-4",
+      "type": "manual_valve",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "TE-3",
+      "type": "welded_tube",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "TE-4",
+      "type": "welded_tube",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "AV-2",
+      "type": "pneumatic_valve",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "VCR-7",
+      "type": "cross",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "PI-2",
+      "type": "pressure_indicator",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "CF-1",
+      "type": "vcr_cf_adapter",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "CF-2",
+      "type": "tee",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "PI-3",
+      "type": "pressure_indicator",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "CF-3",
+      "type": "tee",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "AI-3",
+      "type": "analyser_indicator",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "XV-8",
+      "type": "manual_valve",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "CF-4",
+      "type": "cf_flange",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "VP-2",
+      "type": "turbo_pump",
+      "label": "Turbo",
+      "props": {
+        "label": "Turbo"
+      },
+      "props_raw": {
+        "label": "\"Turbo\""
+      }
+    },
+    {
+      "ref": "VP-1",
+      "type": "diaphragm_pump",
+      "label": "Backing",
+      "props": {
+        "label": "Backing"
+      },
+      "props_raw": {
+        "label": "\"Backing\""
+      }
+    },
+    {
+      "ref": "ATM-4",
+      "type": "atmosphere",
+      "label": "Atmosphere",
+      "props": {
+        "label": "Atmosphere"
+      },
+      "props_raw": {
+        "label": "\"Atmosphere\""
+      }
+    },
+    {
+      "ref": "DW-1",
+      "type": "dewar",
+      "label": "LN2 dewar",
+      "props": {
+        "label": "LN2 dewar"
+      },
+      "props_raw": {
+        "label": "\"LN2 dewar\""
+      }
+    },
+    {
+      "ref": "X-4",
+      "type": "cross",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "SV-1",
+      "type": "solenoid_valve",
+      "label": "LN2 to Xe supply 1",
+      "props": {
+        "label": "LN2 to Xe supply 1"
+      },
+      "props_raw": {
+        "label": "\"LN2 to Xe supply 1\""
+      }
+    },
+    {
+      "ref": "SV-2",
+      "type": "solenoid_valve",
+      "label": "LN2 to Xe supply 2",
+      "props": {
+        "label": "LN2 to Xe supply 2"
+      },
+      "props_raw": {
+        "label": "\"LN2 to Xe supply 2\""
+      }
+    },
+    {
+      "ref": "SV-3",
+      "type": "solenoid_valve",
+      "label": "LN2 to cryostat",
+      "props": {
+        "label": "LN2 to cryostat"
+      },
+      "props_raw": {
+        "label": "\"LN2 to cryostat\""
+      }
+    },
+    {
+      "ref": "JK-1",
+      "type": "cryo_vessel",
+      "label": "LN2 jacket",
+      "props": {
+        "label": "LN2 jacket"
+      },
+      "props_raw": {
+        "label": "\"LN2 jacket\""
+      }
+    },
+    {
+      "ref": "LI-1",
+      "type": "level_indicator",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "JK-2",
+      "type": "cryo_vessel",
+      "label": "LN2 jacket",
+      "props": {
+        "label": "LN2 jacket"
+      },
+      "props_raw": {
+        "label": "\"LN2 jacket\""
+      }
+    },
+    {
+      "ref": "LI-2",
+      "type": "level_indicator",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "CR-1",
+      "type": "cryo_vessel",
+      "label": "Cryostat",
+      "props": {
+        "label": "Cryostat"
+      },
+      "props_raw": {
+        "label": "\"Cryostat\""
+      }
+    },
+    {
+      "ref": "LI-3",
+      "type": "level_indicator",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    }
+  ],
+  "pipes": [
+    {
+      "a": {
+        "ref": "VCR-11",
+        "port": "a"
+      },
+      "b": {
+        "ref": "BD-3",
+        "port": "in"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "BD-3",
+        "port": "out"
+      },
+      "b": {
+        "ref": "VCR-12",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-12",
+        "port": "b"
+      },
+      "b": {
+        "ref": "ATM-3",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-11",
+        "port": "c"
+      },
+      "b": {
+        "ref": "TE-6",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "TE-6",
+        "port": "b"
+      },
+      "b": {
+        "ref": "XB-2",
+        "port": "out"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "XB-2",
+        "port": "base"
+      },
+      "b": {
+        "ref": "MNPT-2",
+        "port": "a"
+      },
+      "props": {
+        "spec": "1/4-npt"
+      },
+      "props_raw": {
+        "spec": "1/4-npt"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-11",
+        "port": "b"
+      },
+      "b": {
+        "ref": "TE-5",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "TE-5",
+        "port": "b"
+      },
+      "b": {
+        "ref": "AV-1",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "AV-1",
+        "port": "b"
+      },
+      "b": {
+        "ref": "PV-2",
+        "port": "b"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "PV-2",
+        "port": "a"
+      },
+      "b": {
+        "ref": "XV-7",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "XV-7",
+        "port": "b"
+      },
+      "b": {
+        "ref": "VCR-8",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-8",
+        "port": "d"
+      },
+      "b": {
+        "ref": "XV-5",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "XV-5",
+        "port": "b"
+      },
+      "b": {
+        "ref": "T-10",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "T-10",
+        "port": "c"
+      },
+      "b": {
+        "ref": "PI-4",
+        "port": "p"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "T-10",
+        "port": "b"
+      },
+      "b": {
+        "ref": "T-9",
+        "port": "b"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "T-9",
+        "port": "a"
+      },
+      "b": {
+        "ref": "VCR-9",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-9",
+        "port": "b"
+      },
+      "b": {
+        "ref": "BD-2",
+        "port": "in"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "BD-2",
+        "port": "out"
+      },
+      "b": {
+        "ref": "VCR-10",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-10",
+        "port": "b"
+      },
+      "b": {
+        "ref": "ATM-2",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "T-9",
+        "port": "c"
+      },
+      "b": {
+        "ref": "XV-9",
+        "port": "a"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XV-9",
+        "port": "b"
+      },
+      "b": {
+        "ref": "SC-1",
+        "port": "in"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-8",
+        "port": "b"
+      },
+      "b": {
+        "ref": "XV-6",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "XV-6",
+        "port": "b"
+      },
+      "b": {
+        "ref": "VCR-5",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-5",
+        "port": "b"
+      },
+      "b": {
+        "ref": "TE-2",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "TE-2",
+        "port": "b"
+      },
+      "b": {
+        "ref": "AV-3",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "AV-3",
+        "port": "b"
+      },
+      "b": {
+        "ref": "XV-2",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "XV-2",
+        "port": "b"
+      },
+      "b": {
+        "ref": "VCR-3",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-3",
+        "port": "d"
+      },
+      "b": {
+        "ref": "PI-1",
+        "port": "p"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "XB-3",
+        "port": "out"
+      },
+      "b": {
+        "ref": "XV-11",
+        "port": "b"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XV-11",
+        "port": "a"
+      },
+      "b": {
+        "ref": "RG-1",
+        "port": "in"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "RG-1",
+        "port": "out"
+      },
+      "b": {
+        "ref": "XV-10",
+        "port": "b"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XV-10",
+        "port": "a"
+      },
+      "b": {
+        "ref": "VCR-4",
+        "port": "b"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-4",
+        "port": "a"
+      },
+      "b": {
+        "ref": "VCR-3",
+        "port": "b"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-3",
+        "port": "c"
+      },
+      "b": {
+        "ref": "XV-1",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "XV-1",
+        "port": "b"
+      },
+      "b": {
+        "ref": "VCR-1",
+        "port": "b"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-1",
+        "port": "c"
+      },
+      "b": {
+        "ref": "BD-1",
+        "port": "in"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "BD-1",
+        "port": "out"
+      },
+      "b": {
+        "ref": "VCR-2",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-2",
+        "port": "b"
+      },
+      "b": {
+        "ref": "ATM-1",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-1",
+        "port": "a"
+      },
+      "b": {
+        "ref": "TE-1",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "TE-1",
+        "port": "b"
+      },
+      "b": {
+        "ref": "XB-1",
+        "port": "out"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "XB-1",
+        "port": "base"
+      },
+      "b": {
+        "ref": "MNPT-1",
+        "port": "a"
+      },
+      "props": {
+        "spec": "1/4-npt"
+      },
+      "props_raw": {
+        "spec": "1/4-npt"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-5",
+        "port": "c"
+      },
+      "b": {
+        "ref": "VCR-6",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-6",
+        "port": "b"
+      },
+      "b": {
+        "ref": "PV-1",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "PV-1",
+        "port": "b"
+      },
+      "b": {
+        "ref": "XV-3",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "XV-3",
+        "port": "b"
+      },
+      "b": {
+        "ref": "G-1",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "G-1",
+        "port": "b"
+      },
+      "b": {
+        "ref": "XV-4",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "XV-4",
+        "port": "b"
+      },
+      "b": {
+        "ref": "TE-3",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "TE-3",
+        "port": "b"
+      },
+      "b": {
+        "ref": "VCR-7",
+        "port": "b"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-8",
+        "port": "c"
+      },
+      "b": {
+        "ref": "TE-4",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "TE-4",
+        "port": "b"
+      },
+      "b": {
+        "ref": "AV-2",
+        "port": "a"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "AV-2",
+        "port": "b"
+      },
+      "b": {
+        "ref": "VCR-7",
+        "port": "d"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-7",
+        "port": "c"
+      },
+      "b": {
+        "ref": "PI-2",
+        "port": "p"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "VCR-7",
+        "port": "a"
+      },
+      "b": {
+        "ref": "CF-1",
+        "port": "vcr"
+      },
+      "props": {
+        "spec": "VCR-4"
+      },
+      "props_raw": {
+        "spec": "VCR-4"
+      }
+    },
+    {
+      "a": {
+        "ref": "CF-1",
+        "port": "cf"
+      },
+      "b": {
+        "ref": "CF-2",
+        "port": "b"
+      },
+      "props": {
+        "spec": "CF2.75"
+      },
+      "props_raw": {
+        "spec": "CF2.75"
+      }
+    },
+    {
+      "a": {
+        "ref": "CF-2",
+        "port": "c"
+      },
+      "b": {
+        "ref": "PI-3",
+        "port": "p"
+      },
+      "props": {
+        "spec": "CF2.75"
+      },
+      "props_raw": {
+        "spec": "CF2.75"
+      }
+    },
+    {
+      "a": {
+        "ref": "CF-2",
+        "port": "a"
+      },
+      "b": {
+        "ref": "CF-3",
+        "port": "b"
+      },
+      "props": {
+        "spec": "CF2.75"
+      },
+      "props_raw": {
+        "spec": "CF2.75"
+      }
+    },
+    {
+      "a": {
+        "ref": "CF-3",
+        "port": "c"
+      },
+      "b": {
+        "ref": "AI-3",
+        "port": "p"
+      },
+      "props": {
+        "spec": "CF2.75"
+      },
+      "props_raw": {
+        "spec": "CF2.75"
+      }
+    },
+    {
+      "a": {
+        "ref": "CF-3",
+        "port": "a"
+      },
+      "b": {
+        "ref": "XV-8",
+        "port": "b"
+      },
+      "props": {
+        "spec": "CF2.75"
+      },
+      "props_raw": {
+        "spec": "CF2.75"
+      }
+    },
+    {
+      "a": {
+        "ref": "XV-8",
+        "port": "a"
+      },
+      "b": {
+        "ref": "CF-4",
+        "port": "b"
+      },
+      "props": {
+        "spec": "CF2.75"
+      },
+      "props_raw": {
+        "spec": "CF2.75"
+      }
+    },
+    {
+      "a": {
+        "ref": "CF-4",
+        "port": "a"
+      },
+      "b": {
+        "ref": "VP-2",
+        "port": "in"
+      },
+      "props": {
+        "spec": "CF2.75"
+      },
+      "props_raw": {
+        "spec": "CF2.75"
+      }
+    },
+    {
+      "a": {
+        "ref": "VP-2",
+        "port": "out"
+      },
+      "b": {
+        "ref": "VP-1",
+        "port": "in"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VP-1",
+        "port": "out"
+      },
+      "b": {
+        "ref": "ATM-4",
+        "port": "a"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "DW-1",
+        "port": "out"
+      },
+      "b": {
+        "ref": "X-4",
+        "port": "b"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "X-4",
+        "port": "c"
+      },
+      "b": {
+        "ref": "SV-1",
+        "port": "a"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "X-4",
+        "port": "d"
+      },
+      "b": {
+        "ref": "SV-2",
+        "port": "a"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "X-4",
+        "port": "a"
+      },
+      "b": {
+        "ref": "SV-3",
+        "port": "a"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "SV-1",
+        "port": "b"
+      },
+      "b": {
+        "ref": "JK-1",
+        "port": "in"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "SV-2",
+        "port": "b"
+      },
+      "b": {
+        "ref": "JK-2",
+        "port": "in"
+      },
+      "props": {
+        "gap": "12"
+      },
+      "props_raw": {
+        "gap": "12"
+      }
+    },
+    {
+      "a": {
+        "ref": "SV-3",
+        "port": "b"
+      },
+      "b": {
+        "ref": "CR-1",
+        "port": "in"
+      },
+      "props": {},
+      "props_raw": {}
+    }
+  ],
+  "signals": [
+    {
+      "a": {
+        "ref": "SC-1",
+        "port": "t1"
+      },
+      "b": {
+        "ref": "TI-1",
+        "port": "p"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "SC-1",
+        "port": "t2"
+      },
+      "b": {
+        "ref": "TI-2",
+        "port": "p"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "SC-1",
+        "port": "t3"
+      },
+      "b": {
+        "ref": "TI-3",
+        "port": "p"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "JK-1",
+        "port": "level"
+      },
+      "b": {
+        "ref": "LI-1",
+        "port": "p"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "JK-2",
+        "port": "level"
+      },
+      "b": {
+        "ref": "LI-2",
+        "port": "p"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "CR-1",
+        "port": "level"
+      },
+      "b": {
+        "ref": "LI-3",
+        "port": "p"
+      },
+      "props": {},
+      "props_raw": {}
+    }
+  ],
+  "thermal": [
+    {
+      "a": {
+        "ref": "HTR-1",
+        "port": "heat"
+      },
+      "b": {
+        "ref": "SC-1",
+        "port": "h1"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "HTR-2",
+        "port": "heat"
+      },
+      "b": {
+        "ref": "SC-1",
+        "port": "h2"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "HTR-3",
+        "port": "heat"
+      },
+      "b": {
+        "ref": "SC-1",
+        "port": "h3"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "SC-1",
+        "port": "cold"
+      },
+      "b": {
+        "ref": "CR-1",
+        "port": "cold"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XB-1",
+        "port": "wall"
+      },
+      "b": {
+        "ref": "JK-1",
+        "port": "cold"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XB-2",
+        "port": "wall"
+      },
+      "b": {
+        "ref": "JK-2",
+        "port": "cold"
+      },
+      "props": {},
+      "props_raw": {}
+    }
+  ],
+  "placement": [
+    {
+      "ref": "ATM-3",
+      "at": [
+        2,
+        10
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(2,10)"
+      },
+      "props_raw": {
+        "at": "(2,10)"
+      }
+    },
+    {
+      "ref": "VCR-12",
+      "at": [
+        7,
+        10
+      ],
+      "rot": 180,
+      "pin": false,
+      "props": {
+        "at": "(7,10)",
+        "rot": "180"
+      },
+      "props_raw": {
+        "at": "(7,10)",
+        "rot": "180"
+      }
+    },
+    {
+      "ref": "BD-3",
+      "at": [
+        11,
+        10
+      ],
+      "rot": 180,
+      "pin": false,
+      "props": {
+        "at": "(11,10)",
+        "rot": "180"
+      },
+      "props_raw": {
+        "at": "(11,10)",
+        "rot": "180"
+      }
+    },
+    {
+      "ref": "VCR-11",
+      "at": [
+        15,
+        10
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(15,10)"
+      },
+      "props_raw": {
+        "at": "(15,10)"
+      }
+    },
+    {
+      "ref": "TE-6",
+      "at": [
+        15,
+        16
+      ],
+      "rot": 270,
+      "pin": false,
+      "props": {
+        "at": "(15,16)",
+        "rot": "270"
+      },
+      "props_raw": {
+        "at": "(15,16)",
+        "rot": "270"
+      }
+    },
+    {
+      "ref": "XB-2",
+      "at": [
+        15,
+        24
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(15,24)"
+      },
+      "props_raw": {
+        "at": "(15,24)"
+      }
+    },
+    {
+      "ref": "MNPT-2",
+      "at": [
+        15,
+        31
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(15,31)"
+      },
+      "props_raw": {
+        "at": "(15,31)"
+      }
+    },
+    {
+      "ref": "TE-5",
+      "at": [
+        19,
+        10
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(19,10)"
+      },
+      "props_raw": {
+        "at": "(19,10)"
+      }
+    },
+    {
+      "ref": "AV-1",
+      "at": [
+        24,
+        10
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(24,10)"
+      },
+      "props_raw": {
+        "at": "(24,10)"
+      }
+    },
+    {
+      "ref": "PV-2",
+      "at": [
+        30,
+        10
+      ],
+      "rot": 180,
+      "pin": false,
+      "props": {
+        "at": "(30,10)",
+        "rot": "180"
+      },
+      "props_raw": {
+        "at": "(30,10)",
+        "rot": "180"
+      }
+    },
+    {
+      "ref": "XV-7",
+      "at": [
+        36,
+        10
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(36,10)"
+      },
+      "props_raw": {
+        "at": "(36,10)"
+      }
+    },
+    {
+      "ref": "VCR-8",
+      "at": [
+        43,
+        10
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(43,10)"
+      },
+      "props_raw": {
+        "at": "(43,10)"
+      }
+    },
+    {
+      "ref": "XV-5",
+      "at": [
+        43,
+        5
+      ],
+      "rot": 90,
+      "pin": false,
+      "props": {
+        "at": "(43,5)",
+        "rot": "90"
+      },
+      "props_raw": {
+        "at": "(43,5)",
+        "rot": "90"
+      }
+    },
+    {
+      "ref": "T-10",
+      "at": [
+        43,
+        -2
+      ],
+      "rot": 90,
+      "pin": false,
+      "props": {
+        "at": "(43,-2)",
+        "rot": "90"
+      },
+      "props_raw": {
+        "at": "(43,-2)",
+        "rot": "90"
+      }
+    },
+    {
+      "ref": "PI-4",
+      "at": [
+        48,
+        -2
+      ],
+      "rot": 270,
+      "pin": false,
+      "props": {
+        "at": "(48,-2)",
+        "rot": "270"
+      },
+      "props_raw": {
+        "at": "(48,-2)",
+        "rot": "270"
+      }
+    },
+    {
+      "ref": "T-9",
+      "at": [
+        43,
+        -8
+      ],
+      "rot": 270,
+      "pin": false,
+      "props": {
+        "at": "(43,-8)",
+        "rot": "270"
+      },
+      "props_raw": {
+        "at": "(43,-8)",
+        "rot": "270"
+      }
+    },
+    {
+      "ref": "VCR-9",
+      "at": [
+        48,
+        -14
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(48,-14)"
+      },
+      "props_raw": {
+        "at": "(48,-14)"
+      }
+    },
+    {
+      "ref": "BD-2",
+      "at": [
+        52,
+        -14
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(52,-14)"
+      },
+      "props_raw": {
+        "at": "(52,-14)"
+      }
+    },
+    {
+      "ref": "VCR-10",
+      "at": [
+        56,
+        -14
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(56,-14)"
+      },
+      "props_raw": {
+        "at": "(56,-14)"
+      }
+    },
+    {
+      "ref": "ATM-2",
+      "at": [
+        61,
+        -14
+      ],
+      "rot": 180,
+      "pin": false,
+      "props": {
+        "at": "(61,-14)",
+        "rot": "180"
+      },
+      "props_raw": {
+        "at": "(61,-14)",
+        "rot": "180"
+      }
+    },
+    {
+      "ref": "XV-9",
+      "at": [
+        38,
+        -8
+      ],
+      "rot": 180,
+      "pin": false,
+      "props": {
+        "at": "(38,-8)",
+        "rot": "180"
+      },
+      "props_raw": {
+        "at": "(38,-8)",
+        "rot": "180"
+      }
+    },
+    {
+      "ref": "SC-1",
+      "at": [
+        30,
+        -8
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(30,-8)"
+      },
+      "props_raw": {
+        "at": "(30,-8)"
+      }
+    },
+    {
+      "ref": "TI-1",
+      "at": [
+        28,
+        -15
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(28,-15)"
+      },
+      "props_raw": {
+        "at": "(28,-15)"
+      }
+    },
+    {
+      "ref": "TI-2",
+      "at": [
+        30,
+        -18
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(30,-18)"
+      },
+      "props_raw": {
+        "at": "(30,-18)"
+      }
+    },
+    {
+      "ref": "TI-3",
+      "at": [
+        32,
+        -15
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(32,-15)"
+      },
+      "props_raw": {
+        "at": "(32,-15)"
+      }
+    },
+    {
+      "ref": "HTR-1",
+      "at": [
+        24,
+        0
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(24,0)"
+      },
+      "props_raw": {
+        "at": "(24,0)"
+      }
+    },
+    {
+      "ref": "HTR-2",
+      "at": [
+        30,
+        3
+      ],
+      "rot": 90,
+      "pin": false,
+      "props": {
+        "at": "(30,3)",
+        "rot": "90"
+      },
+      "props_raw": {
+        "at": "(30,3)",
+        "rot": "90"
+      }
+    },
+    {
+      "ref": "HTR-3",
+      "at": [
+        36,
+        0
+      ],
+      "rot": 180,
+      "pin": false,
+      "props": {
+        "at": "(36,0)",
+        "rot": "180"
+      },
+      "props_raw": {
+        "at": "(36,0)",
+        "rot": "180"
+      }
+    },
+    {
+      "ref": "XV-6",
+      "at": [
+        51,
+        10
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(51,10)"
+      },
+      "props_raw": {
+        "at": "(51,10)"
+      }
+    },
+    {
+      "ref": "VCR-5",
+      "at": [
+        59,
+        10
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(59,10)"
+      },
+      "props_raw": {
+        "at": "(59,10)"
+      }
+    },
+    {
+      "ref": "TE-2",
+      "at": [
+        63,
+        10
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(63,10)"
+      },
+      "props_raw": {
+        "at": "(63,10)"
+      }
+    },
+    {
+      "ref": "AV-3",
+      "at": [
+        68,
+        10
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(68,10)"
+      },
+      "props_raw": {
+        "at": "(68,10)"
+      }
+    },
+    {
+      "ref": "XV-2",
+      "at": [
+        74,
+        10
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(74,10)"
+      },
+      "props_raw": {
+        "at": "(74,10)"
+      }
+    },
+    {
+      "ref": "VCR-3",
+      "at": [
+        79,
+        10
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(79,10)"
+      },
+      "props_raw": {
+        "at": "(79,10)"
+      }
+    },
+    {
+      "ref": "PI-1",
+      "at": [
+        79,
+        6
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(79,6)"
+      },
+      "props_raw": {
+        "at": "(79,6)"
+      }
+    },
+    {
+      "ref": "VCR-4",
+      "at": [
+        84,
+        10
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(84,10)"
+      },
+      "props_raw": {
+        "at": "(84,10)"
+      }
+    },
+    {
+      "ref": "XV-10",
+      "at": [
+        89,
+        10
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(89,10)"
+      },
+      "props_raw": {
+        "at": "(89,10)"
+      }
+    },
+    {
+      "ref": "RG-1",
+      "at": [
+        93,
+        5
+      ],
+      "rot": 270,
+      "pin": false,
+      "props": {
+        "at": "(93,5)",
+        "rot": "270"
+      },
+      "props_raw": {
+        "at": "(93,5)",
+        "rot": "270"
+      }
+    },
+    {
+      "ref": "XV-11",
+      "at": [
+        93,
+        0
+      ],
+      "rot": 90,
+      "pin": false,
+      "props": {
+        "at": "(93,0)",
+        "rot": "90"
+      },
+      "props_raw": {
+        "at": "(93,0)",
+        "rot": "90"
+      }
+    },
+    {
+      "ref": "XB-3",
+      "at": [
+        86,
+        1
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(86,1)"
+      },
+      "props_raw": {
+        "at": "(86,1)"
+      }
+    },
+    {
+      "ref": "XV-1",
+      "at": [
+        79,
+        17
+      ],
+      "rot": 270,
+      "pin": false,
+      "props": {
+        "at": "(79,17)",
+        "rot": "270"
+      },
+      "props_raw": {
+        "at": "(79,17)",
+        "rot": "270"
+      }
+    },
+    {
+      "ref": "VCR-1",
+      "at": [
+        79,
+        25
+      ],
+      "rot": 90,
+      "pin": false,
+      "props": {
+        "at": "(79,25)",
+        "rot": "90"
+      },
+      "props_raw": {
+        "at": "(79,25)",
+        "rot": "90"
+      }
+    },
+    {
+      "ref": "BD-1",
+      "at": [
+        84,
+        25
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(84,25)"
+      },
+      "props_raw": {
+        "at": "(84,25)"
+      }
+    },
+    {
+      "ref": "VCR-2",
+      "at": [
+        88,
+        25
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(88,25)"
+      },
+      "props_raw": {
+        "at": "(88,25)"
+      }
+    },
+    {
+      "ref": "ATM-1",
+      "at": [
+        95,
+        25
+      ],
+      "rot": 180,
+      "pin": false,
+      "props": {
+        "at": "(95,25)",
+        "rot": "180"
+      },
+      "props_raw": {
+        "at": "(95,25)",
+        "rot": "180"
+      }
+    },
+    {
+      "ref": "TE-1",
+      "at": [
+        79,
+        30
+      ],
+      "rot": 270,
+      "pin": false,
+      "props": {
+        "at": "(79,30)",
+        "rot": "270"
+      },
+      "props_raw": {
+        "at": "(79,30)",
+        "rot": "270"
+      }
+    },
+    {
+      "ref": "XB-1",
+      "at": [
+        79,
+        38
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(79,38)"
+      },
+      "props_raw": {
+        "at": "(79,38)"
+      }
+    },
+    {
+      "ref": "MNPT-1",
+      "at": [
+        79,
+        45
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(79,45)"
+      },
+      "props_raw": {
+        "at": "(79,45)"
+      }
+    },
+    {
+      "ref": "VCR-6",
+      "at": [
+        59,
+        14
+      ],
+      "rot": 270,
+      "pin": false,
+      "props": {
+        "at": "(59,14)",
+        "rot": "270"
+      },
+      "props_raw": {
+        "at": "(59,14)",
+        "rot": "270"
+      }
+    },
+    {
+      "ref": "PV-1",
+      "at": [
+        59,
+        19
+      ],
+      "rot": 270,
+      "pin": false,
+      "props": {
+        "at": "(59,19)",
+        "rot": "270"
+      },
+      "props_raw": {
+        "at": "(59,19)",
+        "rot": "270"
+      }
+    },
+    {
+      "ref": "XV-3",
+      "at": [
+        59,
+        25
+      ],
+      "rot": 270,
+      "pin": false,
+      "props": {
+        "at": "(59,25)",
+        "rot": "270"
+      },
+      "props_raw": {
+        "at": "(59,25)",
+        "rot": "270"
+      }
+    },
+    {
+      "ref": "G-1",
+      "at": [
+        59,
+        31
+      ],
+      "rot": 270,
+      "pin": false,
+      "props": {
+        "at": "(59,31)",
+        "rot": "270"
+      },
+      "props_raw": {
+        "at": "(59,31)",
+        "rot": "270"
+      }
+    },
+    {
+      "ref": "XV-4",
+      "at": [
+        59,
+        37
+      ],
+      "rot": 270,
+      "pin": false,
+      "props": {
+        "at": "(59,37)",
+        "rot": "270"
+      },
+      "props_raw": {
+        "at": "(59,37)",
+        "rot": "270"
+      }
+    },
+    {
+      "ref": "TE-3",
+      "at": [
+        59,
+        42
+      ],
+      "rot": 270,
+      "pin": false,
+      "props": {
+        "at": "(59,42)",
+        "rot": "270"
+      },
+      "props_raw": {
+        "at": "(59,42)",
+        "rot": "270"
+      }
+    },
+    {
+      "ref": "TE-4",
+      "at": [
+        43,
+        24
+      ],
+      "rot": 270,
+      "pin": false,
+      "props": {
+        "at": "(43,24)",
+        "rot": "270"
+      },
+      "props_raw": {
+        "at": "(43,24)",
+        "rot": "270"
+      }
+    },
+    {
+      "ref": "AV-2",
+      "at": [
+        43,
+        36
+      ],
+      "rot": 270,
+      "pin": false,
+      "props": {
+        "at": "(43,36)",
+        "rot": "270"
+      },
+      "props_raw": {
+        "at": "(43,36)",
+        "rot": "270"
+      }
+    },
+    {
+      "ref": "VCR-7",
+      "at": [
+        43,
+        45
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(43,45)"
+      },
+      "props_raw": {
+        "at": "(43,45)"
+      }
+    },
+    {
+      "ref": "PI-2",
+      "at": [
+        43,
+        50
+      ],
+      "rot": 180,
+      "pin": false,
+      "props": {
+        "at": "(43,50)",
+        "rot": "180"
+      },
+      "props_raw": {
+        "at": "(43,50)",
+        "rot": "180"
+      }
+    },
+    {
+      "ref": "CF-1",
+      "at": [
+        38,
+        45
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(38,45)"
+      },
+      "props_raw": {
+        "at": "(38,45)"
+      }
+    },
+    {
+      "ref": "CF-2",
+      "at": [
+        33,
+        45
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(33,45)"
+      },
+      "props_raw": {
+        "at": "(33,45)"
+      }
+    },
+    {
+      "ref": "PI-3",
+      "at": [
+        33,
+        50
+      ],
+      "rot": 180,
+      "pin": false,
+      "props": {
+        "at": "(33,50)",
+        "rot": "180"
+      },
+      "props_raw": {
+        "at": "(33,50)",
+        "rot": "180"
+      }
+    },
+    {
+      "ref": "CF-3",
+      "at": [
+        27,
+        45
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(27,45)"
+      },
+      "props_raw": {
+        "at": "(27,45)"
+      }
+    },
+    {
+      "ref": "AI-3",
+      "at": [
+        27,
+        50
+      ],
+      "rot": 180,
+      "pin": false,
+      "props": {
+        "at": "(27,50)",
+        "rot": "180"
+      },
+      "props_raw": {
+        "at": "(27,50)",
+        "rot": "180"
+      }
+    },
+    {
+      "ref": "XV-8",
+      "at": [
+        19,
+        45
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(19,45)"
+      },
+      "props_raw": {
+        "at": "(19,45)"
+      }
+    },
+    {
+      "ref": "CF-4",
+      "at": [
+        12,
+        45
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(12,45)"
+      },
+      "props_raw": {
+        "at": "(12,45)"
+      }
+    },
+    {
+      "ref": "VP-2",
+      "at": [
+        6,
+        45
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(6,45)"
+      },
+      "props_raw": {
+        "at": "(6,45)"
+      }
+    },
+    {
+      "ref": "VP-1",
+      "at": [
+        -1,
+        45
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(-1,45)"
+      },
+      "props_raw": {
+        "at": "(-1,45)"
+      }
+    },
+    {
+      "ref": "ATM-4",
+      "at": [
+        -7,
+        45
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(-7,45)"
+      },
+      "props_raw": {
+        "at": "(-7,45)"
+      }
+    },
+    {
+      "ref": "DW-1",
+      "at": [
+        17,
+        58
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(17,58)"
+      },
+      "props_raw": {
+        "at": "(17,58)"
+      }
+    },
+    {
+      "ref": "X-4",
+      "at": [
+        8,
+        58
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(8,58)"
+      },
+      "props_raw": {
+        "at": "(8,58)"
+      }
+    },
+    {
+      "ref": "SV-1",
+      "at": [
+        15,
+        64
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(15,64)"
+      },
+      "props_raw": {
+        "at": "(15,64)"
+      }
+    },
+    {
+      "ref": "SV-2",
+      "at": [
+        1,
+        52
+      ],
+      "rot": 180,
+      "pin": false,
+      "props": {
+        "at": "(1,52)",
+        "rot": "180"
+      },
+      "props_raw": {
+        "at": "(1,52)",
+        "rot": "180"
+      }
+    },
+    {
+      "ref": "SV-3",
+      "at": [
+        1,
+        58
+      ],
+      "rot": 180,
+      "pin": false,
+      "props": {
+        "at": "(1,58)",
+        "rot": "180"
+      },
+      "props_raw": {
+        "at": "(1,58)",
+        "rot": "180"
+      }
+    },
+    {
+      "ref": "JK-1",
+      "at": [
+        71,
+        38
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(71,38)"
+      },
+      "props_raw": {
+        "at": "(71,38)"
+      }
+    },
+    {
+      "ref": "LI-1",
+      "at": [
+        65,
+        38
+      ],
+      "rot": 90,
+      "pin": false,
+      "props": {
+        "at": "(65,38)",
+        "rot": "90"
+      },
+      "props_raw": {
+        "at": "(65,38)",
+        "rot": "90"
+      }
+    },
+    {
+      "ref": "JK-2",
+      "at": [
+        7,
+        24
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(7,24)"
+      },
+      "props_raw": {
+        "at": "(7,24)"
+      }
+    },
+    {
+      "ref": "LI-2",
+      "at": [
+        1,
+        24
+      ],
+      "rot": 90,
+      "pin": false,
+      "props": {
+        "at": "(1,24)",
+        "rot": "90"
+      },
+      "props_raw": {
+        "at": "(1,24)",
+        "rot": "90"
+      }
+    },
+    {
+      "ref": "CR-1",
+      "at": [
+        18,
+        -8
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(18,-8)"
+      },
+      "props_raw": {
+        "at": "(18,-8)"
+      }
+    },
+    {
+      "ref": "LI-3",
+      "at": [
+        12,
+        -8
+      ],
+      "rot": 90,
+      "pin": false,
+      "props": {
+        "at": "(12,-8)",
+        "rot": "90"
+      },
+      "props_raw": {
+        "at": "(12,-8)",
+        "rot": "90"
+      }
+    }
+  ],
+  "routes": [
+    {
+      "a": {
+        "ref": "VCR-11",
+        "port": "a"
+      },
+      "b": {
+        "ref": "BD-3",
+        "port": "in"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          14,
+          10
+        ],
+        [
+          12,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "BD-3",
+        "port": "out"
+      },
+      "b": {
+        "ref": "VCR-12",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          10,
+          10
+        ],
+        [
+          8,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-12",
+        "port": "b"
+      },
+      "b": {
+        "ref": "ATM-3",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          6,
+          10
+        ],
+        [
+          3,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-11",
+        "port": "c"
+      },
+      "b": {
+        "ref": "TE-6",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          15,
+          11
+        ],
+        [
+          15,
+          15
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "TE-6",
+        "port": "b"
+      },
+      "b": {
+        "ref": "XB-2",
+        "port": "out"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          15,
+          17
+        ],
+        [
+          15,
+          21
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XB-2",
+        "port": "base"
+      },
+      "b": {
+        "ref": "MNPT-2",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          15,
+          27
+        ],
+        [
+          15,
+          30
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-11",
+        "port": "b"
+      },
+      "b": {
+        "ref": "TE-5",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          16,
+          10
+        ],
+        [
+          18,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "TE-5",
+        "port": "b"
+      },
+      "b": {
+        "ref": "AV-1",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          20,
+          10
+        ],
+        [
+          22,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "AV-1",
+        "port": "b"
+      },
+      "b": {
+        "ref": "PV-2",
+        "port": "b"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          26,
+          10
+        ],
+        [
+          28,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "PV-2",
+        "port": "a"
+      },
+      "b": {
+        "ref": "XV-7",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          32,
+          10
+        ],
+        [
+          34,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XV-7",
+        "port": "b"
+      },
+      "b": {
+        "ref": "VCR-8",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          38,
+          10
+        ],
+        [
+          42,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-8",
+        "port": "d"
+      },
+      "b": {
+        "ref": "XV-5",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          43,
+          9
+        ],
+        [
+          43,
+          7
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XV-5",
+        "port": "b"
+      },
+      "b": {
+        "ref": "T-10",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          43,
+          3
+        ],
+        [
+          43,
+          -1
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "T-10",
+        "port": "c"
+      },
+      "b": {
+        "ref": "PI-4",
+        "port": "p"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          44,
+          -2
+        ],
+        [
+          47,
+          -2
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "T-10",
+        "port": "b"
+      },
+      "b": {
+        "ref": "T-9",
+        "port": "b"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          43,
+          -3
+        ],
+        [
+          43,
+          -7
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "T-9",
+        "port": "a"
+      },
+      "b": {
+        "ref": "VCR-9",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          43,
+          -9
+        ],
+        [
+          43,
+          -14
+        ],
+        [
+          47,
+          -14
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-9",
+        "port": "b"
+      },
+      "b": {
+        "ref": "BD-2",
+        "port": "in"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          49,
+          -14
+        ],
+        [
+          51,
+          -14
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "BD-2",
+        "port": "out"
+      },
+      "b": {
+        "ref": "VCR-10",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          53,
+          -14
+        ],
+        [
+          55,
+          -14
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-10",
+        "port": "b"
+      },
+      "b": {
+        "ref": "ATM-2",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          57,
+          -14
+        ],
+        [
+          60,
+          -14
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "T-9",
+        "port": "c"
+      },
+      "b": {
+        "ref": "XV-9",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          42,
+          -8
+        ],
+        [
+          40,
+          -8
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XV-9",
+        "port": "b"
+      },
+      "b": {
+        "ref": "SC-1",
+        "port": "in"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          36,
+          -8
+        ],
+        [
+          33,
+          -8
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-8",
+        "port": "b"
+      },
+      "b": {
+        "ref": "XV-6",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          44,
+          10
+        ],
+        [
+          49,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XV-6",
+        "port": "b"
+      },
+      "b": {
+        "ref": "VCR-5",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          53,
+          10
+        ],
+        [
+          58,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-5",
+        "port": "b"
+      },
+      "b": {
+        "ref": "TE-2",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          60,
+          10
+        ],
+        [
+          62,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "TE-2",
+        "port": "b"
+      },
+      "b": {
+        "ref": "AV-3",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          64,
+          10
+        ],
+        [
+          66,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "AV-3",
+        "port": "b"
+      },
+      "b": {
+        "ref": "XV-2",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          70,
+          10
+        ],
+        [
+          72,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XV-2",
+        "port": "b"
+      },
+      "b": {
+        "ref": "VCR-3",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          76,
+          10
+        ],
+        [
+          78,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-3",
+        "port": "d"
+      },
+      "b": {
+        "ref": "PI-1",
+        "port": "p"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          79,
+          9
+        ],
+        [
+          79,
+          7
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XB-3",
+        "port": "out"
+      },
+      "b": {
+        "ref": "XV-11",
+        "port": "b"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          86,
+          -2
+        ],
+        [
+          86,
+          -3
+        ],
+        [
+          93,
+          -3
+        ],
+        [
+          93,
+          -2
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XV-11",
+        "port": "a"
+      },
+      "b": {
+        "ref": "RG-1",
+        "port": "in"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          93,
+          2
+        ],
+        [
+          93,
+          4
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "RG-1",
+        "port": "out"
+      },
+      "b": {
+        "ref": "XV-10",
+        "port": "b"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          93,
+          6
+        ],
+        [
+          93,
+          10
+        ],
+        [
+          91,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XV-10",
+        "port": "a"
+      },
+      "b": {
+        "ref": "VCR-4",
+        "port": "b"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          87,
+          10
+        ],
+        [
+          85,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-4",
+        "port": "a"
+      },
+      "b": {
+        "ref": "VCR-3",
+        "port": "b"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          83,
+          10
+        ],
+        [
+          80,
+          10
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-3",
+        "port": "c"
+      },
+      "b": {
+        "ref": "XV-1",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          79,
+          11
+        ],
+        [
+          79,
+          15
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XV-1",
+        "port": "b"
+      },
+      "b": {
+        "ref": "VCR-1",
+        "port": "b"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          79,
+          19
+        ],
+        [
+          79,
+          24
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-1",
+        "port": "c"
+      },
+      "b": {
+        "ref": "BD-1",
+        "port": "in"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          80,
+          25
+        ],
+        [
+          83,
+          25
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "BD-1",
+        "port": "out"
+      },
+      "b": {
+        "ref": "VCR-2",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          85,
+          25
+        ],
+        [
+          87,
+          25
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-2",
+        "port": "b"
+      },
+      "b": {
+        "ref": "ATM-1",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          89,
+          25
+        ],
+        [
+          94,
+          25
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-1",
+        "port": "a"
+      },
+      "b": {
+        "ref": "TE-1",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          79,
+          26
+        ],
+        [
+          79,
+          29
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "TE-1",
+        "port": "b"
+      },
+      "b": {
+        "ref": "XB-1",
+        "port": "out"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          79,
+          31
+        ],
+        [
+          79,
+          35
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XB-1",
+        "port": "base"
+      },
+      "b": {
+        "ref": "MNPT-1",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          79,
+          41
+        ],
+        [
+          79,
+          44
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-5",
+        "port": "c"
+      },
+      "b": {
+        "ref": "VCR-6",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          59,
+          11
+        ],
+        [
+          59,
+          13
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-6",
+        "port": "b"
+      },
+      "b": {
+        "ref": "PV-1",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          59,
+          15
+        ],
+        [
+          59,
+          17
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "PV-1",
+        "port": "b"
+      },
+      "b": {
+        "ref": "XV-3",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          59,
+          21
+        ],
+        [
+          59,
+          23
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XV-3",
+        "port": "b"
+      },
+      "b": {
+        "ref": "G-1",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          59,
+          27
+        ],
+        [
+          59,
+          29
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "G-1",
+        "port": "b"
+      },
+      "b": {
+        "ref": "XV-4",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          59,
+          33
+        ],
+        [
+          59,
+          35
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XV-4",
+        "port": "b"
+      },
+      "b": {
+        "ref": "TE-3",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          59,
+          39
+        ],
+        [
+          59,
+          41
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "TE-3",
+        "port": "b"
+      },
+      "b": {
+        "ref": "VCR-7",
+        "port": "b"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          59,
+          43
+        ],
+        [
+          59,
+          45
+        ],
+        [
+          44,
+          45
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-8",
+        "port": "c"
+      },
+      "b": {
+        "ref": "TE-4",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          43,
+          11
+        ],
+        [
+          43,
+          23
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "TE-4",
+        "port": "b"
+      },
+      "b": {
+        "ref": "AV-2",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          43,
+          25
+        ],
+        [
+          43,
+          34
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "AV-2",
+        "port": "b"
+      },
+      "b": {
+        "ref": "VCR-7",
+        "port": "d"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          43,
+          38
+        ],
+        [
+          43,
+          44
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-7",
+        "port": "c"
+      },
+      "b": {
+        "ref": "PI-2",
+        "port": "p"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          43,
+          46
+        ],
+        [
+          43,
+          49
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VCR-7",
+        "port": "a"
+      },
+      "b": {
+        "ref": "CF-1",
+        "port": "vcr"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          42,
+          45
+        ],
+        [
+          39,
+          45
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "CF-1",
+        "port": "cf"
+      },
+      "b": {
+        "ref": "CF-2",
+        "port": "b"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          37,
+          45
+        ],
+        [
+          34,
+          45
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "CF-2",
+        "port": "c"
+      },
+      "b": {
+        "ref": "PI-3",
+        "port": "p"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          33,
+          46
+        ],
+        [
+          33,
+          49
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "CF-2",
+        "port": "a"
+      },
+      "b": {
+        "ref": "CF-3",
+        "port": "b"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          32,
+          45
+        ],
+        [
+          28,
+          45
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "CF-3",
+        "port": "c"
+      },
+      "b": {
+        "ref": "AI-3",
+        "port": "p"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          27,
+          46
+        ],
+        [
+          27,
+          49
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "CF-3",
+        "port": "a"
+      },
+      "b": {
+        "ref": "XV-8",
+        "port": "b"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          26,
+          45
+        ],
+        [
+          21,
+          45
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XV-8",
+        "port": "a"
+      },
+      "b": {
+        "ref": "CF-4",
+        "port": "b"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          17,
+          45
+        ],
+        [
+          13,
+          45
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "CF-4",
+        "port": "a"
+      },
+      "b": {
+        "ref": "VP-2",
+        "port": "in"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          11,
+          45
+        ],
+        [
+          8,
+          45
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VP-2",
+        "port": "out"
+      },
+      "b": {
+        "ref": "VP-1",
+        "port": "in"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          4,
+          45
+        ],
+        [
+          1,
+          45
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VP-1",
+        "port": "out"
+      },
+      "b": {
+        "ref": "ATM-4",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          -3,
+          45
+        ],
+        [
+          -6,
+          45
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "DW-1",
+        "port": "out"
+      },
+      "b": {
+        "ref": "X-4",
+        "port": "b"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          14,
+          58
+        ],
+        [
+          9,
+          58
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "X-4",
+        "port": "c"
+      },
+      "b": {
+        "ref": "SV-1",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          8,
+          59
+        ],
+        [
+          8,
+          64
+        ],
+        [
+          13,
+          64
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "X-4",
+        "port": "d"
+      },
+      "b": {
+        "ref": "SV-2",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          8,
+          57
+        ],
+        [
+          8,
+          52
+        ],
+        [
+          3,
+          52
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "X-4",
+        "port": "a"
+      },
+      "b": {
+        "ref": "SV-3",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          7,
+          58
+        ],
+        [
+          3,
+          58
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "SV-1",
+        "port": "b"
+      },
+      "b": {
+        "ref": "JK-1",
+        "port": "in"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          17,
+          64
+        ],
+        [
+          71,
+          64
+        ],
+        [
+          71,
+          41
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "SV-2",
+        "port": "b"
+      },
+      "b": {
+        "ref": "JK-2",
+        "port": "in"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          -1,
+          52
+        ],
+        [
+          -13,
+          52
+        ],
+        [
+          -13,
+          39
+        ],
+        [
+          7,
+          39
+        ],
+        [
+          7,
+          27
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "SV-3",
+        "port": "b"
+      },
+      "b": {
+        "ref": "CR-1",
+        "port": "in"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          -1,
+          58
+        ],
+        [
+          -16,
+          58
+        ],
+        [
+          -16,
+          -2
+        ],
+        [
+          18,
+          -2
+        ],
+        [
+          18,
+          -5
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "SC-1",
+        "port": "t1"
+      },
+      "b": {
+        "ref": "TI-1",
+        "port": "p"
+      },
+      "kind": "signal",
+      "points": [
+        [
+          28,
+          -12
+        ],
+        [
+          28,
+          -14
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "SC-1",
+        "port": "t2"
+      },
+      "b": {
+        "ref": "TI-2",
+        "port": "p"
+      },
+      "kind": "signal",
+      "points": [
+        [
+          30,
+          -12
+        ],
+        [
+          30,
+          -17
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "SC-1",
+        "port": "t3"
+      },
+      "b": {
+        "ref": "TI-3",
+        "port": "p"
+      },
+      "kind": "signal",
+      "points": [
+        [
+          32,
+          -12
+        ],
+        [
+          32,
+          -14
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "JK-1",
+        "port": "level"
+      },
+      "b": {
+        "ref": "LI-1",
+        "port": "p"
+      },
+      "kind": "signal",
+      "points": [
+        [
+          69,
+          38
+        ],
+        [
+          66,
+          38
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "JK-2",
+        "port": "level"
+      },
+      "b": {
+        "ref": "LI-2",
+        "port": "p"
+      },
+      "kind": "signal",
+      "points": [
+        [
+          5,
+          24
+        ],
+        [
+          2,
+          24
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "CR-1",
+        "port": "level"
+      },
+      "b": {
+        "ref": "LI-3",
+        "port": "p"
+      },
+      "kind": "signal",
+      "points": [
+        [
+          16,
+          -8
+        ],
+        [
+          13,
+          -8
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "HTR-1",
+        "port": "heat"
+      },
+      "b": {
+        "ref": "SC-1",
+        "port": "h1"
+      },
+      "kind": "thermal",
+      "points": [
+        [
+          25,
+          0
+        ],
+        [
+          28,
+          0
+        ],
+        [
+          28,
+          -4
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "HTR-2",
+        "port": "heat"
+      },
+      "b": {
+        "ref": "SC-1",
+        "port": "h2"
+      },
+      "kind": "thermal",
+      "points": [
+        [
+          30,
+          2
+        ],
+        [
+          30,
+          -4
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "HTR-3",
+        "port": "heat"
+      },
+      "b": {
+        "ref": "SC-1",
+        "port": "h3"
+      },
+      "kind": "thermal",
+      "points": [
+        [
+          35,
+          0
+        ],
+        [
+          32,
+          0
+        ],
+        [
+          32,
+          -4
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "SC-1",
+        "port": "cold"
+      },
+      "b": {
+        "ref": "CR-1",
+        "port": "cold"
+      },
+      "kind": "thermal",
+      "points": [
+        [
+          27,
+          -8
+        ],
+        [
+          20,
+          -8
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XB-1",
+        "port": "wall"
+      },
+      "b": {
+        "ref": "JK-1",
+        "port": "cold"
+      },
+      "kind": "thermal",
+      "points": [
+        [
+          78,
+          38
+        ],
+        [
+          73,
+          38
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XB-2",
+        "port": "wall"
+      },
+      "b": {
+        "ref": "JK-2",
+        "port": "cold"
+      },
+      "kind": "thermal",
+      "points": [
+        [
+          14,
+          24
+        ],
+        [
+          9,
+          24
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    }
+  ],
+  "nodes": [
+    {
+      "ref": "ATM-3",
+      "port": "a",
+      "at": [
+        3,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-12",
+      "port": "a",
+      "at": [
+        8,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-12",
+      "port": "b",
+      "at": [
+        6,
+        10
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "BD-3",
+      "port": "in",
+      "at": [
+        12,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "in",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "BD-3",
+      "port": "out",
+      "at": [
+        10,
+        10
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "out",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-11",
+      "port": "a",
+      "at": [
+        14,
+        10
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-11",
+      "port": "b",
+      "at": [
+        16,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-11",
+      "port": "c",
+      "at": [
+        15,
+        11
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "TE-6",
+      "port": "a",
+      "at": [
+        15,
+        15
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "TE-6",
+      "port": "b",
+      "at": [
+        15,
+        17
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XB-2",
+      "port": "out",
+      "at": [
+        15,
+        21
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XB-2",
+      "port": "base",
+      "at": [
+        15,
+        27
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XB-2",
+      "port": "wall",
+      "at": [
+        14,
+        24
+      ],
+      "dir": 180,
+      "kind": "thermal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "MNPT-2",
+      "port": "a",
+      "at": [
+        15,
+        30
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "TE-5",
+      "port": "a",
+      "at": [
+        18,
+        10
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "TE-5",
+      "port": "b",
+      "at": [
+        20,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "AV-1",
+      "port": "a",
+      "at": [
+        22,
+        10
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "AV-1",
+      "port": "b",
+      "at": [
+        26,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "AV-1",
+      "port": "air",
+      "at": [
+        24,
+        9
+      ],
+      "dir": 90,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "PV-2",
+      "port": "a",
+      "at": [
+        32,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "PV-2",
+      "port": "b",
+      "at": [
+        28,
+        10
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-7",
+      "port": "a",
+      "at": [
+        34,
+        10
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-7",
+      "port": "b",
+      "at": [
+        38,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-8",
+      "port": "a",
+      "at": [
+        42,
+        10
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-8",
+      "port": "b",
+      "at": [
+        44,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-8",
+      "port": "c",
+      "at": [
+        43,
+        11
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-8",
+      "port": "d",
+      "at": [
+        43,
+        9
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-5",
+      "port": "a",
+      "at": [
+        43,
+        7
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-5",
+      "port": "b",
+      "at": [
+        43,
+        3
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "T-10",
+      "port": "a",
+      "at": [
+        43,
+        -1
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "T-10",
+      "port": "b",
+      "at": [
+        43,
+        -3
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "T-10",
+      "port": "c",
+      "at": [
+        44,
+        -2
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "PI-4",
+      "port": "p",
+      "at": [
+        47,
+        -2
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "T-9",
+      "port": "a",
+      "at": [
+        43,
+        -9
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "T-9",
+      "port": "b",
+      "at": [
+        43,
+        -7
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "T-9",
+      "port": "c",
+      "at": [
+        42,
+        -8
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-9",
+      "port": "a",
+      "at": [
+        47,
+        -14
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-9",
+      "port": "b",
+      "at": [
+        49,
+        -14
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "BD-2",
+      "port": "in",
+      "at": [
+        51,
+        -14
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "in",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "BD-2",
+      "port": "out",
+      "at": [
+        53,
+        -14
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "out",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-10",
+      "port": "a",
+      "at": [
+        55,
+        -14
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-10",
+      "port": "b",
+      "at": [
+        57,
+        -14
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "ATM-2",
+      "port": "a",
+      "at": [
+        60,
+        -14
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-9",
+      "port": "a",
+      "at": [
+        40,
+        -8
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-9",
+      "port": "b",
+      "at": [
+        36,
+        -8
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "SC-1",
+      "port": "in",
+      "at": [
+        33,
+        -8
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "SC-1",
+      "port": "cold",
+      "at": [
+        27,
+        -8
+      ],
+      "dir": 180,
+      "kind": "thermal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "SC-1",
+      "port": "t1",
+      "at": [
+        28,
+        -12
+      ],
+      "dir": 90,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "SC-1",
+      "port": "t2",
+      "at": [
+        30,
+        -12
+      ],
+      "dir": 90,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "SC-1",
+      "port": "t3",
+      "at": [
+        32,
+        -12
+      ],
+      "dir": 90,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "SC-1",
+      "port": "h1",
+      "at": [
+        28,
+        -4
+      ],
+      "dir": 270,
+      "kind": "thermal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "SC-1",
+      "port": "h2",
+      "at": [
+        30,
+        -4
+      ],
+      "dir": 270,
+      "kind": "thermal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "SC-1",
+      "port": "h3",
+      "at": [
+        32,
+        -4
+      ],
+      "dir": 270,
+      "kind": "thermal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "TI-1",
+      "port": "p",
+      "at": [
+        28,
+        -14
+      ],
+      "dir": 270,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "TI-2",
+      "port": "p",
+      "at": [
+        30,
+        -17
+      ],
+      "dir": 270,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "TI-3",
+      "port": "p",
+      "at": [
+        32,
+        -14
+      ],
+      "dir": 270,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "HTR-1",
+      "port": "heat",
+      "at": [
+        25,
+        0
+      ],
+      "dir": 0,
+      "kind": "thermal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "HTR-1",
+      "port": "pwr",
+      "at": [
+        24,
+        -2
+      ],
+      "dir": 90,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "HTR-1",
+      "port": "ret",
+      "at": [
+        24,
+        2
+      ],
+      "dir": 270,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "HTR-2",
+      "port": "heat",
+      "at": [
+        30,
+        2
+      ],
+      "dir": 90,
+      "kind": "thermal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "HTR-2",
+      "port": "pwr",
+      "at": [
+        28,
+        3
+      ],
+      "dir": 180,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "HTR-2",
+      "port": "ret",
+      "at": [
+        32,
+        3
+      ],
+      "dir": 0,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "HTR-3",
+      "port": "heat",
+      "at": [
+        35,
+        0
+      ],
+      "dir": 180,
+      "kind": "thermal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "HTR-3",
+      "port": "pwr",
+      "at": [
+        36,
+        2
+      ],
+      "dir": 270,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "HTR-3",
+      "port": "ret",
+      "at": [
+        36,
+        -2
+      ],
+      "dir": 90,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "XV-6",
+      "port": "a",
+      "at": [
+        49,
+        10
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-6",
+      "port": "b",
+      "at": [
+        53,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-5",
+      "port": "a",
+      "at": [
+        58,
+        10
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-5",
+      "port": "b",
+      "at": [
+        60,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-5",
+      "port": "c",
+      "at": [
+        59,
+        11
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "TE-2",
+      "port": "a",
+      "at": [
+        62,
+        10
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "TE-2",
+      "port": "b",
+      "at": [
+        64,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "AV-3",
+      "port": "a",
+      "at": [
+        66,
+        10
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "AV-3",
+      "port": "b",
+      "at": [
+        70,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "AV-3",
+      "port": "air",
+      "at": [
+        68,
+        9
+      ],
+      "dir": 90,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "XV-2",
+      "port": "a",
+      "at": [
+        72,
+        10
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-2",
+      "port": "b",
+      "at": [
+        76,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-3",
+      "port": "a",
+      "at": [
+        78,
+        10
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-3",
+      "port": "b",
+      "at": [
+        80,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-3",
+      "port": "c",
+      "at": [
+        79,
+        11
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-3",
+      "port": "d",
+      "at": [
+        79,
+        9
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "PI-1",
+      "port": "p",
+      "at": [
+        79,
+        7
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-4",
+      "port": "a",
+      "at": [
+        83,
+        10
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-4",
+      "port": "b",
+      "at": [
+        85,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-10",
+      "port": "a",
+      "at": [
+        87,
+        10
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-10",
+      "port": "b",
+      "at": [
+        91,
+        10
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "RG-1",
+      "port": "in",
+      "at": [
+        93,
+        4
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "in",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "RG-1",
+      "port": "out",
+      "at": [
+        93,
+        6
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "out",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-11",
+      "port": "a",
+      "at": [
+        93,
+        2
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-11",
+      "port": "b",
+      "at": [
+        93,
+        -2
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XB-3",
+      "port": "out",
+      "at": [
+        86,
+        -2
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XB-3",
+      "port": "base",
+      "at": [
+        86,
+        4
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "XB-3",
+      "port": "wall",
+      "at": [
+        85,
+        1
+      ],
+      "dir": 180,
+      "kind": "thermal",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "XV-1",
+      "port": "a",
+      "at": [
+        79,
+        15
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-1",
+      "port": "b",
+      "at": [
+        79,
+        19
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-1",
+      "port": "a",
+      "at": [
+        79,
+        26
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-1",
+      "port": "b",
+      "at": [
+        79,
+        24
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-1",
+      "port": "c",
+      "at": [
+        80,
+        25
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "BD-1",
+      "port": "in",
+      "at": [
+        83,
+        25
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "in",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "BD-1",
+      "port": "out",
+      "at": [
+        85,
+        25
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "out",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-2",
+      "port": "a",
+      "at": [
+        87,
+        25
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-2",
+      "port": "b",
+      "at": [
+        89,
+        25
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "ATM-1",
+      "port": "a",
+      "at": [
+        94,
+        25
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "TE-1",
+      "port": "a",
+      "at": [
+        79,
+        29
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "TE-1",
+      "port": "b",
+      "at": [
+        79,
+        31
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XB-1",
+      "port": "out",
+      "at": [
+        79,
+        35
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XB-1",
+      "port": "base",
+      "at": [
+        79,
+        41
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XB-1",
+      "port": "wall",
+      "at": [
+        78,
+        38
+      ],
+      "dir": 180,
+      "kind": "thermal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "MNPT-1",
+      "port": "a",
+      "at": [
+        79,
+        44
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-6",
+      "port": "a",
+      "at": [
+        59,
+        13
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-6",
+      "port": "b",
+      "at": [
+        59,
+        15
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "PV-1",
+      "port": "a",
+      "at": [
+        59,
+        17
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "PV-1",
+      "port": "b",
+      "at": [
+        59,
+        21
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-3",
+      "port": "a",
+      "at": [
+        59,
+        23
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-3",
+      "port": "b",
+      "at": [
+        59,
+        27
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "G-1",
+      "port": "a",
+      "at": [
+        59,
+        29
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "G-1",
+      "port": "b",
+      "at": [
+        59,
+        33
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-4",
+      "port": "a",
+      "at": [
+        59,
+        35
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-4",
+      "port": "b",
+      "at": [
+        59,
+        39
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "TE-3",
+      "port": "a",
+      "at": [
+        59,
+        41
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "TE-3",
+      "port": "b",
+      "at": [
+        59,
+        43
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "TE-4",
+      "port": "a",
+      "at": [
+        43,
+        23
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "TE-4",
+      "port": "b",
+      "at": [
+        43,
+        25
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "AV-2",
+      "port": "a",
+      "at": [
+        43,
+        34
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "AV-2",
+      "port": "b",
+      "at": [
+        43,
+        38
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "AV-2",
+      "port": "air",
+      "at": [
+        44,
+        36
+      ],
+      "dir": 0,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "VCR-7",
+      "port": "a",
+      "at": [
+        42,
+        45
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-7",
+      "port": "b",
+      "at": [
+        44,
+        45
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-7",
+      "port": "c",
+      "at": [
+        43,
+        46
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-7",
+      "port": "d",
+      "at": [
+        43,
+        44
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "PI-2",
+      "port": "p",
+      "at": [
+        43,
+        49
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "CF-1",
+      "port": "cf",
+      "at": [
+        37,
+        45
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "CF-1",
+      "port": "vcr",
+      "at": [
+        39,
+        45
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "CF-2",
+      "port": "a",
+      "at": [
+        32,
+        45
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "CF-2",
+      "port": "b",
+      "at": [
+        34,
+        45
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "CF-2",
+      "port": "c",
+      "at": [
+        33,
+        46
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "PI-3",
+      "port": "p",
+      "at": [
+        33,
+        49
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "CF-3",
+      "port": "a",
+      "at": [
+        26,
+        45
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "CF-3",
+      "port": "b",
+      "at": [
+        28,
+        45
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "CF-3",
+      "port": "c",
+      "at": [
+        27,
+        46
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "AI-3",
+      "port": "p",
+      "at": [
+        27,
+        49
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-8",
+      "port": "a",
+      "at": [
+        17,
+        45
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-8",
+      "port": "b",
+      "at": [
+        21,
+        45
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "CF-4",
+      "port": "a",
+      "at": [
+        11,
+        45
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "CF-4",
+      "port": "b",
+      "at": [
+        13,
+        45
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VP-2",
+      "port": "in",
+      "at": [
+        8,
+        45
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "in",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VP-2",
+      "port": "out",
+      "at": [
+        4,
+        45
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "out",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VP-1",
+      "port": "in",
+      "at": [
+        1,
+        45
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "in",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VP-1",
+      "port": "out",
+      "at": [
+        -3,
+        45
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "out",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "ATM-4",
+      "port": "a",
+      "at": [
+        -6,
+        45
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "DW-1",
+      "port": "out",
+      "at": [
+        14,
+        58
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "DW-1",
+      "port": "vent",
+      "at": [
+        17,
+        55
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "X-4",
+      "port": "a",
+      "at": [
+        7,
+        58
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "X-4",
+      "port": "b",
+      "at": [
+        9,
+        58
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "X-4",
+      "port": "c",
+      "at": [
+        8,
+        59
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "X-4",
+      "port": "d",
+      "at": [
+        8,
+        57
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "SV-1",
+      "port": "a",
+      "at": [
+        13,
+        64
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "SV-1",
+      "port": "b",
+      "at": [
+        17,
+        64
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "SV-1",
+      "port": "coil",
+      "at": [
+        15,
+        63
+      ],
+      "dir": 90,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "SV-2",
+      "port": "a",
+      "at": [
+        3,
+        52
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "SV-2",
+      "port": "b",
+      "at": [
+        -1,
+        52
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "SV-2",
+      "port": "coil",
+      "at": [
+        1,
+        53
+      ],
+      "dir": 270,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "SV-3",
+      "port": "a",
+      "at": [
+        3,
+        58
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "SV-3",
+      "port": "b",
+      "at": [
+        -1,
+        58
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "SV-3",
+      "port": "coil",
+      "at": [
+        1,
+        59
+      ],
+      "dir": 270,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "JK-1",
+      "port": "in",
+      "at": [
+        71,
+        41
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "JK-1",
+      "port": "vent",
+      "at": [
+        71,
+        35
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "JK-1",
+      "port": "cold",
+      "at": [
+        73,
+        38
+      ],
+      "dir": 0,
+      "kind": "thermal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "JK-1",
+      "port": "level",
+      "at": [
+        69,
+        38
+      ],
+      "dir": 180,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "LI-1",
+      "port": "p",
+      "at": [
+        66,
+        38
+      ],
+      "dir": 0,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "JK-2",
+      "port": "in",
+      "at": [
+        7,
+        27
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "JK-2",
+      "port": "vent",
+      "at": [
+        7,
+        21
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "JK-2",
+      "port": "cold",
+      "at": [
+        9,
+        24
+      ],
+      "dir": 0,
+      "kind": "thermal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "JK-2",
+      "port": "level",
+      "at": [
+        5,
+        24
+      ],
+      "dir": 180,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "LI-2",
+      "port": "p",
+      "at": [
+        2,
+        24
+      ],
+      "dir": 0,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "CR-1",
+      "port": "in",
+      "at": [
+        18,
+        -5
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "CR-1",
+      "port": "vent",
+      "at": [
+        18,
+        -11
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": false
+    },
+    {
+      "ref": "CR-1",
+      "port": "cold",
+      "at": [
+        20,
+        -8
+      ],
+      "dir": 0,
+      "kind": "thermal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "CR-1",
+      "port": "level",
+      "at": [
+        16,
+        -8
+      ],
+      "dir": 180,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "LI-3",
+      "port": "p",
+      "at": [
+        13,
+        -8
+      ],
+      "dir": 0,
+      "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    }
+  ]
+}

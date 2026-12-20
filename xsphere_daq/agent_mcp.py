@@ -44,6 +44,9 @@ import urllib.request
 
 PANEL = os.environ.get("XSPHERE_PANEL_URL", "http://127.0.0.1:8000").rstrip("/")
 API = PANEL + "/experiment/api"
+# The gas page's API (xsphere_daq/gasnet/web.py): mounted by the panel at /gasnet, or run on its
+# own (python -m xsphere_daq.gasnet serve --port 8020) with this pointed at it.
+GAS = os.environ.get("XSPHERE_GASNET_URL", PANEL + "/gasnet").rstrip("/")
 TIMEOUT = float(os.environ.get("XSPHERE_MCP_TIMEOUT", "30"))
 VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
@@ -800,6 +803,141 @@ def t_registers(args):
     return [_text("\n".join(lines))]
 
 
+# ------------------------------------------------------------ gas handling --
+def _gas(method: str, path: str, body=None, timeout: float = TIMEOUT):
+    url = GAS + "/api/" + path
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers={"Accept": "application/json",
+                                          **({"Content-Type": "application/json"} if data else {})})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8") or "null")
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = json.loads(exc.read().decode("utf-8")).get("detail")
+        except Exception:
+            detail = exc.reason
+        if exc.code == 404 and path in ("live", "forecast"):
+            raise ToolError(f"the gas page is not at {GAS}: a panel started before 2026-12-20 "
+                            f"has none until it restarts (or run python -m xsphere_daq.gasnet "
+                            f"serve --port 8020 and set XSPHERE_GASNET_URL)")
+        raise ToolError(f"gas page: HTTP {exc.code}: {detail}")
+    except urllib.error.URLError as exc:
+        raise ToolError(f"cannot reach the gas page at {GAS} ({exc.reason})")
+
+
+def _p(mbar) -> str:
+    if mbar is None:
+        return "?"
+    if mbar >= 1000:
+        return f"{mbar / 1000:.2f} bar"
+    if mbar >= 1:
+        return f"{mbar:.1f} mbar"
+    return f"{mbar:.1e} mbar"
+
+
+def t_gas_state(args):
+    g = _gas("GET", "live")
+    slow = g.get("slow") or {}
+    v, tags, src, hand = g["view"], g["tags"], g["source"], g.get("hand") or {}
+    L = [f"Gas handling on the P&ID ({v.get('gas')}), {g.get('utc')}: the registers, plus what a "
+         f"person set for the parts nobody reads, run through the gas model. Slow control "
+         + ("ok" if slow.get("ok") else f"NOT OK: {slow.get('error')}") + ".",
+         "Each part: state [where it came from]. 'register' is read live; 'hand' a person set "
+         "on the gas page (it can be stale: ask if it matters); 'assumed' nobody knows."]
+    L.append("\nVALVES, PUMPS, DISKS")
+    for row in sorted(src, key=lambda r: (r.split("-")[0], int(r.split("-")[1]) if r.split("-")[-1].isdigit() else 0)):
+        k = row.split("-")[0]
+        if k not in ("XV", "AV", "SV", "PV", "BD", "VP", "RG"):
+            continue
+        t = tags.get(row) or {}
+        extra = ""
+        if ("valve" in str(t.get("kind", "")) and t.get("commanded") and t.get("state")
+                and t["commanded"] != t["state"]):
+            extra = f" (commanded {t['commanded']}!)"
+        if t.get("register"):
+            extra += f" {t['register']}"
+        if row in hand:
+            extra += f" set {hand[row].get('utc', '')}"
+        L.append(f"  {row}: {src[row]['text']} [{src[row]['source']}]{extra}")
+    L.append("\nSENSORS (live)")
+    for r, t in sorted(tags.items()):
+        if t.get("kind") == "gauge":
+            L.append(f"  {r}: {_p(t.get('value'))} ({t.get('register')}, {t.get('freshness')})")
+        elif t.get("kind") == "thermometer":
+            L.append(f"  {r}: {t.get('value')} K, {t.get('where')} ({t.get('register')})")
+        elif t.get("kind") == "level":
+            L.append(f"  {r} on {t.get('vessel')}: {t.get('text')}")
+        elif t.get("kind") == "heater":
+            L.append(f"  {r}: setpoint {t.get('commanded')}, output {t.get('output')}%, "
+                     f"{t.get('power_w')} W ({t.get('where')})")
+        elif t.get("kind") == "turbo":
+            L.append(f"  {r} (gas-handling turbo): {t.get('text')}; commanded {t.get('commanded')}"
+                     + (f"; last error {t['last_error']}" if t.get("last_error") else ""))
+    for x in g.get("extras") or []:
+        L.append(f"  {x.get('id')} (not on the netlist): "
+                 + (x.get("text") or f"{x.get('value')} {x.get('unit', '')}"))
+    L.append("\nWHERE THE XENON IS (the model's view)")
+    for z in sorted(v["zones"], key=lambda z: -z["gas_mmol"]):
+        if z["res"] or z["gas_mmol"] < 0.05:
+            continue
+        zs = (g.get("zones") or {}).get(z["label"], {})
+        how = {"register": f"from {zs.get('by')}", "hand": "as set by hand",
+               "assumed": "nobody knows: assumed"}.get(zs.get("source"), "")
+        line = f"  {z['label']}: {_p(z['P'])}, {z['gas_mmol']:.1f} mmol ({how})"
+        if z["cond_mmol"] > 0.05:
+            line += f", {z['cond_mmol']:.1f} mmol {z['phase']} at {', '.join(z['cond_at'])}"
+        L.append(line)
+    for c in g.get("checks") or []:
+        L.append(f"\nCHECK: {c['text']}")
+    bad = [w for w in v.get("warm_check") or [] if not w.get("ok")
+           and w["warm_mbar"] > 1.05 * w["now_mbar"] + 5]
+    for w in bad:
+        L.append(f"\nIF IT ALL WARMED NOW: {w['zone']} -> {_p(w['warm_mbar'])}: {w['verdict']}")
+    if g.get("assumed"):
+        L.append(f"\nASSUMED ({len(g['assumed'])}): " + "; ".join(g["assumed"]))
+    return [_text("\n".join(L))]
+
+
+def t_gas_forecast(args):
+    acts = args.get("actions") or []
+    body = {"actions": acts, "horizon_min": float(args.get("horizon_min") or 60)}
+    r = _gas("POST", "forecast", body, timeout=max(TIMEOUT, 120))
+    L = [f"Forecast over {r['horizon_s'] / 60:.0f} min from the live state (the gas model; nothing "
+         f"was sent to the rig)."]
+    for a in r.get("actions") or []:
+        L.append(f"  at {a['t_s'] / 60:.1f} min: {a['text']}")
+    L.append("WHAT CHANGES: " + ("; ".join(r["changes"]) if r.get("changes") else "nothing"))
+    ev = [e for e in r.get("events") or [] if e["kind"] in ("burst", "relief", "warning", "ln2",
+                                                           "power")]
+    if ev:
+        L.append("EVENTS: " + "; ".join(f"{e['t_s'] / 60:.1f} min {e['text']}" for e in ev))
+    bad = [w for w in r.get("warm_check") or [] if not w.get("ok")
+           and w["warm_mbar"] > 1.05 * w["now_mbar"] + 5]
+    for w in bad:
+        L.append(f"IF IT THEN ALL WARMED: {w['zone']} -> {_p(w['warm_mbar'])}: {w['verdict']}")
+    for c in r.get("checks") or []:
+        L.append(f"CHECK (the live state itself): {c['text']}")
+    rows = r.get("series") or []
+    if rows:
+        keys = [k for k in rows[0] if (k.startswith(("PI-", "P:", "cond:", "TI-", "LI-", "T:"))
+                                       or k == "lost")
+                and max(x.get(k) or 0 for x in rows) - min(x.get(k) or 0 for x in rows)
+                > 1e-3 * max(1.0, max(abs(x.get(k) or 0) for x in rows))]
+        step = max(1, len(rows) // 12)
+        pts = [{"t_min": round(x["t_s"] / 60, 1),
+                **{k: float(f"{x[k]:.4g}") for k in keys if isinstance(x.get(k), (int, float))}}
+               for x in rows[::step] + ([rows[-1]] if (len(rows) - 1) % step else [])]
+        if keys:
+            L.append("SERIES of what changed (sampled; PI/P: in mbar, TI/T: in K, LI in L of "
+                     "LN2, cond/lost in mmol): " + _json(pts))
+    if r.get("assumed"):
+        L.append(f"ASSUMED ({len(r['assumed'])}): " + "; ".join(r["assumed"]))
+    L.append("LEAVES OUT: " + " ".join(r.get("notes") or []))
+    return [_text("\n".join(L))]
+
+
 def t_system_model(args):
     q = f"?section={urllib.parse.quote(str(args['section']))}" if args.get("section") else ""
     code, r = _req("GET", "/system-model" + q, raw=True)
@@ -846,6 +984,27 @@ TOOLS = {
             "group": {"type": "string", "description": "one register group, e.g. temperature, "
                       "pressure, pid, level, valve, pneumatic, heater_supply, turbo, vacuum"},
             "brief": {"type": "boolean", "description": "values and flags only, no annotations"}}}),
+    "gas_state": (
+        t_gas_state, "The gas handling on its P&ID now: every valve, solenoid, pneumatic, pump, "
+        "burst disk and heater with its state and where that came from (a register, a person's "
+        "hand-set value on the gas page, or assumed), the live gauges and LN2 levels, both "
+        "turbos, where the gas model puts the xenon (pressures, condensate), checks of the "
+        "gauges against the valve states, and what would burst if everything warmed.",
+        {"type": "object", "properties": {}}),
+    "gas_forecast": (
+        t_gas_forecast, "What would happen if: run the gas model forward from the live state "
+        "with actions applied at given times, and get what changes, the events (LN2 arriving, "
+        "a dewar running dry, a burst disk rupturing), the warm-up check, sampled series and "
+        "every assumption. Nothing is sent to the rig. Refs are netlist tags: SV-1/2/3 (LN2 to "
+        "XB-1 / XB-2 / the cryostat), AV-1/2/3 (pneumatics), VP-2 (gas-handling turbo), HTR-1/2/3 "
+        "(heater setpoints in K, null = off), XV-n (hand valves a person turns), PV-1/2 "
+        "(needles, 0-1), or power_fail.",
+        {"type": "object", "properties": {
+            "actions": {"type": "array", "items": {"type": "object", "properties": {
+                "ref": {"type": "string"}, "value": {},
+                "at_min": {"type": "number", "description": "when, minutes from now (default 0)"}},
+                "required": ["ref"]}},
+            "horizon_min": {"type": "number", "description": "how far ahead (default 60, max 2880)"}}}),
     "rig_status": (t_rig_status, "Call first. READINESS to nebulize (with reasons), "
                    "implausible readings, vapour saturation (whether liquid is possible; dew "
                    "point, per-wall superheat), gradients, LN2, nebulizer, cameras, whether AI "

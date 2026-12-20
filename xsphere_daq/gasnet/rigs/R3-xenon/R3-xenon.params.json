@@ -1,0 +1,109 @@
+{
+  "_about": [
+    "Simulation parameters for the R3 xenon netlist (R3-xenon.psch, rev B 2026-12-20).",
+    "The netlist carries no volumes, ratings or flows; they are here, each with where it came from.",
+    "'guess' means nobody has measured it: tune it against the rig. 'inferred' means read off the",
+    "system model or the logs, not confirmed by the owner. Anything not listed uses the defaults in",
+    "model.py (python -m xsphere_daq.gasnet volumes lists which volumes are defaults)."
+  ],
+  "gas": "xenon",
+  "room_k": 296.0,
+  "landmarks": {
+    "VCR-8": "Cross A (VCR-8)",
+    "VCR-3": "Cross B (VCR-3)"
+  },
+  "components": {
+    "XB-1": {"volume": 1.0, "why": "owner 10-26: the main bottle is 1 L (Swagelok 304L-HDF4-1000)"},
+    "XB-2": {"volume": 1.0, "why": "owner 10-26: the ballast is 1 L"},
+    "XB-3": {"volume": 4.0, "why": "the 4 L backup bottle (system model 4.1); ~51 bar since the 11-28 refill"},
+    "SC-1": {"volume": 0.44,
+             "why": "cube side, cold: cube 0.172 + viewports 0.046 + nipple 0.125 + tube 0.09 L (docs/cell-model.md)",
+             "cold_offset_k": 0.0,
+             "cold_offset_note": "Lucas' rule: the coldest TI sets the pressure. The logs put condensed xenon 2-7 K below the coldest RTD at times (memory read-pressure-for-where-xenon-is); raise this to model that."},
+
+    "BD-1": {"burst_psig": 47, "why": "system model 4.1: BD1 47 psig (the owner also says 50 psi)"},
+    "BD-2": {"burst_psig": 15, "why": "chamber disk: 15 psig (N:S26 1/19/2026) or 1.5 barg (N:L26 3/7/2026); the lower is used"},
+    "BD-3": {"burst_psig": 15, "why": "guess: ballast disk rating undocumented; it blew at <= 2.3 bar abs (<= ~19 psig) on 11-05"},
+
+    "RG-1": {"setpoint_mbar": 230, "max_sccm": 100,
+             "why": "12-06: the regulator fed the frozen cell below ~230 mbar, at 3-5 mmol/min (~70-110 sccm)"},
+
+    "PV-1": {"flow_sccm_at_1bar": 100, "opening": 1.0, "why": "guess: getter-leg metering valve"},
+    "PV-2": {"flow_sccm_at_1bar": 100, "opening": 1.0, "why": "guess: the ballast needle; the owner uses it to move xenon slowly"},
+
+    "VP-2": {"speed_lps": 60, "max_inlet_mbar": 1.0, "max_foreline_mbar": 10, "open_when_off": true,
+             "register_prefix": "turbo_ghs", "on_above_hz": 600,
+             "why": "guess: TURBOVAC 90 i (~90 L/s for N2, less for xenon); a stopped turbo is an open path. Its drive reports over USB as turbo_ghs_*"},
+    "VP-1": {"speed_lps": 0.5, "ultimate_mbar": 1.0,
+             "why": "guess: diaphragm backing pump. No register: the page takes it as on while the turbo runs normally, unless you say otherwise"},
+
+    "AV-1": {"normally": "open", "register": "pneumatic_ballast",
+             "why": "inferred: the ballast pneumatic sits next to the ballast with PV2 between it and the cube (owner 10-25); NO, Y105 (system model 4.3)"},
+    "AV-2": {"normally": "closed", "register": "pneumatic_pump",
+             "why": "inferred: the pump-line pneumatic; NC, Y106 (system model 4.3)"},
+    "AV-3": {"normally": "open", "register": "pneumatic_bottle",
+             "why": "inferred: the primary-bottle-branch pneumatic; NO, Y107 (system model 4.3)"},
+
+    "SV-1": {"normally": "closed", "register": "valve_primary_xe",
+             "why": "inferred: LN2 to the primary bottle's flask = slow control's XV2-LN2 (Y102)"},
+    "SV-2": {"normally": "closed", "register": "valve_ballast",
+             "why": "inferred: LN2 to the ballast's flask = slow control's XV1-LN2 (Y101)"},
+    "SV-3": {"normally": "closed", "register": "valve_cryostat",
+             "why": "inferred: LN2 to the cryostat = slow control's XV3-LN2 (Y103)"},
+
+    "PI-1": {"range_mbar": 6895, "register": "p_primary_bottle", "why": "inferred: Setra #2 on Cross B, 0-100 psia"},
+    "PI-2": {"range_mbar": 1766, "register": "p_xe_cube", "why": "inferred: Setra #1 (the 'fill line' gauge), 0-25 psia, tops out at 1766.0"},
+    "PI-3": {"register": "vac_ghs", "ceiling_mbar": 1.0,
+             "why": "inferred: PenningVAC PTR 90 #1 on the pump line. It reads ~1.1 mbar flat whenever xenon is on the manifold, so a reading at its ceiling means 'at least 1 mbar'"},
+    "PI-4": {"range_mbar": 6895, "register": "p_chamber_setra4",
+             "why": "inferred: Setra #4, the chamber gauge, 0-100 psi (register p_chamber_setra4 since 12-20)"},
+
+    "LI-1": {"register": "level_primary_xe", "empty_v": 1.085, "full_v": 2.66,
+             "why": "inferred; empty baseline 1.085 V, full ~2.66 V (sensor map)"},
+    "LI-2": {"register": "level_ballast", "empty_v": 1.085, "full_v": 2.66, "dead_below_v": 0.05,
+             "why": "inferred; dead at 0.005 V since October, so the page asks you whether its flask holds LN2"},
+    "LI-3": {"register": "level_cryostat_probe", "empty_v": 0.93, "full_v": 2.30,
+             "why": "inferred; empty 0.75-0.93 V, full 2.30 V and up (sensor map)"},
+
+    "TI-1": {"register": "t_cube_bottom_cal", "where": "bottom wall, under the trap (LJ RTD2)",
+             "why": "inferred: TI-n is the sensor zone n's heater HTR-n is paired with; zone 1 is the bottom"},
+    "TI-2": {"register": "t_cube_top_cal", "where": "top wall (LJ RTD3)", "why": "inferred, as TI-1"},
+    "TI-3": {"register": "t_cube_nozzle_cal", "where": "Xe-tube flange by the nozzle (LJ RTD1)",
+             "why": "inferred, as TI-1"},
+    "HTR-1": {"register": "pid_bottom_setpoint", "mode_register": "pid_bottom_mode",
+              "output_register": "pid_bottom_output", "power_register": "nge_ch1_power",
+              "where": "bottom flange clamp (Zone 1, PID1, NGE ch1)", "why": "inferred: HTR1 = bottom (sensor map)"},
+    "HTR-2": {"register": "pid_top_setpoint", "mode_register": "pid_top_mode",
+              "output_register": "pid_top_output", "power_register": "nge_ch2_power",
+              "where": "top flange clamp (Zone 2, PID2, NGE ch2)", "why": "inferred: HTR2 = top (sensor map)"},
+    "HTR-3": {"register": "pid_nozzle_setpoint", "mode_register": "pid_nozzle_mode",
+              "output_register": "pid_nozzle_output", "power_register": "nge_ch3_power",
+              "where": "Xe-tube flange clamp by the nozzle (Zone 3, PID3, NGE ch3)", "why": "inferred: HTR3 = nozzle (sensor map)"},
+
+    "DW-1": {"ln2_l": 100, "why": "guess"},
+    "JK-1": {"capacity_l": 2.0, "fill_lpm": 1.0, "boiloff_lph": 0.5, "cooldown_l": 0.3, "rewarm_s": 1800, "why": "guess"},
+    "JK-2": {"capacity_l": 2.0, "fill_lpm": 1.0, "boiloff_lph": 0.5, "cooldown_l": 0.3, "rewarm_s": 1800, "why": "guess"},
+    "CR-1": {"capacity_l": 4.0, "fill_lpm": 0.5, "boiloff_lph": 2.0, "cooldown_l": 8.0, "rewarm_s": 7200,
+             "why": "guess: a 920 s fill from warm collected no liquid (10-15), so cooling it takes more than ~8 L at this rate"}
+  },
+  "live": {
+    "_about": "How the gas page reads the rig: the room temperature (for the warm volumes) and the registers that are not on the netlist but belong on the page.",
+    "room_register": "env_ghs_temp",
+    "room_unit": "C",
+    "extras": [
+      {"id": "OVC-TP", "label": "OVC turbo", "kind": "turbo", "register_prefix": "turbo_outer", "on_above_hz": 600,
+       "at": [8, -15], "lead_to": [16, -10],
+       "note": "the cryostat's insulating-vacuum turbo (TURBOVAC 90 i s/n 31003045053). Not on the netlist: no xenon passes it. If it stops, the cube warms 4-5x faster (12-06)."},
+      {"id": "Setra #3", "label": "Setra #3", "kind": "gauge", "register": "p_backup_bottle", "unit": "mbar",
+       "note": "the 4 L bottle's regulator line. Not on the netlist, so the model does not use it; it has read a flat 77.6 mbar for weeks."},
+      {"id": "OVC gauge", "label": "OVC gauge", "kind": "gauge", "register": "vac_outer", "unit": "mbar",
+       "note": "insulation vacuum. Not a working gauge: it has read 0 V since 11-18."},
+      {"id": "Barometer", "label": "GHS barometer", "kind": "gauge", "register": "env_ghs_baro", "unit": "hPa",
+       "note": "the room's pressure, on the GHS cart"}
+    ]
+  },
+  "pipes": {
+    "XV-11.a->RG-1.in": {"volume": 0.027, "why": "12-06 analysis: 27-29 cm3 at 51 bar trapped between the shut 4 L bottle valve and the regulator"},
+    "XV-9.b->SC-1.in": {"volume": 0.05, "why": "cube side, warm: 0.05 L at room temperature, fitted (docs/cell-model.md)"}
+  }
+}

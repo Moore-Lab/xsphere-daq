@@ -1,0 +1,32 @@
+{
+  "title": "12-06-like: the cell freezes, the 4 L regulator feeds it below 230 mbar, the re-warm bursts a disk",
+  "rig": "R3-xenon",
+  "dt": 2, "record_every": 20, "until": 16200,
+  "initial": {
+    "_comment": "Every gas valve open but the pump line, as on 12-06 (ballast and bottle pneumatics open). The 4 L bottle's valve XV-11 is shut but ~51 bar sits between it and the regulator (27 mL, the 12-06 analysis). The cell inventory is ~200 mmol: what the 2646 mbar burst implies once the regulator's ~93 mmol is taken off. The cube sensors are driven by hand here: no PIDs, falling, then warming.",
+    "valves": {"XV-1": "open", "XV-2": "open", "AV-3": "open", "XV-6": "open", "XV-5": "open",
+               "XV-9": "open", "XV-7": "open", "AV-1": "open", "XV-10": "open", "PV-2": 1.0},
+    "others": "closed",
+    "temperature": {"TI-1": 168.0, "TI-2": 168.0, "TI-3": 168.0},
+    "add_gas": {"SC-1": 200},
+    "pressure": {"RG-1": 51000},
+    "settle": true,
+    "report": true
+  },
+  "events": [
+    {"t": 600,  "temperature": {"TI-1": 160, "TI-2": 161, "TI-3": 161}, "note": "PIDs parked: the cube cools"},
+    {"t": 1200, "temperature": {"TI-1": 150, "TI-2": 152, "TI-3": 152}},
+    {"t": 1800, "temperature": {"TI-1": 142, "TI-2": 144, "TI-3": 144}},
+    {"t": 2400, "temperature": {"TI-1": 140, "TI-2": 142, "TI-3": 142},
+     "expect": {"PI-4": [120, 230]}, "note": "frozen; below 230 mbar the regulator feeds"},
+    {"t": 4200, "expect": {"in_system": [270, 300]}, "report": true},
+    {"t": 6000, "temperature": {"TI-1": 150, "TI-2": 151, "TI-3": 151}, "note": "LN2 gone: the cell warms"},
+    {"t": 7200, "temperature": {"TI-1": 160, "TI-2": 161, "TI-3": 161}},
+    {"t": 8400, "temperature": {"TI-1": 168, "TI-2": 169, "TI-3": 169}},
+    {"t": 9600, "temperature": {"TI-1": 174, "TI-2": 176, "TI-3": 176}},
+    {"t": 10800, "temperature": {"TI-1": 180, "TI-2": 182, "TI-3": 182}},
+    {"t": 12000, "temperature": {"TI-1": 186, "TI-2": 188, "TI-3": 188}},
+    {"t": 13200, "temperature": {"TI-1": 192, "TI-2": 194, "TI-3": 194}},
+    {"t": 16000, "expect": {"lost": [5, 300], "PI-4": [990, 1040]}}
+  ]
+}
