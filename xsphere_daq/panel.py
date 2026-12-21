@@ -1192,10 +1192,11 @@ def _gasnet_app(rig_of, slow: str, runs_dir: str, slow_link=None, person=None):
     sets for the parts nobody reads (hand valves, needles, a sealed bottle's
     contents) is kept on the data drive for the real rig, and beside the runs
     for a sim or test panel, so a test never changes what the rig's page and
-    the AI's forecasts believe. Its one write to the rig is the LN2 dewar
-    scale's tare (Lucas 12-21), through ``slow_link``, for a signed-in person
-    only (``person(request)``, the panel's accounts): not covered by the
-    controls lock, and not a tool the AI has.
+    the AI's forecasts believe. It writes to the rig, through ``slow_link``, only
+    for a signed-in person (``person(request)``, the panel's accounts): the
+    LN2 dewar scale's tare, and the actuators on the drawing (solenoids,
+    pneumatics, turbos, heaters; Lucas 12-21), each checked on the gas model
+    first. Not covered by the controls lock, and not a tool the AI has.
     """
     try:
         from .gasnet import web as gasweb

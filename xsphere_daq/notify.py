@@ -182,7 +182,7 @@ def status_text(inst: dict, cond: Optional[dict] = None, extra: Optional[dict] =
         if not slow.get("ok"):
             L.append(f"  slow control is not answering: {slow.get('error') or '?'}")
         L.append(f"  Chamber (Setra #4): {v('p_chamber_setra4', '.1f', 'mbar')}"
-                 f"    Cross A (Setra #1): {v('p_xe_cube', '.1f', 'mbar')}")
+                 f"    Ballast (Setra #1, since 12-21): {v('p_xe_cube', '.1f', 'mbar')}")
         L.append(f"  Cube top {v('t_cube_top_cal', '.2f', 'K')}, bottom "
                  f"{v('t_cube_bottom_cal', '.2f', 'K')}, nozzle {v('t_cube_nozzle_cal', '.2f', 'K')}")
         L.append(f"  LN2 vessel base {v('t_lnvessel_base', '.1f', 'K')}, LN2 probe "

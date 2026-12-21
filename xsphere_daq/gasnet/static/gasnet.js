@@ -672,7 +672,7 @@ function partSummary(ref) {
   for (const gd of guardsOf(ref)) s += `\n<span class="warn">${esc(gd.text)}</span>`;
   if (src) s += `\n<span class="dim">${src.source === "hand" ? "as you set it" : src.source === "assumed" ? "assumed: " : ""}${esc(src.source === "assumed" ? src.text : "")}</span>`;
   if (v && v.zones && v.zones[0] !== v.zones[1]) s += `\n${esc(V.zones[v.zones[0]].label)} ${fmtP(V.zones[v.zones[0]].P)} | ${esc(V.zones[v.zones[1]].label)} ${fmtP(V.zones[v.zones[1]].P)}`;
-  s += `\n<span class="dim">click for ${mode === "demo" ? "controls" : (isHand(ref) ? "what you know about it, and what if" : "details and what if")}</span>`;
+  s += `\n<span class="dim">click for ${mode === "demo" ? "controls" : (isHand(ref) ? "what you know about it, and what if" : (L.info[ref] || {}).controls ? "its controls (signed in) and what if" : "details and what if")}</span>`;
   return s;
 }
 
@@ -768,6 +768,11 @@ function readControls(ref) {
   const k = kindOf(ref), tag = tagOf(ref), cur = live && live.hand[ref];
   if ((L.extras || []).some(x => x.id === ref)) return "";
   let h = "";
+  // A part slow control commands: its controls, for a signed-in person (Lucas 12-21).
+  if ((L.info[ref] || {}).controls) {
+    h += `<div class="sec" id="ctlBox"><div class="note">reading slow control…</div></div>`;
+    setTimeout(() => loadControls(ref), 0);
+  }
   if (isHand(ref)) {
     const as = ((srcOf(ref) || {}).text || "?").replace(/ \(nobody has said\)/, "").replace("closed", "shut");
     h += `<div class="sec"><div class="note">Nobody reads this one. ${cur ? `You set <b>${esc(String(cur.value))}</b> (${esc((cur.utc || "").replace("T", " ").replace("Z", " UTC"))}).` : "Nobody has said, so the model takes it as <b>" + esc(as) + "</b>."}</div><div class="row">`;
@@ -799,6 +804,53 @@ function readControls(ref) {
   if (wiBtns.length) h += `<div class="sec"><div class="note">What if, from the rig as it reads now… (added to the list on the right; nothing moves on the rig)</div><div class="row">${wiBtns.join("")}</div></div>`;
   return h;
 }
+// A part's slow-control states, and buttons for them. Each move is checked on the gas model first
+// (a warning holds it until "Do it anyway"), then read back from slow control.
+function actFn(kind, ref, id, value) { return `${kind}:${ref}:${id}:${encodeURIComponent(JSON.stringify(value))}`; }
+function actBtn(label, ref, id, value, current, enabled) {
+  return enabled ? btn(label, actFn("act", ref, id, value), current ? "on" : "")
+                 : `<button class="${current ? "on" : ""}" disabled>${esc(label)}</button>`;
+}
+async function loadControls(ref, r, req) {
+  if (!$("#ctlBox")) return;
+  let d;
+  try { d = await api(`controls?ref=${encodeURIComponent(ref)}`); }
+  catch (e) { if ($("#ctlBox")) $("#ctlBox").innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
+  const box = $("#ctlBox");
+  if (!box || popRef !== ref) return;
+  let h = `<div><b>Control</b> <span class="dim">on slow control${d.you ? `, as ${esc(d.you)}` : ""}</span></div>`;
+  for (const c of d.controls) {
+    const stale = c.freshness && c.freshness !== "fresh";
+    h += `<div class="ctl"><div class="cl">${esc(c.label)}${stale ? ` <span class="warn">(${esc(c.freshness)})</span>` : ""}</div>`;
+    if (!c.commandable) { h += `<div class="note">slow control offers no control for it now</div></div>`; continue; }
+    h += `<div class="row">`;
+    const v = c.value;
+    if (c.kind === "bool") {
+      const on = v === true || v === 1 || v === "true" || v === "on";
+      h += actBtn(c.on_word || "on", ref, c.id, true, v != null && on, d.can_set) + actBtn(c.off_word || "off", ref, c.id, false, v != null && !on, d.can_set);
+    } else if (Array.isArray(c.kind)) {
+      for (const o of c.kind) h += actBtn(o, ref, c.id, o, v === o, d.can_set);
+    } else {
+      h += `<input id="cv_${c.id}" type="${c.kind === "number" ? "number" : "text"}" value="${esc(v ?? "")}" style="width:9em"${d.can_set ? "" : " disabled"}> `
+        + (d.can_set ? btn("Set", `actin:${ref}:${c.id}`) : "");
+    }
+    h += `</div></div>`;
+  }
+  if (!d.can_set) {
+    h += `<div class="note">${esc(d.why_not)}</div>`;
+    if (/sign in/.test(d.why_not || "")) h += `<div class="row">${btn("Sign in", "signin:")}<span class="note">then click the part again</span></div>`;
+  }
+  if (r && r.needs_confirm) {
+    h += `<div class="warnbox"><b>Not sent: ${esc(r.what)}.</b> The gas model warns:<ul>${r.model.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>`
+      + `${btn("Do it anyway", actFn("actc", ref, req.id, req.value), "warnb")} ${btn("Cancel", "ctlcancel:" + ref)}</div>`;
+  } else if (r) {
+    h += `<div class="${r.confirmed ? "ok" : "warn"}" style="margin-top:4px">${esc(r.text)}</div>`;
+    if (r.model && r.model.expects && r.model.expects.length) h += `<div class="note">The model expects: ${esc(r.model.expects.join("; "))}</div>`;
+  }
+  box.innerHTML = h;
+  clampPop();
+}
+
 // The dewar's scale in the popover: what it reads, the tare in force, and (for a signed-in
 // person only) the tare as printed on the dewar. Lucas, 12-21.
 async function loadScale(result) {
@@ -842,6 +894,24 @@ async function popAction(fn, b) {
   const msg = $("#popmsg");
   try {
     if (what === "close") return closePop();
+    if (what === "act" || what === "actc" || what === "actin") {
+      const parts = fn.split(":"), ref = parts[1], id = parts[2];
+      let value;
+      if (what === "actin") {
+        const el = $("#cv_" + id);
+        value = el.type === "number" ? (el.value === "" ? null : Number(el.value)) : el.value;
+      } else value = JSON.parse(decodeURIComponent(parts[3]));
+      if (msg) msg.textContent = "";
+      const label = b.textContent;
+      b.disabled = true; b.textContent = "…";
+      try {
+        const r = await api("actuate", { ref, id, value, confirm: what === "actc" });
+        await loadControls(ref, r, { id, value });
+        if (r.sent) pollLive();
+      } finally { if (b.isConnected) { b.disabled = false; b.textContent = label; } }
+      return;
+    }
+    if (what === "ctlcancel") { await loadControls(a); return; }
     if (what === "signin") {
       // Inside the panel's shell: switch it to the Instrument tab; on its own: open that page.
       let inShell = false;

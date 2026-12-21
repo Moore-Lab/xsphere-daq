@@ -65,7 +65,8 @@
              "why": "inferred: LN2 to the cryostat = slow control's XV3-LN2 (Y103)"},
 
     "PI-1": {"range_mbar": 6895, "register": "p_primary_bottle", "why": "inferred: Setra #2 on Cross B, 0-100 psia"},
-    "PI-2": {"range_mbar": 1766, "register": "p_xe_cube", "why": "inferred: Setra #1 (the 'fill line' gauge), 0-25 psia, tops out at 1766.0"},
+    "PI-2": {"range_mbar": 1766, "register": "p_xe_cube", "where": "the ballast cross (VCR-11), since 12-21",
+             "why": "inferred: Setra #1 (the 'fill line' gauge), 0-25 psia, tops out at 1766.0. Lucas 12-21: moved from the pump-line cross (by AV-2 and the cold cathode gauge) to a new cross between the ballast pneumatic AV-1 and BD-3, so it reads the ballast XB-2 now; the register keeps its old name"},
     "PI-3": {"register": "vac_ghs", "ceiling_mbar": 1.0,
              "why": "inferred: PenningVAC PTR 90 #1 on the pump line. It reads ~1.1 mbar flat whenever xenon is on the manifold, so a reading at its ceiling means 'at least 1 mbar'"},
     "PI-4": {"range_mbar": 6895, "register": "p_chamber_setra4",
@@ -105,6 +106,20 @@
     "JK-2": {"capacity_l": 2.0, "fill_lpm": 1.0, "boiloff_lph": 0.5, "cooldown_l": 0.3, "rewarm_s": 1800, "why": "guess"},
     "CR-1": {"capacity_l": 4.0, "fill_lpm": 0.5, "boiloff_lph": 2.0, "cooldown_l": 8.0, "rewarm_s": 7200,
              "why": "guess: a 920 s fill from warm collected no liquid (10-15), so cooling it takes more than ~8 L at this rate"}
+  },
+  "controls": {
+    "_about": "What a signed-in person can command from the gas page by clicking a part (Lucas 12-21): slow-control state ids, each sent through the Pi's own control block for that state; the two locks are the Pi's enable topics. Interlock limits and the gradient stay on the slow-control page.",
+    "SV-1": ["valve_primary_xe", "valve_primary_xe_auto_open", "valve_primary_xe_auto_close"],
+    "SV-2": ["valve_ballast", "valve_ballast_auto_open", "valve_ballast_auto_close"],
+    "SV-3": ["valve_cryostat", "valve_cryostat_auto_open", "valve_cryostat_auto_close"],
+    "AV-1": ["pneumatic_ballast", "pneumatic_control_enabled"],
+    "AV-2": ["pneumatic_pump", "pneumatic_control_enabled"],
+    "AV-3": ["pneumatic_bottle", "pneumatic_control_enabled"],
+    "VP-2": ["turbo_ghs_mode", "turbo_control_enabled"],
+    "VP-4": ["turbo_outer_mode", "turbo_control_enabled"],
+    "HTR-1": ["pid_bottom_setpoint_expr", "pid_bottom_mode", "pid_bottom_output", "nge_ch1_output"],
+    "HTR-2": ["pid_top_setpoint_expr", "pid_top_mode", "pid_top_output", "nge_ch2_output"],
+    "HTR-3": ["pid_nozzle_setpoint_expr", "pid_nozzle_mode", "pid_nozzle_output", "nge_ch3_output"]
   },
   "live": {
     "_about": "How the gas page reads the rig: the room temperature (for the warm volumes) and the registers that are not on the netlist but belong on the page.",

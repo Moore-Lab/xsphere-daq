@@ -118,7 +118,7 @@ def test_hand_set_gas_and_condensate_for_volumes_no_gauge_sees():
 def test_two_gauges_in_one_volume_that_disagree_are_flagged():
     _, info = model().build()
     assert info["checks"] == []
-    # XV-1, XV-2 and XV-6 open put PI-1 (2.3 bar) in one volume with PI-2 and PI-3 (vacuum).
+    # XV-1, XV-2 and XV-6 open put PI-1 (2.3 bar) in one volume with PI-3 (vacuum, on the pump line).
     _, info = model({"XV-1": "open", "XV-2": "open", "XV-6": "open"}).build()
     kinds = {c["kind"] for c in info["checks"]}
     assert "gauges disagree" in kinds
@@ -126,13 +126,23 @@ def test_two_gauges_in_one_volume_that_disagree_are_flagged():
 
 
 def test_a_vacuum_gauge_at_its_xenon_ceiling_is_not_a_disagreement():
-    # AV-2 open joins PI-2 (a Setra) and PI-3 (the PTR 90) on the pump line; with xenon in it the
-    # PTR 90 sits at ~1.1 mbar, which only says "at least that".
-    _, info = model(p_xe_cube=980.0, vac_ghs=1.1).build()
-    assert not [c for c in info["checks"] if set(c["tags"]) == {"PI-2", "PI-3"}]
+    # XV-2 and XV-6 open (AV-3 and AV-2 read open) join PI-1 (a Setra) on Cross B to PI-3 (the
+    # PTR 90) on the pump line; with xenon in it the PTR 90 sits at ~1.1 mbar: only "at least".
+    hand = {"XV-2": "open", "XV-6": "open"}
+    sim, info = model(hand, p_primary_bottle=980.0, vac_ghs=1.1).build()
+    assert sim.zone("PI-1") is sim.zone("PI-3")
+    assert not [c for c in info["checks"] if set(c["tags"]) == {"PI-1", "PI-3"}]
     assert info["tags"]["PI-3"]["ceiling"]
-    sim, info = model(p_xe_cube=980.0, vac_ghs=1.1).build()
-    assert sim.read("PI-2") == pytest.approx(980.0, rel=1e-3)
+    assert sim.read("PI-1") == pytest.approx(980.0, rel=1e-3)
+
+
+def test_pi2_reads_the_ballast_since_rev_d():
+    # Lucas 12-21: the gauge by AV-2 and the cold cathode gauge moved to a new cross between the
+    # ballast pneumatic AV-1 and BD-3. Its register (p_xe_cube) now gives the ballast XB-2.
+    sim, info = model(p_xe_cube=300.0).build()
+    assert sim.pressure("XB-2") == pytest.approx(300.0, rel=1e-3)
+    assert info["zones"][sim.zone("XB-2").label]["by"] == "PI-2"
+    assert sim.zone("PI-2") is not sim.zone("PI-3")
 
 
 def test_a_gauge_above_the_vapour_pressure_of_its_cold_volume_is_flagged():
@@ -180,7 +190,7 @@ def test_a_running_turbo_guards_the_valves_that_would_damage_it():
 
 def test_a_turbo_the_model_puts_above_its_limit_is_a_check():
     # The register says VP-2 runs at speed; the valves as set put 500 mbar at its inlet.
-    sim, info = model({"XV-8": "open"}, p_xe_cube=500.0, vac_ghs=1.1).build()
+    sim, info = model({"XV-8": "open"}, vac_ghs=50.0).build()
     (c,) = [c for c in info["checks"] if c["kind"] == "turbo inlet above its limit"]
     assert c["tags"] == ["VP-2"] and "1200 Hz" in c["text"]
 
@@ -393,6 +403,158 @@ def test_the_tare_is_a_persons_and_the_scale_confirms_it(tmp_path):
     assert not c2.get("/api/scale", headers=me).json()["can_set"]
 
 
+# ------------------------------------------------------------------ actuators, for a person (12-21)
+def _ctl(topic, payload, kind="binary", **extra):
+    return {"kind": kind, "control": {"topic": topic, "payload": payload}, **extra}
+
+
+class FakePi:
+    """The panel's slow link with the Pi's control blocks: a command lands in its state."""
+    def __init__(self, refuse=()):
+        self.commands, self.refuse = [], set(refuse)
+        self.states = {
+            "pneumatic_pump": {"value": True, **_ctl("xsphere/commands/pneumatic/pump/state",
+                                                     {"state": "$value01"})},
+            "pneumatic_control_enabled": {"value": True, "kind": "binary"},
+            "valve_primary_xe": {"value": False, **_ctl("xsphere/commands/valve/primary_xe/state",
+                                                        {"state": "$value01"})},
+            "valve_primary_xe_auto_open": {"value": False, **_ctl(
+                "xsphere/commands/valve/primary_xe/auto_open", {"enabled": "$value"})},
+            "valve_primary_xe_auto_close": {"value": True, **_ctl(
+                "xsphere/commands/valve/primary_xe/auto_close", {"enabled": "$value"})},
+            "turbo_ghs_mode": {"value": "on", **_ctl("xsphere/commands/turbo/ghs/mode",
+                                                     {"mode": "$value"}, kind="enum",
+                                                     values=["local", "on", "off"])},
+            "turbo_control_enabled": {"value": True, "kind": "binary"},
+            "pid_bottom_setpoint_expr": {"value": "", **_ctl(
+                "xsphere/commands/pid/bottom/setpoint_expr", {"expr": "$value"}, kind="text")},
+            "pid_bottom_mode": {"value": "auto", **_ctl("xsphere/commands/pid/bottom/mode",
+                                                        {"mode": "$value"}, kind="enum",
+                                                        values=["auto", "manual"])},
+            "pid_bottom_output": {"value": 0.0, **_ctl("xsphere/commands/pid/bottom/output",
+                                                       {"value_pct": "$value"}, kind="analog")},
+            "nge_ch1_output": {"value": True, **_ctl("xsphere/commands/nge/1/output",
+                                                     {"state": "$value01"})},
+        }
+        self.by_topic = {s["control"]["topic"]: (k, s["control"]["payload"])
+                         for k, s in self.states.items() if s.get("control")}
+        self.by_topic["xsphere/commands/pneumatic_control/enable"] = ("pneumatic_control_enabled", None)
+
+    def snapshot(self):
+        return {"ok": True, "states": {k: dict(v, freshness="fresh") for k, v in self.states.items()},
+                "raw": {}}
+
+    def command(self, topic, payload):
+        self.commands.append((topic, payload))
+        sid, tmpl = self.by_topic[topic]
+        if sid in self.refuse:
+            return
+        if tmpl is None:
+            v = payload["enabled"]
+        else:
+            key = next(iter(tmpl))
+            v = payload[key]
+            if tmpl[key] == "$value01":
+                v = bool(v)
+        self.states[sid]["value"] = v
+
+
+def _person_app(tmp_path, link, **regs_over):
+    who = lambda req: ({"id": "p1", "name": "Lucas"}                       # noqa: E731
+                       if req.headers.get("x-test-person") else None)
+    return TestClient(create_app(lambda: regs(**regs_over), str(tmp_path / "hand.json"),
+                                 slow_link=link, person=who))
+
+
+ME = {"x-test-person": "1"}
+
+
+def test_a_signed_in_person_commands_the_parts_and_the_pi_reads_them_back(tmp_path):
+    pi = FakePi()
+    c = _person_app(tmp_path, pi)
+    assert "controls" in c.get("/api/layout").json()["info"]["AV-2"]
+    d = c.get("/api/controls?ref=AV-2").json()
+    assert [x["id"] for x in d["controls"]] == ["pneumatic_pump", "pneumatic_control_enabled"]
+    assert d["controls"][0]["kind"] == "bool" and not d["can_set"] and "sign in" in d["why_not"]
+    # nobody signed in (the AI, a stray browser): refused, nothing sent
+    r = c.post("/api/actuate", json={"ref": "AV-2", "id": "pneumatic_pump", "value": False})
+    assert r.status_code == 403 and pi.commands == []
+    assert c.get("/api/controls?ref=AV-2", headers=ME).json()["can_set"]
+    # a person: the Pi's own command, then read back
+    r = c.post("/api/actuate", json={"ref": "AV-2", "id": "pneumatic_pump", "value": False},
+               headers=ME).json()
+    assert r["sent"] and r["confirmed"] and r["what"] == "AV-2 shut"
+    assert pi.commands[-1] == ("xsphere/commands/pneumatic/pump/state", {"state": 0})
+    for ref, cid, value, sent in (
+            ("SV-1", "valve_primary_xe_auto_open", True,
+             ("xsphere/commands/valve/primary_xe/auto_open", {"enabled": True})),
+            ("VP-2", "turbo_ghs_mode", "off", ("xsphere/commands/turbo/ghs/mode", {"mode": "off"})),
+            ("HTR-1", "pid_bottom_setpoint_expr", "rtd3+3",
+             ("xsphere/commands/pid/bottom/setpoint_expr", {"expr": "rtd3+3"})),
+            ("HTR-1", "pid_bottom_output", 12.5,
+             ("xsphere/commands/pid/bottom/output", {"value_pct": 12.5})),
+            ("AV-2", "pneumatic_control_enabled", False,
+             ("xsphere/commands/pneumatic_control/enable", {"enabled": False}))):
+        r = c.post("/api/actuate", json={"ref": ref, "id": cid, "value": value}, headers=ME).json()
+        assert r["sent"] and r["confirmed"] and pi.commands[-1] == sent, (ref, cid)
+    # a part may command only its own states, and only values of the right kind
+    n = len(pi.commands)
+    assert c.post("/api/actuate", json={"ref": "AV-2", "id": "valve_cryostat", "value": True},
+                  headers=ME).status_code == 403
+    for cid, bad in (("pneumatic_pump", "yes"), ("turbo_ghs_mode", "fast")):
+        ref = "AV-2" if cid.startswith("pneumatic") else "VP-2"
+        assert c.post("/api/actuate", json={"ref": ref, "id": cid, "value": bad},
+                      headers=ME).status_code == 422
+    assert c.post("/api/actuate", json={"ref": "HTR-1", "id": "pid_bottom_output", "value": 150},
+                  headers=ME).status_code == 422
+    assert len(pi.commands) == n
+    log = (tmp_path / "actuate.log.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(log) == 6 and json.loads(log[0])["by"] == "Lucas"
+
+
+def test_the_model_holds_a_move_that_would_damage_the_turbo(tmp_path):
+    # VP-2 runs behind XV-8 (open by hand), AV-2 is shut, Cross A holds 500 mbar: opening AV-2
+    # would put it on the turbo. The page says so and sends only on "Do it anyway".
+    pi = FakePi()
+    pi.states["pneumatic_pump"]["value"] = False
+    c = _person_app(tmp_path, pi, pneumatic_pump=False, pneumatic_pump_desired=False)
+    c.post("/api/hand", json={"key": "XV-8", "value": "open"})
+    c.post("/api/hand", json={"key": "gas:VCR-8", "value": 500})
+    r = c.post("/api/actuate", json={"ref": "AV-2", "id": "pneumatic_pump", "value": True},
+               headers=ME).json()
+    assert not r["sent"] and r["needs_confirm"] and pi.commands == []
+    assert any("VP-2" in w and "damages it" in w for w in r["model"]["warnings"])
+    r = c.post("/api/actuate", json={"ref": "AV-2", "id": "pneumatic_pump", "value": True,
+                                     "confirm": True}, headers=ME).json()
+    assert r["sent"] and pi.commands == [("xsphere/commands/pneumatic/pump/state", {"state": 1})]
+
+
+def test_stopping_the_ovc_turbo_waits_for_do_it_anyway(tmp_path):
+    pi = FakePi()
+    pi.states["turbo_outer_mode"] = {"value": "on", **_ctl("xsphere/commands/turbo/outer/mode",
+                                                           {"mode": "$value"}, kind="enum",
+                                                           values=["local", "on", "off"])}
+    pi.by_topic["xsphere/commands/turbo/outer/mode"] = ("turbo_outer_mode", {"mode": "$value"})
+    c = _person_app(tmp_path, pi)
+    r = c.post("/api/actuate", json={"ref": "VP-4", "id": "turbo_outer_mode", "value": "off"},
+               headers=ME).json()
+    assert not r["sent"] and "warms 4-5x faster" in r["text"] and pi.commands == []
+    r = c.post("/api/actuate", json={"ref": "VP-4", "id": "turbo_outer_mode", "value": "off",
+                                     "confirm": True}, headers=ME).json()
+    assert r["sent"] and pi.commands == [("xsphere/commands/turbo/outer/mode", {"mode": "off"})]
+
+
+def test_a_move_the_pi_does_not_take_is_said_so(tmp_path, monkeypatch):
+    from xsphere_daq.gasnet import actuate
+    real = actuate.read_back
+    monkeypatch.setattr(actuate, "read_back", lambda *a, **k: real(*a, wait_s=1.0))
+    pi = FakePi(refuse={"pneumatic_pump"})
+    c = _person_app(tmp_path, pi)
+    r = c.post("/api/actuate", json={"ref": "AV-2", "id": "pneumatic_pump", "value": False},
+               headers=ME).json()
+    assert r["sent"] and not r["confirmed"] and "does not read it back" in r["text"]
+
+
 # ------------------------------------------------------------------ for the AI (teach.py)
 def test_the_netlist_for_the_ai_has_lines_parts_rules_and_presets(client):
     c, _ = client
@@ -477,6 +639,6 @@ def test_the_page_only_posts_to_its_own_model():
     js = open(os.path.join(STATIC, "gasnet.js"), encoding="utf-8").read()
     posts = set(re.findall(r'api\(\s*[`"]([a-z/]+)', js))
     allowed = {"hand", "forecast", "demo", "demo/", "live", "layout", "presets",
-               "scale", "scale/tare"}
+               "scale", "scale/tare", "controls", "actuate"}
     assert posts <= allowed, posts - allowed
     assert "fetch(" in js and js.count("fetch(") == 1                  # all requests go through api()

@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional
 
-from . import RIGS, rig_paths, teach
+from . import RIGS, actuate, rig_paths, teach
 from .live import (HandStates, LiveModel, apply_action, flatten, parse_hand, record,
                    run_forecast, _utc)
 from .model import (BurstDisk, ChamberBody, CooledBody, GasNet, MFC, Needle, Pump, Regulator,
@@ -389,10 +389,10 @@ def create_app(registers: Callable[[], dict], hand_path: Optional[str] = None,
     in the panel, or http_registers(...) beside one). ``hand_path``: the JSON file of hand-set
     states (None keeps them in memory only).
 
-    The one thing it writes to the rig is the dewar scale's tare (Lucas, 12-21), through
-    ``slow_link`` (the panel's slowlink.SlowLink) and only for a signed-in person:
-    ``person(request)`` names them (the panel's accounts), or is None. The AI has no tool for
-    it. Beside a panel (no slow_link), the page only reads."""
+    It writes to the rig only for a signed-in person, through ``slow_link`` (the panel's
+    slowlink.SlowLink): the dewar scale's tare and the actuators on the drawing (actuate.py;
+    Lucas, 12-21). ``person(request)`` names them (the panel's accounts), or is None. The AI
+    has no tool for either. Beside a panel (no slow_link), the page only reads."""
     from fastapi import Body, FastAPI, HTTPException, Request
     from fastapi.responses import FileResponse, JSONResponse
 
@@ -445,10 +445,14 @@ def create_app(registers: Callable[[], dict], hand_path: Optional[str] = None,
                 hand_parts[ref] = k
             elif k == "pump" and not live.p(ref, "register_prefix"):
                 hand_parts[ref] = k
+        ctl = actuate.all_controls(live.params)
         info = {ref: {k: v for k, v in live.params.get("components", {}).get(ref, {}).items()
                       if k in ("register", "where", "why", "normally", "range_mbar", "volume", "ln2_l", "capacity_l", "contents",
                                "burst_psig", "register_prefix")}
                 for ref in sim.net.components}
+        for ref, ids in ctl.items():
+            if ref in info:
+                info[ref]["controls"] = ids
         return ok({**lay, "kinds": kinds, "ln2": ln2, "hand_parts": hand_parts, "info": info,
                    "gas": sim.gas.name, "speeds": SPEEDS})
 
@@ -512,6 +516,76 @@ def create_app(registers: Callable[[], dict], hand_path: Optional[str] = None,
 
     tare_log = (os.path.join(os.path.dirname(hand_path), "scale_tare.log.jsonl")
                 if hand_path else None)
+    act_log = (os.path.join(os.path.dirname(hand_path), "actuate.log.jsonl")
+               if hand_path else None)
+
+    # ---------------------------------------------------------------- actuators (12-21)
+    @app.get("/api/controls")
+    def controls(request: Request, ref: str):
+        """What a part commands on slow control, its values now, and whether you may."""
+        ids = actuate.ids_for(live.params, ref)
+        if not ids:
+            raise HTTPException(404, f"{ref} commands nothing from this page")
+        who = _who(request)
+        snap = slow_link.snapshot() if slow_link is not None else {}
+        out = {"ref": ref, "controls": actuate.describe(ref, ids, snap), "you": who["name"] if who else None,
+               "why_not": _why_not(who), "slow_ok": bool(snap.get("ok")),
+               "slow_error": snap.get("error") or ""}
+        out["can_set"] = not out["why_not"] and out["slow_ok"]
+        if out["why_not"] == "" and not out["slow_ok"]:
+            out["why_not"] = f"slow control is not answering: {out['slow_error']}"
+        return ok(out)
+
+    @app.post("/api/actuate")
+    def do_actuate(request: Request, body: dict = Body(...)):
+        """Command one of a part's slow-control states: {ref, id, value, confirm}. A signed-in
+        person only. The gas model checks the move first; a warning holds it until confirm."""
+        ref, cid = str(body.get("ref", "")), str(body.get("id", ""))
+        who = _who(request)
+        why = _why_not(who)
+        if why:
+            raise HTTPException(403 if slow_link is not None else 503, why)
+        if cid not in actuate.ids_for(live.params, ref):
+            raise HTTPException(403, f"{ref} does not command {cid or 'that'} from this page")
+        snap = slow_link.snapshot()
+        if not snap.get("ok"):
+            raise HTTPException(503, f"slow control: {snap.get('error') or 'unavailable'}")
+        kind = actuate.kind_of(cid, (snap.get("states") or {}).get(cid))
+        if kind is None:
+            raise HTTPException(409, f"slow control offers no control for {cid}")
+        try:
+            value = actuate.coerce(kind, cid, body.get("value"))
+        except ValueError as exc:
+            raise HTTPException(422, f"{cid}: {exc}")
+        try:
+            model = actuate.check_with_model(live, ref, cid, value)
+        except Exception as exc:                  # the model must never stop a person
+            model = {"modelled": False, "warnings": [], "expects": [],
+                     "error": f"{type(exc).__name__}: {exc}"}
+        what = f"{ref} {actuate.word(kind, cid, value)}"
+        if model["warnings"] and not body.get("confirm"):
+            return ok({"sent": False, "needs_confirm": True, "what": what, "model": model,
+                       "text": "Not sent. The gas model warns: " + " | ".join(model["warnings"])})
+        try:
+            topic, payload = actuate.send(slow_link, cid, kind, value)
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(502, str(exc))
+        st = actuate.read_back(slow_link, cid, kind, value)
+        entry = {"utc": _utc(), "by": who.get("name"), "by_id": who.get("id"), "ref": ref,
+                 "id": cid, "value": value, "topic": topic, "payload": payload,
+                 "confirmed": st is not None, "warnings": model["warnings"],
+                 "confirmed_despite_warning": bool(model["warnings"])}
+        if act_log:
+            try:
+                with open(act_log, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(entry) + "\n")
+            except OSError:
+                pass
+        text = (f"{what}: slow control reads it back" if st is not None else
+                f"{what}: sent, but slow control does not read it back yet (a lock on the Pi, or "
+                f"an interlock, may have refused it): check its state")
+        return ok({"sent": True, "confirmed": st is not None, "what": what, "text": text,
+                   "model": model})
 
     @app.get("/api/scale")
     def scale(request: Request):

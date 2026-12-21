@@ -273,6 +273,8 @@ def assess(c: dict, st: dict, slope: Optional[float] = None, p4_ages=None) -> di
     g = c["gauges"]
     p4 = _f(st.get("_p4_raw"))
     p4 = p4 * g["setra4_true_per_raw"] if p4 is not None else None
+    # Setra #1 (p_xe_cube) reads the BALLAST since 2026-12-21 (Lucas moved it to a new cross between the ballast
+    # pneumatic and BD3). Before that it sat on the lines by the pump pneumatic. It is never the cube.
     p1 = _f(st.get("p_xe_cube"))
     p1t = p1 * g["setra1_true_per_raw"] if p1 is not None else None
     age = st.get("_p4_age")
@@ -287,19 +289,20 @@ def assess(c: dict, st: dict, slope: Optional[float] = None, p4_ages=None) -> di
         warn.append(f"slow control may be frozen: mqtt {st.get('_mqtt')}, snapshot {st.get('_snapshot_age')} s old")
     use, src = p4, "Setra #4 true"
     if p4 is None or (age is not None and age > 45):
-        use, src = p1t, "Setra #1 true (Setra #4 stale)"
-        warn.append(f"Setra #4 is {age:.0f} s old" if age is not None else "no Setra #4 reading")
-    if use is None:
-        return {"lines": ["no pressure reading"], "warnings": warn}
+        warn.append((f"Setra #4 is {age:.0f} s old" if age is not None else "no Setra #4 reading")
+                    + ": no cube pressure. Setra #1 reads the ballast since 12-21, so it cannot stand in")
+        return {"lines": ["no cube pressure reading"], "warnings": warn}
     if use < g["setra4_useless_below_mbar"]:
         lines.append(f"P {use:.1f} mbar: near vacuum on the cube side (Setra #4 is useless below 30 mbar)")
-        return {"lines": lines, "warnings": warn}
+        if p1t is not None:
+            nb = n_gas_mmol(p1t, c["volumes_l"]["ballast"] / c["room_k"])
+            lines.append(f"ballast (Setra #1, on it since 12-21): {p1t:.1f} mbar true, ~{nb:.1f} mmol at room "
+                         f"temperature")
+        return {"lines": lines, "warnings": warn, "ballast_mbar": p1t}
 
     ts = tsat(use)
     phase = "liquid" if use > P_TP + 1.5 else ("solid" if use < P_TP - 1.5 else "at the triple point")
     lines.append(f"P {use:.1f} mbar ({src}, age {age:.0f} s)" if age is not None else f"P {use:.1f} mbar ({src})")
-    if p1t is not None and p4 is not None:
-        lines[-1] += f"; Setra #1 true {p1t:.1f} (#1 raw - #4 true = {p1 - p4:+.1f})"
     if slope is not None:
         lines[-1] += f"; slope {slope:+.2f} mbar/min"
     lines.append(f"coldest condensed xenon at {ts:.2f} K ({phase})")
@@ -325,10 +328,21 @@ def assess(c: dict, st: dict, slope: Optional[float] = None, p4_ages=None) -> di
     if not (vv["bottle"] and vv["ballast"]):
         warn.append("a bottle is shut: 'condensed' counts the gas stranded behind it as liquid (about 46 mmol per "
                     "1 L bottle at 1130 mbar); judge the film by the pressure band, which stays where it was")
+    # The ballast has its own gauge now (Setra #1): what is in it, and whether it is really joined to the cell.
+    if p1t is not None:
+        nb = n_gas_mmol(p1t, c["volumes_l"]["ballast"] / c["room_k"])
+        lines.append(f"ballast (Setra #1, on it since 12-21): {p1t:.1f} mbar true, ~{nb:.1f} mmol at room temperature")
+        joined = abs(p1t - use) <= max(5.0, 0.03 * use)
+        if vv["ballast"] and not joined:
+            warn.append(f"the inventory counts the ballast as open, but it reads {p1t:.0f} mbar against the cube's "
+                        f"{use:.0f}: it is not joined to the cell (its pneumatic, the PV-2 needle or XV-7 shut). Set "
+                        f"valves.ballast false in cell_conditions.json")
+        elif not vv["ballast"] and joined and use > 50:
+            lines.append("  it reads like the cube, so it may be open to the cell (cell_conditions.json counts it shut)")
 
     # film
     f = c["film"]
-    out = {"p": use, "tsat": ts, "phase": phase, "condensed_mmol": cond, "valves": vv}
+    out = {"p": use, "tsat": ts, "phase": phase, "condensed_mmol": cond, "valves": vv, "ballast_mbar": p1t}
     if phase == "liquid" and f.get("gauge") == "setra4_true" and src.startswith("Setra #4"):
         mpm = mbar_per_mmol(s)
         lo, hi = f["band_lo"], f["band_hi"]

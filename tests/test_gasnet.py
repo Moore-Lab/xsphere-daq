@@ -35,8 +35,13 @@ def test_r3_netlist_parses_and_splits_the_ln2_circuit():
         {"JK-1": {"SV-1"}, "JK-2": {"SV-2"}, "CR-1": {"SV-3"}}
     assert sim.valve_refs() == ["AV-1", "AV-2", "AV-3", "PV-1", "PV-2", "SV-1", "SV-2", "SV-3"] + \
         [f"XV-{i}" for i in range(1, 13)]
-    # PI-2 and PI-3 share the pump-line cross; the chamber gauge PI-4 is between XV-5 and XV-9
-    assert sim.sensors["PI-2"][1] == sim.sensors["PI-3"][1]
+    # rev D (Lucas 12-21): PI-2 reads the ballast, on the cross by AV-1 and BD-3; PI-3 stays on
+    # the pump line. The hand valve XV-3 stands between the manifold and the needle PV-1.
+    assert sim.zone("PI-2") is sim.zone("XB-2") and sim.zone("PI-3") is not sim.zone("PI-2")
+    assert sim.net.components["VCR-11"].type == "cross"
+    assert sim.node_of[("XV-3", "a")] == sim.node_of[("VCR-6", "b")]
+    assert sim.node_of[("XV-3", "b")] == sim.node_of[("PV-1", "a")]
+    assert sim.node_of[("PV-1", "b")] == sim.node_of[("G-1", "a")]
 
 
 def test_psch_props_and_json_form():
@@ -200,11 +205,11 @@ def test_power_fail_puts_pneumatics_to_their_normal_state():
 
 def test_turbo_pumps_the_line_to_the_room_and_counts_the_loss():
     sim = _r3(**{"XV-4": "open", "XV-8": "open"})
-    sim.set_pressure("PI-2", 0.5)
+    sim.set_pressure("PI-3", 0.5)
     sim.set("VP-1", "on")
     sim.set("VP-2", "on")
     sim.run(300)
-    assert sim.read("PI-2") < 0.01
+    assert sim.read("PI-3") < 0.01
     assert sim.inventory()["lost_mmol"] > 0
     assert sim.inventory()["unaccounted_mmol"] == pytest.approx(0, abs=1e-9)
 

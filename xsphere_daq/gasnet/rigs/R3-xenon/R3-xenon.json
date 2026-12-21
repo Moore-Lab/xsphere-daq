@@ -29,7 +29,7 @@
     },
     {
       "ref": "VCR-11",
-      "type": "tee",
+      "type": "cross",
       "label": null,
       "props": {},
       "props_raw": {}
@@ -1356,7 +1356,7 @@
         "port": "b"
       },
       "b": {
-        "ref": "PV-1",
+        "ref": "XV-3",
         "port": "a"
       },
       "props": {
@@ -1368,11 +1368,11 @@
     },
     {
       "a": {
-        "ref": "PV-1",
+        "ref": "XV-3",
         "port": "b"
       },
       "b": {
-        "ref": "XV-3",
+        "ref": "PV-1",
         "port": "a"
       },
       "props": {
@@ -1384,7 +1384,7 @@
     },
     {
       "a": {
-        "ref": "XV-3",
+        "ref": "PV-1",
         "port": "b"
       },
       "b": {
@@ -1496,8 +1496,8 @@
     },
     {
       "a": {
-        "ref": "VCR-7",
-        "port": "c"
+        "ref": "VCR-11",
+        "port": "d"
       },
       "b": {
         "ref": "PI-2",
@@ -2749,23 +2749,6 @@
       "ref": "PV-1",
       "at": [
         59,
-        19
-      ],
-      "rot": 270,
-      "pin": false,
-      "props": {
-        "at": "(59,19)",
-        "rot": "270"
-      },
-      "props_raw": {
-        "at": "(59,19)",
-        "rot": "270"
-      }
-    },
-    {
-      "ref": "XV-3",
-      "at": [
-        59,
         25
       ],
       "rot": 270,
@@ -2776,6 +2759,23 @@
       },
       "props_raw": {
         "at": "(59,25)",
+        "rot": "270"
+      }
+    },
+    {
+      "ref": "XV-3",
+      "at": [
+        59,
+        19
+      ],
+      "rot": 270,
+      "pin": false,
+      "props": {
+        "at": "(59,19)",
+        "rot": "270"
+      },
+      "props_raw": {
+        "at": "(59,19)",
         "rot": "270"
       }
     },
@@ -2882,18 +2882,16 @@
     {
       "ref": "PI-2",
       "at": [
-        43,
-        50
+        15,
+        6
       ],
-      "rot": 180,
+      "rot": 0,
       "pin": false,
       "props": {
-        "at": "(43,50)",
-        "rot": "180"
+        "at": "(15,6)"
       },
       "props_raw": {
-        "at": "(43,50)",
-        "rot": "180"
+        "at": "(15,6)"
       }
     },
     {
@@ -4324,7 +4322,7 @@
         "port": "b"
       },
       "b": {
-        "ref": "PV-1",
+        "ref": "XV-3",
         "port": "a"
       },
       "kind": "pipe",
@@ -4343,11 +4341,11 @@
     },
     {
       "a": {
-        "ref": "PV-1",
+        "ref": "XV-3",
         "port": "b"
       },
       "b": {
-        "ref": "XV-3",
+        "ref": "PV-1",
         "port": "a"
       },
       "kind": "pipe",
@@ -4366,7 +4364,7 @@
     },
     {
       "a": {
-        "ref": "XV-3",
+        "ref": "PV-1",
         "port": "b"
       },
       "b": {
@@ -4531,8 +4529,8 @@
     },
     {
       "a": {
-        "ref": "VCR-7",
-        "port": "c"
+        "ref": "VCR-11",
+        "port": "d"
       },
       "b": {
         "ref": "PI-2",
@@ -4541,12 +4539,12 @@
       "kind": "pipe",
       "points": [
         [
-          43,
-          46
+          15,
+          9
         ],
         [
-          43,
-          49
+          15,
+          7
         ]
       ],
       "props": {},
@@ -6851,7 +6849,7 @@
       "port": "a",
       "at": [
         59,
-        17
+        23
       ],
       "dir": 90,
       "kind": "process",
@@ -6864,7 +6862,7 @@
       "port": "b",
       "at": [
         59,
-        21
+        27
       ],
       "dir": 270,
       "kind": "process",
@@ -6877,7 +6875,7 @@
       "port": "a",
       "at": [
         59,
-        23
+        17
       ],
       "dir": 90,
       "kind": "process",
@@ -6890,7 +6888,7 @@
       "port": "b",
       "at": [
         59,
-        27
+        21
       ],
       "dir": 270,
       "kind": "process",
@@ -7078,7 +7076,7 @@
       "kind": "process",
       "role": "any",
       "spec": null,
-      "connected": true
+      "connected": false
     },
     {
       "ref": "VCR-7",
@@ -7097,10 +7095,10 @@
       "ref": "PI-2",
       "port": "p",
       "at": [
-        43,
-        49
+        15,
+        7
       ],
-      "dir": 90,
+      "dir": 270,
       "kind": "process",
       "role": "any",
       "spec": null,
@@ -7894,6 +7892,19 @@
         -29
       ],
       "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VCR-11",
+      "port": "d",
+      "at": [
+        15,
+        9
+      ],
+      "dir": 90,
       "kind": "process",
       "role": "any",
       "spec": null,

@@ -87,4 +87,37 @@ def test_nebcheck_split_reads_the_transitions():
     rows = [{"verdict": v, "p1_raw": p, "started": f"2026-11-05T03:0{i}:00"}
             for i, (v, p) in enumerate([("mist", 1128.5), ("drums", 1117.5), ("drums", 1122.2), ("mist", 1124.3)])]
     s = nebcheck.split(rows)
-    assert s["band_lo_p1_raw"] == 1128.5 and s["band_hi_p1_raw"] == 1122.2
+    assert s["gauge"] == "Setra #1 raw" and s["band_lo"] == 1128.5 and s["band_hi"] == 1122.2
+
+
+def test_nebcheck_band_on_setra4_and_never_on_setra1_after_it_moved(c):
+    # since 11-25 every burst record has Setra #4: the band is found on it
+    rows = [{"verdict": v, "p4": p, "p1_raw": p + 30, "started": f"2026-12-05T03:0{i}:00"}
+            for i, (v, p) in enumerate([("mist", 1050.1), ("drums", 1046.0), ("drums", 1047.2), ("mist", 1049.0)])]
+    s = nebcheck.split(rows)
+    assert s["gauge"] == "Setra #4 true" and s["band_lo"] == 1050.1 and s["band_hi"] == 1047.2
+    # from 12-21 Setra #1 is on the ballast (Lucas): a record never offers it as the line
+    rec = _rec(39.5, 218, 26, 5.7, 28.9, True, p1=33.0)
+    rec["started"] = "2026-12-21T13:00:00"
+    rec["conditions_before"]["signals"]["p_chamber_setra4"] = 1061.0
+    r = nebcheck.score(rec, c)
+    assert r["p1_raw"] is None and r["p4"] == 1061.0 and "P4true" in nebcheck._line(r)
+
+
+def _state(p4_raw=1000.0, p4_age=5.0, p1_raw=33.0, ballast_pneumatic=True):
+    return {"_mqtt": True, "_snapshot_age": 1.0, "_p4_raw": p4_raw, "_p4_age": p4_age, "p_xe_cube": p1_raw,
+            "pneumatic_ballast": ballast_pneumatic, "pneumatic_bottle": True,
+            "pid_bottom_pv": 170.0, "pid_top_pv": 171.0, "pid_nozzle_pv": 171.0}
+
+
+def test_xecell_never_takes_the_ballast_for_the_cube(c):
+    # Setra #4 stale: no cube pressure, rather than the ballast's (Setra #1 since 12-21)
+    a = xecell.assess(c, _state(p4_age=120.0))
+    assert a["lines"] == ["no cube pressure reading"]
+    assert any("Setra #1 reads the ballast" in w for w in a["warnings"])
+    # the ballast is reported with what is in it; counted open but reading apart: said so
+    c2 = {**c, "valves": {**c.get("valves", {}), "ballast": True}}
+    a = xecell.assess(c2, _state(p1_raw=33.0))
+    assert any(line.startswith("ballast (Setra #1") for line in a["lines"])
+    assert any("not joined to the cell" in w for w in a["warnings"])
+    assert a["ballast_mbar"] == pytest.approx(33.0 * c["gauges"]["setra1_true_per_raw"])

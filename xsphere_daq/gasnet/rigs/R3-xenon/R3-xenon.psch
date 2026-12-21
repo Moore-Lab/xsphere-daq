@@ -24,13 +24,21 @@ version 1
 # Rev C, 2026-12-20, adds the outer vacuum from Lucas' description: the OVC, a Pirani
 # (PI-5), a gate valve, the OVC turbo and its diaphragm backing pump.
 #
+# Rev D, 2026-12-21, from Lucas: the tee between the ballast pneumatic AV-1 and BD-3
+# (VCR-11) is a cross, and the pressure gauge that sat on the pump-line cross VCR-7 (by
+# AV-2 and the cold cathode gauge) is on its new port, so PI-2 reads the ballast. VCR-7's
+# port c is left unconnected. On the getter leg the needle PV-1 and the hand valve XV-3
+# swapped, so the hand valve stands between the manifold and the needle's leak.
+#
 # Coordinates are y-DOWN: +y is toward the bottom of the page.
 [components]
   # -- XB-2 side
   ATM-3    atmosphere             label="Atmosphere"
   VCR-12   vcr_fitting
   BD-3     burst_disk
-  VCR-11   tee
+  VCR-11   cross
+  # rev D: the gauge on the ballast cross
+  PI-2     pressure_indicator
   TE-6     welded_tube
   XB-2     gas_bottle             label="Xe supply 2"
   MNPT-2   mnpt_thread
@@ -80,8 +88,8 @@ version 1
   MNPT-1   mnpt_thread
   # -- getter leg
   VCR-6    vcr_fitting
-  PV-1     needle_valve
   XV-3     manual_valve
+  PV-1     needle_valve
   G-1      gas_purifier           label="Getter"
   XV-4     manual_valve
   TE-3     welded_tube
@@ -89,7 +97,6 @@ version 1
   TE-4     welded_tube
   AV-2     pneumatic_valve
   VCR-7    cross
-  PI-2     pressure_indicator
   CF-1     vcr_cf_adapter
   CF-2     tee
   PI-3     pressure_indicator
@@ -129,6 +136,7 @@ version 1
   TE-6.b     -> XB-2.out       spec=VCR-4
   XB-2.base  -> MNPT-2.a       spec=1/4-npt
   VCR-11.b   -> TE-5.a         spec=VCR-4
+  VCR-11.d   -> PI-2.p         spec=VCR-4
   TE-5.b     -> AV-1.a         spec=VCR-4
   AV-1.b     -> PV-2.b         spec=VCR-4
   PV-2.a     -> XV-7.a         spec=VCR-4
@@ -165,16 +173,15 @@ version 1
   TE-1.b     -> XB-1.out       spec=VCR-4
   XB-1.base  -> MNPT-1.a       spec=1/4-npt
   VCR-5.c    -> VCR-6.a        spec=VCR-4
-  VCR-6.b    -> PV-1.a         spec=VCR-4
-  PV-1.b     -> XV-3.a         spec=VCR-4
-  XV-3.b     -> G-1.a          spec=VCR-4
+  VCR-6.b    -> XV-3.a         spec=VCR-4
+  XV-3.b     -> PV-1.a         spec=VCR-4
+  PV-1.b     -> G-1.a          spec=VCR-4
   G-1.b      -> XV-4.a         spec=VCR-4
   XV-4.b     -> TE-3.a         spec=VCR-4
   TE-3.b     -> VCR-7.b        spec=VCR-4
   VCR-8.c    -> TE-4.a         spec=VCR-4
   TE-4.b     -> AV-2.a         spec=VCR-4
   AV-2.b     -> VCR-7.d        spec=VCR-4
-  VCR-7.c    -> PI-2.p         spec=VCR-4
   VCR-7.a    -> CF-1.vcr       spec=VCR-4
   CF-1.cf    -> CF-2.b         spec=CF2.75
   CF-2.c     -> PI-3.p         spec=CF2.75
@@ -268,15 +275,15 @@ version 1
   XB-1    at=(79,38)
   MNPT-1  at=(79,45)
   VCR-6   at=(59,14) rot=270
-  PV-1    at=(59,19) rot=270
-  XV-3    at=(59,25) rot=270
+  XV-3    at=(59,19) rot=270
+  PV-1    at=(59,25) rot=270
   G-1     at=(59,31) rot=270
   XV-4    at=(59,37) rot=270
   TE-3    at=(59,42) rot=270
   TE-4    at=(43,24) rot=270
   AV-2    at=(43,36) rot=270
   VCR-7   at=(43,45)
-  PI-2    at=(43,50) rot=180
+  PI-2    at=(15,6)
   CF-1    at=(38,45)
   CF-2    at=(33,45)
   PI-3    at=(33,50) rot=180

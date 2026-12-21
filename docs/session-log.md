@@ -23,7 +23,112 @@ See the [README](../README.md) for project vision.
 
 ---
 
-## 2026-12-21 12:40 — Gas page: a Sign in button for the dewar's tare
+## 2026-12-21 13:46 — xecell, nebcheck and the status email for Setra #1 on the ballast
+
+Lucas said update them here. After rev D, Setra #1 (`p_xe_cube`) reads the ballast.
+
+- **xecell:**
+  - It no longer stands Setra #1 in for a stale Setra #4. It says there is no cube pressure.
+  - The old "#1 raw - #4 true" offset is gone. In its place is a ballast line: Setra #1 true, ~mmol at room
+    temperature, shown even when the cube is near vacuum.
+  - It warns when `cell_conditions.json` counts the ballast open but it reads apart from the cube (it is not
+    joined: its pneumatic, PV-2 or XV-7 shut).
+  - `assess()` returns `ballast_mbar`.
+- **nebcheck:**
+  - Each burst row carries `p4` (Setra #4 true, in every record since 11-25). From 2026-12-21 `p1_raw` is None.
+  - `split()` finds the band on Setra #4 when every record has it, else on Setra #1 raw for older days. It
+    returns `gauge`, `band_lo` and `band_hi`.
+  - `day` prints the band on Setra #4 ("write it into film"). For a pre-11-25 day it says Setra #4 at the
+    bursts' times is needed, since the live Setra #1 can no longer convert it. For a day with no transitions it
+    says there is no band.
+  - Checked: 11-29 gives a Setra #4 band; 11-05 03:00-05:00 gives the Setra #1 band with that note; 12-02 to
+    12-05 were all mist.
+  - Not changed: the split pairs consecutive bursts however far apart (11-29's "last mist before the flood" is
+    from hours earlier, at 1097).
+- **Status email** (`notify.py`, one line): "Ballast (Setra #1, since 12-21)".
+- **Skills:** `xenon-film` (the band is on Setra #4 now) and `triple-point-hold` (watch Setra #4; Setra #1 raw
+  was ~9.6 mbar above Setra #4 true at the triple point).
+- **Thermal model:** its `p_xe_cube` fallback is the Thermal session's uncommitted code, so I messaged that
+  session instead.
+- **Live:** `xecell now` reads the ballast at 0.7 mbar (it read 33 mbar on the gas page at 13:28).
+- Tests: `tests/test_xecell.py` 12 pass (new: the Setra #4 band, no Setra #1 from 12-21, no ballast as the
+  cube, the not-joined warning).
+
+---
+
+## 2026-12-21 13:29 — gasnet netlist rev D: PI-2 on the ballast, XV-3 before PV-1
+
+Lucas changed the gas handling:
+- "Between the ballast pneumatic valve and burst disk I have replaced the tee with a cross and put a pressure
+  sensor there - so now we can measure the ballast. The pressure sensor from near the pneumatic valve and ccg
+  was moved there."
+- "near the gas purifier, I swapped the needle valve and hand valve, to prevent gas from the needle valve
+  leaking in."
+
+**The netlist** (`R3-xenon.psch` and its JSON drawing):
+- VCR-11 is a cross. PI-2 is on its new port d (drawn above it, at (15,6)), moved from the pump-line cross
+  VCR-7, whose port c is left unconnected (capped or a tee now: not said).
+- The getter leg reads VCR-6 → XV-3 (hand) → PV-1 (needle) → G-1.
+- PI-2's params say where it is now.
+
+**Which gauge moved:** PI-2 is Setra #1, `p_xe_cube` (the system model has the procedure calling it PI2). On
+the live page it went from the pump line's ~0.7 mbar floor to 33 mbar, the ballast. The model now fills the
+ballast zone from it: 33.3 mbar, 1.37 mmol.
+
+**What still assumes the old place (not changed):**
+- `xecell` (P1);
+- `nebcheck` (the "Setra #1 raw" mist band);
+- the status email ("Cross A (Setra #1)");
+- the slow control's own label for `p_xe_cube`.
+
+The system model now carries a dated correction (top of section 4, and the gauges-in-a-transfer note), and the
+memory that said Setra #1 sits on Cross A is updated.
+
+**Tests:** three tests that put PI-2 on the pump line now use PI-1 and PI-3, plus new checks of PI-2 on the
+ballast and the getter-leg order. 56 gas tests pass. The live panel picked rev D up with no restart (the gas app
+reloads changed netlist files); checked on the drawing.
+
+---
+
+## 2026-12-21 12:29 — Gas page: actuators for a signed-in person, checked on the model first
+
+Lucas: "in the P&ID, if I am signed in, I want to be able to click on actuators to toggle them, e.g., the pneumatic
+valve or solenoid valve, or heaters, or anything else I can control."
+
+- **What a part commands** comes from what slow control offers (every state on the Pi with a control block),
+  mapped in the params file's `controls` block:
+  - SV-1/2/3: `valve_*`, `*_auto_open`, `*_auto_close`;
+  - AV-1/2/3: `pneumatic_*`, and the `pneumatic_control_enabled` lock;
+  - VP-2/VP-4: `turbo_ghs_mode` / `turbo_outer_mode`, and the `turbo_control_enabled` lock;
+  - HTR-1/2/3: `pid_*_setpoint_expr`, `pid_*_mode`, `pid_*_output`, and `nge_chN_output`.
+
+  The interlock limits, the gradient and the supply voltages stay on the slow-control page.
+- **`gasnet/actuate.py`:**
+  - kinds come from the Pi's states; commands are built from its control blocks (`slowpanel.build_payload`,
+    `_coerce`, plus numbers 0-100 % for an output);
+  - the model check runs the move from the live state for 30 min. "Don't open", a turbo damaged, a disk burst
+    or a relief lifted holds it, and so does a fixed caution for stopping the OVC turbo;
+  - the state is read back for up to 6 s.
+- **Web:**
+  - `GET /gasnet/api/controls?ref=`;
+  - `POST /gasnet/api/actuate {ref, id, value, confirm}`: signed-in only (403 otherwise, so not the AI), a
+    part commands only its own states, held moves come back as `needs_confirm`;
+  - moves are logged to `actuate.log.jsonl`.
+- **Page:** each commandable part's popover has a Control section (buttons, or a box and Set), and the result
+  shows with what the model expects. A held move shows the model's warning with "Do it anyway" / "Cancel". The
+  header line now says signed-in people can command parts.
+- **Checked:**
+  - 55 gas tests pass (a person's commands with the Pi's payloads and read-back; refusals; a turbo-damaging
+    AV-2 held then confirmed; the OVC caution; a move the Pi does not take);
+  - in a browser against a FAKE slow control (registers from the live panel, commands into the tests'
+    FakePi, a stand-in person): AV-2 shut and open, the warning box and Do it anyway, and the HTR-1, SV-1 and
+    VP-4 popovers;
+  - nothing was commanded on the real rig. The live panel needs a restart for the new endpoints.
+- Corrected: the Sign in button's entry below was stamped 12:40 without reading the clock; it was 12:20.
+
+---
+
+## 2026-12-21 12:20 — Gas page: a Sign in button for the dewar's tare
 
 Lucas clicked the dewar and could not set the tare. Nobody was signed in on the panel (`/instrument/api/state`:
 one account, `signed_in` empty), so the popover showed only the "sign in on the Instrument page" note. The note

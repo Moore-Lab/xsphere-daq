@@ -1,6 +1,7 @@
 # gasnet: where the gas goes in the gas-handling system
 
-Built 2026-12-20 from Lucas' R3 netlist (rev B; rev C adds the outer vacuum) and P&ID. Code: `xsphere_daq/gasnet/`. Tests: `tests/test_gasnet.py`,
+Built 2026-12-20 from Lucas' R3 netlist (rev B; rev C adds the outer vacuum; rev D, 12-21, moves PI-2 to the
+ballast and swaps XV-3 and PV-1) and P&ID. Code: `xsphere_daq/gasnet/`. Tests: `tests/test_gasnet.py`,
 `tests/test_gasnet_web.py`. The gas page (the P&ID with the rig's states on it, and a demo) is described under
 [The gas page](#the-gas-page); the AI's tools under [The AI's tools](#the-ais-tools).
 
@@ -174,7 +175,7 @@ and `expect` (a check). The five bundled ones all pass (`tests/test_gasnet.py` r
 | AV-1 | pneumatic "ballast", NO | next to the ballast, PV-2 between it and the cube (owner 10-25) |
 | AV-2 | pneumatic "pump", NC | on the pump line |
 | AV-3 | pneumatic "bottle", NO | on the way to Cross B and XB-1 |
-| PI-1 / PI-2 / PI-3 / PI-4 | Setra #2 `p_primary_bottle` / Setra #1 `p_xe_cube` / PTR90 #1 `vac_ghs` / Setra #4 `p_chamber_setra4` | positions on the sheets |
+| PI-1 / PI-2 / PI-3 / PI-4 | Setra #2 `p_primary_bottle` / Setra #1 `p_xe_cube` / PTR90 #1 `vac_ghs` / Setra #4 `p_chamber_setra4` | positions on the sheets. Since rev D (12-21) PI-2 is on the ballast cross (VCR-11, by AV-1 and BD-3), so `p_xe_cube` reads the ballast XB-2 |
 | LI-1 / LI-2 / LI-3 | `level_primary_xe` / `level_ballast` / `level_cryostat_probe` | |
 | TI-1 / TI-2 / TI-3 | `t_cube_bottom_cal` / `t_cube_top_cal` / `t_cube_nozzle_cal` | TI-n is the sensor zone n's heater is paired with |
 | HTR-1 / HTR-2 / HTR-3 | `pid_bottom_*`, NGE ch1 / `pid_top_*`, ch2 / `pid_nozzle_*`, ch3 | the sensor map's HTR1/2/3 |
@@ -245,6 +246,29 @@ through the panel's slow-control link. `/api/cmd`'s ok only means relayed, so th
 scale's own status (`last_tare`) to say accepted or refused, and shows which. Each tare is logged with who set it
 in `scale_tare.log.jsonl` beside the hand-set states. The standalone page (:8020) only reads. The tare is not in
 the /slow app's settable states, because that route is open to any client.
+
+**Actuators** (Lucas, 12-21: "if I am signed in, I want to be able to click on actuators to toggle them").
+In Read states, clicking a part that slow control commands opens a **Control** section in its popover:
+- SV-1/2/3: the LN2 solenoid, and the PLC's auto-open and auto-close;
+- AV-1/2/3: the pneumatic, and the Pi's pneumatic-control lock;
+- VP-2 and VP-4: the turbo's mode (on, off, local), and the turbo-control lock;
+- HTR-1/2/3: the PID setpoint (kelvin or an expression), its mode, the manual output and the power-supply
+  channel.
+
+Which states a part commands is the params file's `controls` block. Each command is built from the Pi's own
+control block for that state (`slowpanel.build_payload`, its kind checked first), and the two locks use the
+Pi's enable topics. The interlock limits and the gradient stay on the slow-control page.
+
+- **Only a signed-in person** can use them: `POST /gasnet/api/actuate` refuses anyone else with 403, so the AI
+  and a stray browser cannot. Without a sign-in the buttons are greyed out, beside a Sign in button.
+- **The model checks each move first** (`actuate.py`): it runs the move from the live state for 30 minutes.
+  A valve on "Don't open", a turbo it would damage, a burst disk it would rupture or a relief valve it would
+  lift holds the move. So does stopping the OVC turbo (the cube warms 4-5x faster, 12-06), which the model
+  cannot see. The page shows why, and sends only on "Do it anyway". Otherwise it sends and shows what the model
+  expects.
+- **Then it reads the state back** from slow control (up to ~6 s; `/api/cmd`'s ok means only relayed) and says
+  whether it took. A lock or an interlock on the Pi may refuse a move.
+- Every move is logged with who made it, in `actuate.log.jsonl` beside the hand-set states.
 
 **What if.** Click a part, pick "what if", give the times; the model runs from the live state (the same code as the
 AI's forecast tool) and says what changes (with lows and highs and when), the events (LN2 arriving, a dewar running

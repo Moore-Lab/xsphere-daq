@@ -134,6 +134,10 @@
   #pop .x { position: absolute; right: 8px; top: 6px; background: none; border: none; font-size: 16px; color: var(--text2); }
   #pop .sec { border-top: 1px solid #2c2c2c; margin-top: 8px; padding-top: 6px; }
   #pop .msg { color: var(--bad); min-height: 1em; }
+  #pop .ctl { margin: 5px 0; }
+  #pop .ctl .cl { color: var(--text2); font-size: 11.5px; }
+  #pop .warnbox { border: 1px solid var(--warn); border-radius: 4px; padding: 6px 8px; margin-top: 6px; }
+  #pop .warnbox ul { margin: 4px 0 6px 16px; padding: 0; }
   #key { position: absolute; left: 10px; bottom: 10px; background: rgba(17,17,17,.88); border: 1px solid #2a2a2a;
          border-radius: 5px; padding: 6px 9px; font-size: 11px; color: var(--text2); line-height: 1.5; }
   #key .bar { width: 210px; height: 8px; border-radius: 2px; margin: 3px 0 1px; }
@@ -156,7 +160,7 @@
   <span class="pill read" id="modepill">READ</span>
   <span class="grp" id="readbar">
     <span>slow control <b id="slow">…</b></span>
-    <span class="note">This page never moves anything on the rig. Set what nobody reads (hand valves) by clicking it.</span>
+    <span class="note">Signed in, click a solenoid, pneumatic, turbo or heater to command it (the model checks each move first). Set what nobody reads (hand valves) by clicking it.</span>
   </span>
   <span class="grp" id="demobar" hidden>
     <select id="preset"></select>
