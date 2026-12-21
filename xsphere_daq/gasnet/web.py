@@ -504,14 +504,14 @@ def create_app(registers: Callable[[], dict], hand_path: Optional[str] = None,
 
     def _why_not(who) -> str:
         if slow_link is None:
-            return ("this copy of the page runs beside the panel and only reads: set the tare on "
-                    "the panel's Gas handling tab")
+            return ("this copy of the page runs beside the panel and only reads: use the panel's "
+                    "Gas handling tab")
         if person is None:
-            return ("this panel has no sign-in (started with --instrument off): set the tare on "
-                    "the slow-control Control page")
+            return ("this panel has no sign-in (started with --instrument off): use the "
+                    "slow-control Control page")
         if who is None:
-            return ("setting the tare is a person's job: sign in on the Instrument page "
-                    "(/instrument/) first, then reload this page")
+            return ("changing the rig from this page is a person's job: sign in on the Instrument "
+                    "page (/instrument/) first")
         return ""
 
     tare_log = (os.path.join(os.path.dirname(hand_path), "scale_tare.log.jsonl")

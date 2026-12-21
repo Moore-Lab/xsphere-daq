@@ -23,6 +23,32 @@ See the [README](../README.md) for project vision.
 
 ---
 
+## 2026-12-21 14:11 — Panel restarted; the sign-in refusal no longer says "tare"
+
+At Lucas' word in chat, "Restart it now".
+
+**Before the restart:**
+- The panel restarted at 13:59 (another session) had already loaded the actuators: `/gasnet/api/controls` answered.
+  An unsigned `POST /gasnet/api/actuate` was refused with 403 and AV-2 stayed open.
+- But the refusal said "setting the tare is a person's job" for a valve too, so I made it general ("changing the
+  rig from this page is a person's job: sign in on the Instrument page") and restarted for that.
+- Nothing was recording, acquiring, capturing on the scope or running a run list, and the RGA was idle.
+- Saved state is in the session scratchpad (`restart4/`): the scope at defaults, the laser card disabled,
+  Instrument OFF, the AI holding the controls, Lucas signed in.
+
+**The restart:** `POST /shutdown` at 14:10:36; the panel exited in ~14 s. I closed launcher 35140 by PID and
+relaunched at 14:10:56. It answered at 14:11:14.
+
+**After the restart:**
+- All five cameras connected, with the IDS crop restored.
+- The scope, Rigol, K-Cubes, tip-tilt, lens, chopper, RGA, thermal, trap and gas pages all answer.
+- The laser card is still disabled, Instrument is OFF and the AI holds the controls.
+- Lucas is still signed in (sign-ins persist).
+- The new refusal text is live, and the scale reads 89.4 kg LN2 (111 L).
+- Zelux 32943 still gives no frames.
+
+---
+
 ## 2026-12-21 13:46 — xecell, nebcheck and the status email for Setra #1 on the ballast
 
 Lucas said update them here. After rev D, Setra #1 (`p_xe_cube`) reads the ballast.
