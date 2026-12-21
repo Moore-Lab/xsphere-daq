@@ -21,6 +21,94 @@ See the [README](../README.md) for project vision.
 
 ---
 
+## 2026-12-20 23:37 — Panel restarted for turbo damage and the outer vacuum
+
+At Lucas' word in chat, "Restart it now", I followed the panel-restart checklist.
+
+**Before the restart:**
+- The panel was PID 22556, started 15:50 by another session's restart, under launcher cmd 30984.
+- No driver, fill loop or hold watch was running.
+- Nothing was recording, timelapsing, capturing on the scope or running a run list.
+- The RGA was idle with its filament off.
+- `launch_daq.bat` was unchanged since 11-04, and every `xsphere_daq` file compiled and imported.
+- Saved state is in the session scratchpad (`restart2/`):
+  - the scope was at its defaults (A only, ±5 V);
+  - the laser card was disabled at 1.0 A;
+  - Instrument was OFF and the AI held the controls.
+
+**The restart:**
+- `POST /shutdown` at 23:36:20; the panel exited in ~14 s.
+- I closed launcher 30984 by PID and relaunched with `explorer.exe launch_daq.bat` at 23:36:43. It answered at 23:37:06.
+
+**After the restart:**
+- All five cameras connected, and the IDS settings came back by themselves (qpdview crop [128, 268, 412, 692]).
+- The scope, both generators, the K-Cubes, tip-tilt, lens and chopper all answer.
+- The RGA reconnected on COM10, filament off.
+- The laser card is disabled at 1.0 A, Instrument is OFF and the AI holds the controls, as before.
+- **/gasnet serves the new code:** the "ovc" preset, VP-4 read from `turbo_outer`, PI-5 dead, the "Don't open" list (empty: nothing closed next to either running turbo has more than 1 mbar behind it).
+- I stopped the standalone :8020 copy.
+- **Zelux 32943 (close-up) still delivers no frames**, as before.
+
+---
+
+## 2026-12-20 23:30 — gasnet: the outer vacuum as its own circuit (netlist rev C)
+
+Lucas: the outer vacuum "has a turbo backed by a diaphragm pump, a valve after the turbo, then a pirani, then the
+outer vacuum chamber". The system model already had that chain (OVC -- PTR90 #2 -- manual gate valve -- TURBOVAC
+90 i -- backing).
+
+- **Netlist rev C** (`R3-xenon.psch` and its JSON drawing, drawn above the cryostat): OVC-1 (chamber) -- T-11 --
+  PI-5 -- XV-12 (gate valve) -- VP-4 (turbo) -- VP-3 (diaphragm) -- ATM-5. No gas path to the xenon side. 86 parts.
+- **Registers:** VP-4 = `turbo_outer_*` (was an "extra" drawn beside the netlist; that extra and the OVC-gauge extra
+  are gone). PI-5 = `vac_outer`, which has read 0 V since 11-18 (4.8e-12 mbar): below `dead_below_mbar` (1e-9, under
+  a PTR 90's 5e-9 floor) a gauge is "dead" and the zone falls back to a hand value or "assumed empty". VP-3 has no
+  register and is assumed on while VP-4 runs. Backing pumps are now matched to their own turbo; before, VP-1 followed
+  any turbo.
+- **Air, not xenon:** OVC-1 has `contents: air`, so the live page fills its zone with air; new scenario key
+  `pressure_air`.
+- **Guesses to confirm:** OVC volume 30 L; both forelines (VP-2 to VP-1, VP-4 to VP-3) 0.5 L, about a metre of KF25.
+  With the default 2 mL foreline, the backing pump could take only that much per step.
+- **Model fixes found on the way:**
+  - A turbo switched on now decides at once whether it is at speed. Before, a preset's running turbo escaped damage
+    from the first valve opened onto it.
+  - The live build re-decides after filling the gauges, so a contradiction is a check rather than damage at t = 0.
+  - A pump never takes a zone below its ultimate (a 5 s step went to 2.9e-10 against 1e-8).
+  - A pump never pushes its outlet past the foreline limit in one step (a starting turbo had packed 13 bar into the
+    foreline).
+- **Demo:** the presets now have the OVC pumped (XV-12 open, VP-3/VP-4 on). The new "ovc" preset has it vented with
+  VP-4 running behind the shut XV-12: opening XV-12 damages VP-4. The safe order is checked in the browser on :8020:
+  VP-4 off, XV-12 open, ~15 min of roughing to 1 mbar, VP-4 on, under 1e-3 mbar in about a minute, 1e-8 after,
+  nothing damaged.
+- Tests: 46 gas tests pass (OVC circuit, dead gauge, backing-pump assumption, air fill, both orders).
+- Live in the panel since the 23:37 restart.
+
+---
+
+## 2026-12-20 23:17 — gasnet: more than 1 mbar onto a running turbo damages it
+
+Lucas: "when we open the valve to a running turbo and the pressure is greater than 1 mbar we damage the turbo".
+
+- **Model:** a turbo at speed whose inlet goes above `damage_inlet_mbar` (1 mbar; other pumps never) is damaged. It
+  stops, passes gas, and refuses to start until set `replaced`. The event names the valve or pump moved in the
+  minute before. One switched on against more than 1 mbar is only *starting* (throttled, as before) and reaches
+  speed below it, so the presets and the live state never damage it at t = 0.
+- **Guards:** `GasNet.turbo_guards()` opens each closed valve next to a running turbo's inlet on a copy of the
+  model (~1.3 ms each) and lists those that would put more than 1 mbar on it. On R3: with XV-8 open, AV-2 (the
+  AI's pump pneumatic) is the one that matters.
+- **Page:** damaged turbo drawn with a red cross; guard valves outlined amber with the reason in their tooltip; a
+  "Don't open" list in both modes; damage events in red; "Replace it" in the demo. A live check flags a turbo the
+  registers say runs while the model puts more than 1 mbar at its inlet.
+- **AI:** `gas_state` lists DON'T OPEN valves; `gas_forecast` says TURBO DAMAGED with when and why.
+- **Fixed on the way:** the demo appended each event and chart row twice when a click's poll overlapped the timer's
+  (one poll at a time now, and replies from a restarted demo are dropped); a chart tooltip could stay stuck after
+  the side panel redrew under the cursor.
+- Tests: 45 gas tests pass (6 new: damage and replace, below the limit, starting against pressure, live guard and
+  forecast, the live check, the demo API). Checked in the browser on :8020: film preset, AV-2 opened, VP-2 damaged
+  at 1015 mbar, 134 mmol pumped to the room through it, replaced.
+- Live in the panel since the 23:37 restart.
+
+---
+
 ## 2026-12-20 14:38 — Panel restarted for the gas page
 
 At Lucas' word in chat, "Restart it now", I followed the panel-restart checklist.

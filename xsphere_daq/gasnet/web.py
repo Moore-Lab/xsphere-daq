@@ -151,6 +151,11 @@ def view(sim: GasNet, layout: dict, events_since: int = 0) -> dict:
         elif isinstance(d, Pump):
             c["on"] = d.on
             c["moved_mmol"] = d.moved * 1e3
+            c["damaged"] = d.damaged
+            if math.isfinite(d.damage_at):
+                c["damage_at"] = d.damage_at
+                c["at_speed"] = d.running_at_speed()
+                c["damage"] = d.damage
         elif isinstance(d, Needle):
             c["opening"] = d.opening
         elif isinstance(d, BurstDisk):
@@ -207,7 +212,7 @@ def view(sim: GasNet, layout: dict, events_since: int = 0) -> dict:
     return {"t_s": sim.t, "room_k": sim.room_k, "gas": sim.gas.name, "zones": zones,
             "ports": ports, "routes": routes, "comps": comps, "readings": readings,
             "inventory": sim.inventory(), "warm_check": sim.warm_check(),
-            "events": events, "events_total": len(sim.events)}
+            "guards": sim.turbo_guards(), "events": events, "events_total": len(sim.events)}
 
 
 # --------------------------------------------------------------------------- demo sessions
@@ -405,7 +410,7 @@ def create_app(registers: Callable[[], dict], hand_path: Optional[str] = None,
             elif k == "pump" and not live.p(ref, "register_prefix"):
                 hand_parts[ref] = k
         info = {ref: {k: v for k, v in live.params.get("components", {}).get(ref, {}).items()
-                      if k in ("register", "where", "why", "normally", "range_mbar", "volume", "ln2_l", "capacity_l",
+                      if k in ("register", "where", "why", "normally", "range_mbar", "volume", "ln2_l", "capacity_l", "contents",
                                "burst_psig", "register_prefix")}
                 for ref in sim.net.components}
         return ok({**lay, "kinds": kinds, "ln2": ln2, "hand_parts": hand_parts, "info": info,

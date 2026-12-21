@@ -27,14 +27,14 @@ def _r3(**valves):
 
 def test_r3_netlist_parses_and_splits_the_ln2_circuit():
     net = Netlist.load(rig_paths()[0])
-    assert len(net.components) == 79
-    assert (len(net.pipes), len(net.signals), len(net.thermal)) == (69, 6, 6)
+    assert len(net.components) == 86             # 79 + the outer vacuum (rev C)
+    assert (len(net.pipes), len(net.signals), len(net.thermal)) == (75, 6, 6)
     sim = GasNet(net)
     assert sim.ln2_refs == {"DW-1", "X-4", "SV-1", "SV-2", "SV-3", "JK-1", "JK-2", "CR-1"}
     assert {v: sim._ln2_path_valves(v) for v in sim.vessels} == \
         {"JK-1": {"SV-1"}, "JK-2": {"SV-2"}, "CR-1": {"SV-3"}}
     assert sim.valve_refs() == ["AV-1", "AV-2", "AV-3", "PV-1", "PV-2", "SV-1", "SV-2", "SV-3"] + \
-        [f"XV-{i}" for i in range(1, 12)]
+        [f"XV-{i}" for i in range(1, 13)]
     # PI-2 and PI-3 share the pump-line cross; the chamber gauge PI-4 is between XV-5 and XV-9
     assert sim.sensors["PI-2"][1] == sim.sensors["PI-3"][1]
 
@@ -207,6 +207,92 @@ def test_turbo_pumps_the_line_to_the_room_and_counts_the_loss():
     assert sim.read("PI-2") < 0.01
     assert sim.inventory()["lost_mmol"] > 0
     assert sim.inventory()["unaccounted_mmol"] == pytest.approx(0, abs=1e-9)
+
+
+def _turbo_at_speed(cross_a_mbar):
+    """VP-2 running at speed behind XV-8, AV-2 shut with Cross A at `cross_a_mbar` behind it."""
+    sim = _r3(**{"XV-8": "open"})
+    sim.set("VP-1", "on")
+    sim.set("VP-2", "on")
+    sim.set_pressure("AV-2.a", cross_a_mbar)
+    sim.run(30)
+    assert sim.devices["VP-2"].at_speed
+    return sim
+
+
+def test_opening_a_valve_onto_a_running_turbo_damages_it():
+    # Lucas 2026-12-20: more than 1 mbar onto a turbo at speed damages it.
+    sim = _turbo_at_speed(2000.0)
+    vp = sim.devices["VP-2"]
+    (g,) = sim.turbo_guards()
+    assert g["valve"] == "AV-2" and g["pump"] == "VP-2" and g["inlet_mbar"] > 1.0
+    sim.open("AV-2")
+    sim.run(5)
+    assert vp.damaged and not vp.on
+    assert vp.damage["after"] == "AV-2 opened"
+    assert abs(vp.damage["inlet_mbar"] - g["inlet_mbar"]) < 0.01 * g["inlet_mbar"]
+    (ev,) = [e for e in sim.events if e[1] == "damage"]
+    assert "VP-2 DAMAGED" in ev[2] and "AV-2 opened" in ev[2]
+    assert "DAMAGED" in {r["tag"]: r for r in sim.valve_states()}["VP-2"]["state"]
+    with pytest.raises(ValueError, match="damaged"):
+        sim.set("VP-2", "on")
+    sim.set("VP-2", "replaced")
+    assert not vp.damaged and not vp.on
+    assert sim.turbo_guards() == []          # nothing runs, so nothing to guard
+
+
+def test_a_turbo_survives_what_stays_below_its_limit():
+    sim = _turbo_at_speed(0.5)
+    assert sim.turbo_guards() == []
+    sim.open("AV-2")
+    sim.run(30)
+    vp = sim.devices["VP-2"]
+    assert vp.on and vp.at_speed and not vp.damaged
+    assert not [e for e in sim.events if e[1] == "damage"]
+
+
+def test_a_turbo_switched_on_against_pressure_only_starts():
+    sim = _r3(**{"XV-8": "open"})
+    sim.set("VP-1", "on")
+    sim.set_pressure("XV-8.b", 50.0)
+    sim.set("VP-2", "on")
+    sim.step(1)
+    vp = sim.devices["VP-2"]
+    assert not vp.damaged and vp.at_speed is False and "starting" in vp.state()
+    sim.run(600)
+    assert vp.at_speed and not vp.damaged
+    sim.power_fail()                         # stopping is not damage
+    assert not vp.on and not vp.damaged
+
+
+def test_the_outer_vacuum_is_its_own_circuit_and_its_turbo_can_be_damaged():
+    # Lucas 12-20: OVC, a Pirani, a valve, the turbo, its diaphragm backing pump.
+    sim = _r3(**{"XV-12": "closed"})
+    sim.set("VP-3", "on")
+    sim.set("VP-4", "on")
+    ovc, line = sim.zone("OVC-1"), sim.zone_of[sim.devices["VP-4"].na]
+    assert sim.zone("PI-5") is ovc and line is not ovc
+    assert sim.zone("SC-1") is not ovc and sim.zone("XB-1") is not ovc   # no gas path to xenon
+    sim.set_pressure("OVC-1", 1013.0, species="air")
+    ovc = sim.zone("OVC-1")
+    assert ovc.N["gas"] == 0 and ovc.N["air"] > 1.0                      # 30 L of room air
+    (g,) = sim.turbo_guards()
+    assert g["valve"] == "XV-12" and g["pump"] == "VP-4"
+    # the safe order: stop the turbo, rough through it, then start it
+    sim.set("VP-4", "off")
+    sim.open("XV-12")
+    sim.run(1200, dt=5)
+    assert sim.zone("OVC-1").P < 1.1
+    sim.set("VP-4", "on")
+    sim.run(600, dt=5)
+    assert sim.zone("OVC-1").P < 1e-6 and not sim.devices["VP-4"].damaged
+    # the wrong order: vent the OVC, then open the valve onto the running turbo
+    sim.close("XV-12")
+    sim.set_pressure("OVC-1", 1013.0, species="air")
+    sim.open("XV-12")
+    sim.run(5)
+    assert sim.devices["VP-4"].damaged
+    assert sim.zone("OVC-1").P < 1013.0                                   # the backing pump drains it
 
 
 def test_every_valve_is_reported_with_its_state():

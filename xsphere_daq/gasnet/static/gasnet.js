@@ -211,6 +211,7 @@ function drawPart(c, parent) {
           mk("line", { x1: -x, y1: -y, x2: x, y2: y }, r);
         }
         mk("circle", { r: .3, fill: "#1a1a1a" }, r);
+        mk("path", { d: "M-1.15,-1.15 L1.15,1.15 M1.15,-1.15 L-1.15,1.15", class: "xdmg" }, g);
       } else {
         mk("path", { d: "M-1.6,0 L.85,-1.35 M-1.6,0 L.85,1.35", class: "stem" }, g);
       }
@@ -277,7 +278,7 @@ const LABEL_AT = {
   "HTR-1": { dx: -1.4, dy: 0, anchor: "end" }, "HTR-3": { dx: 1.4, dy: 0, anchor: "start" },
   "HTR-2": { dx: 0, dy: 1.9, anchor: "middle" },
   "XV-11": { dx: 1.5, dy: -.1, anchor: "start" }, "RG-1": { dx: -1.5, dy: .2, anchor: "end" },
-  "VP-1": { dx: 0, dy: 2.6 }, "VP-2": { dx: 0, dy: 2.6 },
+  "VP-1": { dx: 0, dy: 2.6 }, "VP-2": { dx: 0, dy: 2.6 }, "VP-3": { dx: 0, dy: 2.6 }, "VP-4": { dx: 0, dy: 2.6 },
   "SV-2": { dx: -2.1, dy: -1.75, anchor: "end" }, "SV-3": { dx: -2.1, dy: -1.75, anchor: "end" },
   "LI-1": { vdx: 0, vdy: 2.1, vanchor: "middle" },
   "DW-1": { dx: 3.5, dy: -.5, anchor: "start" },
@@ -475,12 +476,14 @@ function setText(ref, lines, classes) {
   });
 }
 function srcOf(ref) { return mode === "read" && live ? (live.source[ref] || null) : null; }
+// The closed valves whose opening would damage a running turbo (the model tries each one).
+function guardsOf(ref) { return ((V && V.guards) || []).filter(x => x.valve === ref); }
 function tagOf(ref) { return mode === "read" && live ? (live.tags[ref] || null) : null; }
 function paintPart(ref, g) {
   const c = V.comps[ref], k = kindOf(ref), src = srcOf(ref), tag = tagOf(ref);
   const handCls = src ? (src.source === "hand" ? "hand" : src.source === "assumed" ? "assumed" : "") : "";
   g.classList.toggle("sel", ref === popRef);
-  if (ref.startsWith("OVC") || (L.extras || []).some(x => x.id === ref)) return paintExtra(ref, g);
+  if ((L.extras || []).some(x => x.id === ref)) return paintExtra(ref, g);
   if (k === "valve" || k === "needle") {
     const open = c ? (k === "needle" ? c.opening > 0 : c.open) : false;
     g.classList.toggle("closed", !open);
@@ -492,6 +495,7 @@ function paintPart(ref, g) {
       else if (c.zones) fill = V.zones[c.zones[0]].res ? AIR : pColor(V.zones[c.zones[0]].P);
     }
     body.style.fill = fill;
+    g.classList.toggle("guard", guardsOf(ref).length > 0);
     let s = k === "needle" ? (c.opening > 0 ? `${Math.round(c.opening * 100)}% open` : "shut") : (open ? "open" : "shut");
     if (src && src.source === "assumed") s = "? (" + s + ")";
     if (tag && tag.commanded && tag.state && tag.commanded !== tag.state) s += ` (told ${tag.commanded === "open" ? "open" : "shut"})`;
@@ -503,6 +507,9 @@ function paintPart(ref, g) {
     let s = c && c.on ? "on" : "off", s2 = "";
     if (tag && tag.kind === "turbo" && tag.hz != null) { s = tag.on ? "on" : "off"; s2 = `${tag.hz.toFixed(0)} Hz, ${tag.power_w ?? "?"} W`; }
     if (src && src.source === "assumed") s2 = "(assumed)";
+    g.classList.toggle("damaged", !!(c && c.damaged));
+    if (c && c.damaged) { setText(ref, ["DAMAGED", "replace it"], ["bad", "small bad"]); return; }
+    if (c && c.on && c.at_speed === false && !tag) s2 = "starting";
     setText(ref, [s, s2], [tag && tag.warning ? "stale" : handCls, "small " + (tag && tag.warning ? "stale" : handCls)]);
   } else if (k === "burst") {
     g.classList.toggle("ruptured", !!(c && c.ruptured));
@@ -528,6 +535,10 @@ function paintPart(ref, g) {
     const f = g.querySelector(".condfill");
     f.setAttribute("y", 3.75 - h); f.setAttribute("height", h);
     const zs = zoneSource(c.zone);
+    if ((L.info[ref] || {}).contents === "air") {   // the OVC: air, nothing condenses
+      setText(ref, [fmtP(c.P) + " air", fmtK(c.T)], [zs && zs.source === "assumed" ? "assumed" : "", ""]);
+      return;
+    }
     setText(ref, [fmtP(c.P), `coldest ${fmtK(c.T_cold)}`, cold ? `${fmtMmol(c.cond_mmol)} ${c.T_cold < 161.4 ? "frozen" : "liquid"}` : "no liquid"],
             [zs && zs.source === "assumed" ? "assumed" : "", "", ""]);
   } else if (k === "vessel") {
@@ -557,11 +568,11 @@ function paintPart(ref, g) {
     let s = "", cls = "";
     if (mode === "read" && tag) {
       const fresh = tag.freshness === "fresh";
-      if (k === "gauge") s = (tag.ceiling ? "≥ " : "") + fmtP(Number(tag.value));
+      if (k === "gauge") s = tag.dead ? "dead" : (tag.ceiling ? "≥ " : "") + fmtP(Number(tag.value));
       else if (k === "thermometer") s = fmtK(Number(tag.value));
       else if (k === "level") s = tag.dead ? (srcOf(tag.vessel) && srcOf(tag.vessel).source === "hand" ? `dead; you: ${live.hand[tag.vessel].value}` : "dead") : (tag.liquid ? "LN2" : "no LN2");
       if (!fresh) { s = (s || "") + " (" + (tag.freshness || "no data") + ")"; cls = "stale"; }
-      if (tag.flags && tag.flags.length) cls = "stale";
+      if (tag.flags && tag.flags.length || tag.dead) cls = "stale";
     } else if (r) {
       if (k === "gauge") s = fmtP(r.value);
       else if (k === "thermometer") s = fmtK(r.value);
@@ -636,6 +647,9 @@ function partSummary(ref) {
     if (tag.where) s += `\n${esc(tag.where)}`;
     if (tag.flags && tag.flags.length) s += `\n<span class="warn">${esc(tag.flags.join(", "))}</span>`;
   }
+  if (v && v.damage) s += `\n<span class="bad">damaged at ${hms(v.damage.t_s)}: ${fmtP(v.damage.inlet_mbar)} at its inlet${v.damage.after ? ", after " + esc(v.damage.after) : ""}</span>`;
+  else if (v && v.damage_at != null && !v.damaged) s += `\n<span class="dim">at speed, more than ${fmtP(v.damage_at)} at its inlet damages it</span>`;
+  for (const gd of guardsOf(ref)) s += `\n<span class="warn">${esc(gd.text)}</span>`;
   if (src) s += `\n<span class="dim">${src.source === "hand" ? "as you set it" : src.source === "assumed" ? "assumed: " : ""}${esc(src.source === "assumed" ? src.text : "")}</span>`;
   if (v && v.zones && v.zones[0] !== v.zones[1]) s += `\n${esc(V.zones[v.zones[0]].label)} ${fmtP(V.zones[v.zones[0]].P)} | ${esc(V.zones[v.zones[1]].label)} ${fmtP(V.zones[v.zones[1]].P)}`;
   s += `\n<span class="dim">click for ${mode === "demo" ? "controls" : (isHand(ref) ? "what you know about it, and what if" : "details and what if")}</span>`;
@@ -692,6 +706,7 @@ function demoControls(ref) {
   let h = `<div class="sec">`;
   if (k === "valve") h += `<div class="row">${btn("Open", "set:" + ref + ":open", v && v.open ? "on" : "")}${btn("Shut", "set:" + ref + ":closed", v && !v.open ? "on" : "")}</div>`;
   else if (k === "needle") h += `<div class="row">${[0, .1, .25, .5, 1].map(o => btn(o ? Math.round(o * 100) + "%" : "shut", "set:" + ref + ":" + o, v && Math.abs(v.opening - o) < 1e-6 ? "on" : "")).join("")}</div>`;
+  else if (k === "pump" && v && v.damaged) h += `<div class="row">${btn("Replace it", "set:" + ref + ":replaced")}</div><div class="note">A new pump, off. Switch it on once its inlet is below ${fmtP(v.damage_at ?? 1)}, or it only starts.</div>`;
   else if (k === "pump") h += `<div class="row">${btn("On", "set:" + ref + ":on", v && v.on ? "on" : "")}${btn("Off", "set:" + ref + ":off", v && !v.on ? "on" : "")}</div>`;
   else if (k === "burst") h += `<div class="row">${btn("Rupture it", "set:" + ref + ":ruptured", "warnb")}${btn("Fit a new one", "set:" + ref + ":intact")}</div>`;
   else if (k === "regulator") h += `<div class="row">delivers <input type="number" id="pv" value="${v ? v.setpoint : 230}"> mbar ${btn("Set", "setnum:" + ref + ":pv")}</div>`;
@@ -823,11 +838,18 @@ async function startDemo(preset) {
   } catch (e) { banner("Could not start the demo: " + e.message); }
   demo.busy = false;
 }
-async function pollDemo() {
-  if (!demo.sid || demo.busy) return;
+// One poll at a time: the timer's and the one after a click would otherwise both ask for "since
+// N" and both append the same rows and events.
+function pollDemo() {
+  if (!demo.sid || demo.busy) return Promise.resolve();
+  if (!demo.inflight) demo.inflight = pollDemoOnce().finally(() => { demo.inflight = null; });
+  return demo.inflight;
+}
+async function pollDemoOnce() {
   try {
-    const d = await api(`demo/${demo.sid}?since_t=${demo.since_t}&since_ev=${demo.since_ev}`);
-    if (mode !== "demo") return;
+    const sid = demo.sid, ev0 = demo.since_ev;
+    const d = await api(`demo/${sid}?since_t=${demo.since_t}&since_ev=${ev0}`);
+    if (mode !== "demo" || demo.sid !== sid || demo.since_ev !== ev0) return;   // restarted meanwhile
     V = d.view;
     demo.clock = d.clock;
     for (const r of d.rows) demo.rows.push(r);
@@ -860,7 +882,7 @@ function renderSide() {
     const key = JSON.stringify([wi.list, wi.result ? wi.result.horizon_s : 0, wi.running, live.checks.length, live.utc.slice(0, 18)]);
     const keep = side.contains(document.activeElement) && document.activeElement.tagName === "INPUT";
     if (keep) return;
-    side.innerHTML = checksHTML() + whatIfHTML() + tableHTML();
+    side.innerHTML = checksHTML() + guardsHTML() + whatIfHTML() + tableHTML();
     bindSide();
     if (wi.result) drawCharts($("#wiCharts"), wi.result.series);
   } else {
@@ -877,6 +899,17 @@ function checksHTML() {
   for (const c of ch) h += `<div class="chk">${esc(c.text)}</div>`;
   return h + `</div>`;
 }
+// The turbos running at speed, and the closed valves that would damage them if opened.
+function guardsHTML() {
+  if (!V) return "";
+  const running = Object.entries(V.comps).filter(([r, c]) => c.kind === "pump" && c.damage_at != null && c.on && c.at_speed);
+  const gs = V.guards || [];
+  if (!running.length && !gs.length) return "";
+  let h = `<h2>Don't open <span class="sub">what would damage a running turbo</span></h2><div class="checks">`;
+  if (!gs.length) h += `<div class="chk okc">${running.map(([r]) => esc(r)).join(", ")} running: no closed valve next to ${running.length > 1 ? "their inlets" : "its inlet"} has more than ${fmtP(running[0][1].damage_at)} behind it.</div>`;
+  for (const g of gs) h += `<div class="chk">${esc(g.text)}</div>`;
+  return h + `</div>`;
+}
 function whatIfHTML() {
   let h = `<h2>What if <span class="sub">from the rig as it reads now; nothing moves on the rig</span></h2><div class="wi">`;
   if (!wi.list.length) h += `<div class="note">Click a valve, the turbo, a heater or a solenoid on the drawing and pick "what if". The model starts from the states below, your hand-set valves included.</div>`;
@@ -890,8 +923,8 @@ function whatIfHTML() {
   if (r) {
     h += `<div style="margin-top:8px"><b>What changes</b> <span class="dim">over ${HORIZONS.find(x => x[0] * 60 === r.horizon_s)?.[1] || (r.horizon_s / 60).toFixed(0) + " min"}</span><ul class="changes">` +
       (r.changes.length ? r.changes.map(c => `<li>${esc(c)}</li>`).join("") : `<li class="dim">no pressure or condensate changes</li>`) + `</ul>`;
-    const ev = r.events.filter(e => ["burst", "relief", "warning", "ln2", "power"].includes(e.kind));
-    if (ev.length) h += `<b>Events</b><ul class="changes">` + ev.map(e => `<li class="${e.kind === "burst" ? "bad" : ""}">${hms(e.t_s)} ${esc(e.text)}</li>`).join("") + `</ul>`;
+    const ev = r.events.filter(e => ["burst", "damage", "relief", "warning", "ln2", "power"].includes(e.kind));
+    if (ev.length) h += `<b>Events</b><ul class="changes">` + ev.map(e => `<li class="${["burst", "damage"].includes(e.kind) ? "bad" : ""}">${hms(e.t_s)} ${esc(e.text)}</li>`).join("") + `</ul>`;
     h += warmHTML(r.warm_check, "If it then all warmed up:");
     h += `<div class="charts" id="wiCharts"></div>`;
     h += `<details><summary>${r.assumed.length} things the model assumed</summary><ul class="changes note">${r.assumed.map(a => `<li>${esc(a)}</li>`).join("")}</ul></details>`;
@@ -928,6 +961,7 @@ function tableHTML() {
   for (const r of sorted(t => t.kind === "gauge")) {
     const t = T[r], z = V.readings[r];
     const model = z && Math.abs(z.value - Number(t.value)) > Math.max(.05 * Math.abs(z.value), 3) ? ` <span class="dim">(model ${fmtP(z.value)})</span>` : "";
+    if (t.dead) { h += row(r, "dead", "", regSrc(t) + `<br>${esc(t.text)}`, "stale"); continue; }
     h += row(r, (t.ceiling ? "≥ " : "") + fmtP(Number(t.value)) + model, "", regSrc(t) + (t.ceiling ? "<br>at its ceiling for xenon" : ""), t.freshness !== "fresh" ? "stale" : "");
   }
   for (const x of live.extras.filter(x => x.kind === "gauge")) h += row(x.id, x.value == null ? "no data" : `${Number(x.value).toPrecision(4)} ${esc(x.unit || "")}`, "", regSrc(x) + ` <span class="dim">not on the netlist</span>`);
@@ -976,6 +1010,7 @@ function demoHTML() {
     h += `<div class="note">${inv.lost_mmol > .01 ? `${inv.lost_mmol.toFixed(1)} mmol lost (vented or pumped)` : "none lost"}${inv.air_in_system_mmol > .01 ? `; ${inv.air_in_system_mmol.toFixed(1)} mmol air inside` : ""}.</div>`;
   }
   if (V) h += warmHTML(V.warm_check, "If it all warmed now:");
+  h += guardsHTML();
   h += `<h2>History <span class="sub">model time</span></h2><div class="charts" id="demoCharts"></div>`;
   h += `<h2>Events</h2><div id="events">` + demo.events.slice().reverse().map(e => `<div class="${e.kind}"><span class="t">${hms(e.t_s)}</span>${esc(e.text)}</div>`).join("") + `</div>`;
   return h;
@@ -1089,6 +1124,11 @@ function showTipAbs(ev, html) {
   tipAbs.style.top = (ev.clientY + 12) + "px";
 }
 function hideTipAbs() { if (tipAbs) tipAbs.style.display = "none"; }
+// The side panel is redrawn under the cursor, and a chart replaced that way never gets its
+// mouseleave: hide the chart tooltip whenever the mouse is anywhere but over a chart.
+document.addEventListener("mousemove", ev => {
+  if (tipAbs && tipAbs.style.display !== "none" && !(ev.target.closest && ev.target.closest(".charts svg"))) hideTipAbs();
+});
 function range(a, b) { const o = []; for (let i = a; i <= b; i++) o.push(i); return o; }
 function niceTicks(lo, hi, n) {
   const span = hi - lo; if (!(span > 0)) return [lo];

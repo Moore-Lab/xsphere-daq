@@ -17,6 +17,11 @@ The model, in four rules (docs/gasnet.md has the long version):
    temperature. The science chamber's sensors follow their heater setpoints while the cryostat
    holds LN2; its coldest sensor sets where xenon condenses inside it.
 
+A turbo that has reached speed is damaged if its inlet goes above its limit (1 mbar), as when a
+valve opens onto it with gas behind (Lucas, 2026-12-20): it stops, gas passes through it, and it
+stays broken until replaced. One switched on against more than that is only starting: it pumps
+throttled and reaches speed once its inlet is below the limit.
+
 The state lives in *volume elements* (every part with a volume, every pipe), each holding gas
 moles, air moles and condensed moles. Zones are recomputed whenever a valve moves, and their
 contents re-equilibrated.
@@ -24,6 +29,7 @@ contents re-equilibrated.
 
 from __future__ import annotations
 
+import copy
 import math
 from collections import defaultdict
 from typing import Dict, Iterable, List, Optional, Tuple
@@ -87,9 +93,10 @@ DEFAULTS = {
     "check": {"crack_mbar": 10.0, "flow_sccm_at_1bar": 1.0e4},
     "valve": {"vent_sccm_at_1bar": 1.0e5},
     "turbo_pump": {"speed_lps": 60.0, "max_inlet_mbar": 1.0, "max_foreline_mbar": 10.0,
-                   "ultimate_mbar": 1e-8, "open_when_off": True},
+                   "ultimate_mbar": 1e-8, "open_when_off": True, "damage_inlet_mbar": 1.0},
     "pump": {"speed_lps": 0.5, "ultimate_mbar": 1.0, "max_inlet_mbar": math.inf,
-             "max_foreline_mbar": math.inf, "open_when_off": False},
+             "max_foreline_mbar": math.inf, "open_when_off": False,
+             "damage_inlet_mbar": math.inf},
     "vessel": {"capacity_l": 2.0, "level_l": 0.0, "fill_lpm": 1.0, "boiloff_lph": 0.5,
                "cooldown_l": 0.3, "rewarm_s": 1800.0},
     "dewar": {"ln2_l": 100.0},
@@ -688,6 +695,10 @@ class Check(Device):
 
 
 class Pump(Device):
+    # What a pump's state can be set to besides on/off.
+    REPAIRED = ("replaced", "repaired", "new", "ok", "intact")
+    DAMAGED = ("damaged", "broken")
+
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
         d = DEFAULTS["turbo_pump" if self.type == "turbo_pump" else "pump"]
@@ -697,11 +708,41 @@ class Pump(Device):
         self.max_inlet = float(g("max_inlet_mbar"))
         self.max_foreline = float(g("max_foreline_mbar"))
         self.open_when_off = bool(g("open_when_off"))
-        self.on = _truthy(self.sim.param(self.ref, "state", "off", note=False))
+        # A turbo at speed is damaged by more than this at its inlet (inf: never).
+        self.damage_at = float(g("damage_inlet_mbar"))
+        st = self.sim.param(self.ref, "state", "off", note=False)
+        self.damaged = str(st).strip().lower() in self.DAMAGED
+        self.on = False if self.damaged else _truthy(st)
+        # At speed: True once it has run with its inlet at or below damage_at; False when off or
+        # starting against more than that; None (on before the zones exist) is settled at the next
+        # step, or by GasNet.settle_pumps().
+        self.at_speed: Optional[bool] = None if self.on else False
+        self.damage: Optional[dict] = None   # when and how it was damaged
         self.moved = 0.0          # mol of the working gas this pump has moved
 
     def is_instant(self):
         return (not self.on) and self.open_when_off and not self.touches_reservoir
+
+    def check(self):
+        if not self.on or not math.isfinite(self.damage_at):
+            return
+        p_in = self.sim.zone_of[self.na].P
+        if p_in <= self.damage_at:
+            self.at_speed = True
+            return
+        if not self.at_speed:
+            self.at_speed = False       # starting against pressure: pump() throttles it
+            return
+        self.damaged, self.on, self.at_speed = True, False, False
+        t0, what = self.sim.last_change
+        recent = what if what and self.sim.t - t0 <= 60.0 else ""
+        self.damage = {"t_s": self.sim.t, "inlet_mbar": p_in, "limit_mbar": self.damage_at,
+                       "after": recent}
+        why = f" after {recent}" if recent else ""
+        self.sim.event("damage", f"{self.ref} DAMAGED: {fmt_p(p_in)} reached its inlet while it ran "
+                                 f"at speed{why} (limit {fmt_p(self.damage_at)}). It has stopped; "
+                                 f"replace it before running it again")
+        self.sim._dirty = True          # stopped, it is an open path: the zones change
 
     def transfers(self, dt):
         if not self.on:
@@ -709,10 +750,44 @@ class Pump(Device):
         return self.sim.pump(self, dt)
 
     def set(self, value):
-        self.on = _truthy(value)
+        s = value.strip().lower() if isinstance(value, str) else None
+        if s in self.REPAIRED:
+            self.damaged, self.damage = False, None
+            return
+        if s in self.DAMAGED:
+            self.damaged, self.on, self.at_speed = True, False, False
+            return
+        on = _truthy(value)
+        if on and self.damaged:
+            raise ValueError(f"{self.ref} is damaged: replace it before switching it on")
+        if on and not self.on:
+            self.at_speed = self.inlet_ok()   # at speed at once if its inlet is low enough
+        elif not on:
+            self.at_speed = False
+        self.on = on
+
+    def inlet_ok(self) -> Optional[bool]:
+        """Its inlet at or below the damage limit now (None before the zones exist)."""
+        zone_of = getattr(self.sim, "zone_of", None)
+        if not zone_of or self.na not in zone_of:
+            return None
+        return zone_of[self.na].P <= self.damage_at
+
+    def running_at_speed(self) -> bool:
+        """On and at speed, or just switched on with its inlet already below its limit."""
+        if not self.on:
+            return False
+        if self.at_speed is None:
+            return self.sim.zone_of[self.na].P <= self.damage_at
+        return self.at_speed
 
     def state(self):
+        if self.damaged:
+            return ("DAMAGED, stopped" + (" (gas passes through it)" if self.open_when_off else "")
+                    + ": replace it")
         if self.on:
+            if self.at_speed is False and math.isfinite(self.damage_at):
+                return f"on, starting: its inlet is above {fmt_p(self.damage_at)}"
             return "on"
         return "off (gas passes through it)" if self.open_when_off else "off"
 
@@ -744,6 +819,8 @@ class GasNet:
         self.lost: Dict[str, Dict[str, float]] = {}
         self.added = {"gas": 0.0, "air": 0.0}
         self.notes: List[str] = []
+        self.last_change = (0.0, "")   # (t, the last valve or pump moved): a damage event names it
+        self._dirty = False       # a device changed the zones during a step
         self._build()
         self._rebuild()
 
@@ -1178,8 +1255,9 @@ class GasNet:
             S *= max(0.0, 1.0 - dev.ultimate / zi.P)
         if zi.P > dev.max_inlet:
             S *= dev.max_inlet / zi.P
-            self.warn(f"inlet-{dev.ref}", f"{dev.ref} is pumping on {fmt_p(zi.P)}, above its "
-                                          f"{fmt_p(dev.max_inlet)} inlet limit")
+            self.warn(f"inlet-{dev.ref}", f"{dev.ref} is starting against {fmt_p(zi.P)} at its "
+                                          f"inlet: it pumps throttled until that is below "
+                                          f"{fmt_p(dev.max_inlet)}")
         if zo.P > dev.max_foreline:
             self.warn(f"fore-{dev.ref}", f"{dev.ref}'s outlet is at {fmt_p(zo.P)}, above "
                                          f"{fmt_p(dev.max_foreline)}: it cannot pump against that")
@@ -1192,6 +1270,8 @@ class GasNet:
         tin = self.room_k
         veff = tin * zi.sum_v_t
         frac = 1.0 - math.exp(-S * dt / veff)
+        if dev.ultimate > 0:
+            frac = min(frac, max(0.0, 1.0 - dev.ultimate / zi.P))   # never below its ultimate
         out = {}
         if zi.pg > 0:
             if zi.pinned:
@@ -1200,6 +1280,14 @@ class GasNet:
                 out["gas"] = zi.ng * frac
         if zi.pa > 0:
             out["air"] = zi.N["air"] * frac
+        # Never past the foreline limit in one step: a long step would otherwise pack a step's
+        # throughput into the small foreline (13 bar behind a turbo starting at 1 mbar).
+        if math.isfinite(dev.max_foreline) and not zo.reservoir and not zo.pinned:
+            room = max(0.0, (dev.max_foreline - zo.P) * zo.sum_v_rt)
+            total = sum(out.values())
+            if total > room:
+                f = room / total if total > 0 else 0.0
+                out = {s: a * f for s, a in out.items() if a * f > 0}
         if not out:
             return None
         dev.moved += out.get("gas", 0.0)
@@ -1227,6 +1315,9 @@ class GasNet:
             z.solve()
         for d in self.devices.values():
             d.check()
+        if self._dirty:
+            self._dirty = False
+            self._rebuild()
         moves = []
         for d in self.devices.values():
             mv = d.transfers(dt)
@@ -1323,6 +1414,10 @@ class GasNet:
                 self.event("valve", f"{ref} opened")
         elif isinstance(d, Valve) and d.open != is_open:
             self.event("valve", f"{ref} {'opened' if is_open else 'closed'}")
+        if isinstance(d, Valve) and is_open and not d.open:
+            self.last_change = (self.t, f"{ref} opened")
+        elif isinstance(d, Pump) and is_open != d.on:
+            self.last_change = (self.t, f"{ref} switched {'on' if is_open else 'off'}")
         if isinstance(d, (Valve, Pump)):
             d.set(is_open)
         elif isinstance(d, Needle):
@@ -1351,14 +1446,18 @@ class GasNet:
 
     def set(self, ref: str, value) -> None:
         """Set whatever `ref` has to set: a valve, needle opening (0-1), MFC sccm, regulator mbar,
-        pump on/off, heater setpoint K (None = off), a thermometer's pinned K, an LN2 level (L),
+        pump on/off (or "damaged" / "replaced"), heater setpoint K (None = off), a thermometer's pinned K, an LN2 level (L),
         or a burst disk ("intact"/"ruptured")."""
         k = self.kind.get(ref)
         if k is None:
             raise KeyError(f"{ref} is not in the netlist")
         if ref in self.devices or ref in self.ln2_valves:
             d = self._device(ref)
-            if isinstance(d, (Valve, Pump)):
+            if (isinstance(d, Pump) and isinstance(value, str)
+                    and value.strip().lower() in Pump.REPAIRED + Pump.DAMAGED):
+                d.set(value)
+                self.event("set", f"{ref} {'replaced' if not d.damaged else 'marked damaged'}")
+            elif isinstance(d, (Valve, Pump)):
                 self._set_valve(ref, _truthy(value))
             else:
                 d.set(value)
@@ -1606,6 +1705,50 @@ class GasNet:
         if not self._ln2_reaches_dewar(vref, set()):
             return set()
         return {v for v in self.ln2_valves if not self._ln2_reaches_dewar(vref, {v})}
+
+    def settle_pumps(self) -> None:
+        """Decide afresh which running pumps are at speed, from their inlets now: for a state
+        built by setting pressures after the pumps (the live page), so a contradiction there is
+        a check rather than damage at the first step."""
+        for d in self.devices.values():
+            if isinstance(d, Pump) and d.on:
+                d.at_speed = d.inlet_ok()
+
+    def turbo_guards(self) -> List[dict]:
+        """The closed valves whose opening would damage a turbo running at speed: for each, the
+        pressure its inlet would see. Each is tried on a copy of the model, so it is the model's
+        own answer (cold spots and all); nothing here changes. A valve onto the room is a guard
+        whenever the room is above the limit."""
+        out = []
+        for p in self.devices.values():
+            if not isinstance(p, Pump) or not math.isfinite(p.damage_at) or not p.running_at_speed():
+                continue
+            zi = self.zone_of[p.na]
+            for v in self.devices.values():
+                if not isinstance(v, Valve) or v.circuit != "gas" or v.open:
+                    continue
+                za, zb = self.zone_of[v.na], self.zone_of[v.nb]
+                if (za is zi) == (zb is zi):
+                    continue
+                other = zb if za is zi else za
+                if other.P <= p.damage_at:
+                    continue
+                if v.touches_reservoir:
+                    after, how = other.P, "lets the room in"
+                else:
+                    c = copy.deepcopy(self, {id(self.net): self.net})
+                    c.devices[v.ref].set(True)
+                    c._rebuild()
+                    after, how = c.zone_of[c.devices[p.ref].na].P, f"joins {other.label}"
+                    if after <= p.damage_at:
+                        continue
+                out.append({"valve": v.ref, "pump": p.ref, "inlet_mbar": after,
+                            "other_side": other.label, "other_mbar": other.P,
+                            "limit_mbar": p.damage_at,
+                            "text": f"Opening {v.ref} {how} ({fmt_p(other.P)}): {p.ref}'s inlet "
+                                    f"would see {fmt_p(after)} while it runs (limit "
+                                    f"{fmt_p(p.damage_at)}), which damages it"})
+        return sorted(out, key=lambda g: _natkey(g["valve"]))
 
     def warm_check(self) -> List[dict]:
         """For each closed-off region holding gas: its pressure if everything in it warmed to room

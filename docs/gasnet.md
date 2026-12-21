@@ -1,6 +1,6 @@
 # gasnet: where the gas goes in the gas-handling system
 
-Built 2026-12-20 from Lucas' R3 netlist (rev B) and P&ID. Code: `xsphere_daq/gasnet/`. Tests: `tests/test_gasnet.py`,
+Built 2026-12-20 from Lucas' R3 netlist (rev B; rev C adds the outer vacuum) and P&ID. Code: `xsphere_daq/gasnet/`. Tests: `tests/test_gasnet.py`,
 `tests/test_gasnet_web.py`. The gas page (the P&ID with the rig's states on it, and a demo) is described under
 [The gas page](#the-gas-page); the AI's tools under [The AI's tools](#the-ais-tools).
 
@@ -70,6 +70,15 @@ Evaporation and recondensation inside a zone are instant: a colder spot pulls ev
 - The gas in the chamber is at the mean TI. Xenon condenses at the **coldest** TI (minus `cold_offset_k`, 0 by
   default).
 
+**5. A turbo at speed is damaged by more than 1 mbar at its inlet** (Lucas, 2026-12-20). Open a valve onto a running
+turbo with gas behind it, or let its inlet rise any other way, and it is damaged: it stops, gas passes through it
+(so its backing pump takes whatever reaches it), and it stays broken until it is replaced (`set VP-2 replaced`;
+switching it on before that is refused). The event names the valve or pump moved in the minute before. A turbo
+switched on against more than 1 mbar is only *starting*: it pumps throttled and reaches speed once its inlet is
+below the limit, as when it is started behind a backing pump. The limit is `damage_inlet_mbar` (turbos 1 mbar;
+other pumps never). `GasNet.turbo_guards()` lists the closed valves whose opening would do it: each is opened on
+a copy of the model, so the pressure it gives is the model's own (cold spots and all).
+
 **Other gases.** Each volume also carries air, which never condenses. Air comes in through a ruptured disk or from
 the atmosphere, and the analyser (AI-3) shows the split. Diffusion is not modelled: air goes only where bulk flow
 takes it.
@@ -91,7 +100,7 @@ treated as a plain junction and reported in `sim.notes`.
 | regulator | regulator | `setpoint_mbar` abs (2000), `max_sccm` (20000) |
 | burst disk | burst_disk | `burst_psig` (50) or `burst_mbar`, `state` intact/ruptured |
 | relief / check | relief_valve, check_valve | `set_psig`, `reseat_psig` / `crack_mbar`, `flow_sccm_at_1bar` |
-| pump | turbo_pump, diaphragm_pump, scroll/rotary_pump | `speed_lps`, `ultimate_mbar`, `max_inlet_mbar`, `max_foreline_mbar`, `open_when_off` (a stopped turbo passes gas: true) |
+| pump | turbo_pump, diaphragm_pump, scroll/rotary_pump | `speed_lps`, `ultimate_mbar`, `max_inlet_mbar`, `max_foreline_mbar`, `open_when_off` (a stopped turbo passes gas: true), `damage_inlet_mbar` (turbo 1, others never), `state` (on/off/damaged) |
 | volume | gas_bottle, chamber, and every fitting and pipe | `volume` L, `temperature` K, `thermal` "<tag>" (share that part's temperature) |
 | chamber | chamber | `base_k` (77.3), `cold_offset_k` (0), `tau_s` (0) |
 | LN2 | dewar, cryo_vessel | `ln2_l`; `capacity_l`, `level_l`, `fill_lpm`, `boiloff_lph`, `cooldown_l`, `rewarm_s` |
@@ -149,6 +158,11 @@ and `expect` (a check). The five bundled ones all pass (`tests/test_gasnet.py` r
   reads +1.17 %, Setra #4 -3.3 %), and the PTR90's "1.1 mbar whenever xenon is present" is not modelled.
 - The getter is a plain volume (it does not take up air). Nitrogen in air does not condense at 77 K.
 - The PLC's LN2 ladders (auto-open, auto-close on level, timers) are not modelled: a solenoid stays as set.
+- The outer vacuum is a plain 30 L of air at room temperature (a guess): no leaks, no outgassing, and no
+  cryopumping onto the LN2-cold parts inside it, so it pumps down to the turbo's 1e-8 mbar ultimate.
+- A turbo stops the moment it is switched off or damaged; a real one spins down for minutes, and is still at risk
+  while it does. A slow rise above 1 mbar damages it as surely as a valve opening, where a real drive may only slow
+  down and trip.
 
 ## Netlist tags and slow-control registers (inferred, to confirm)
 
@@ -164,7 +178,11 @@ and `expect` (a check). The five bundled ones all pass (`tests/test_gasnet.py` r
 | LI-1 / LI-2 / LI-3 | `level_primary_xe` / `level_ballast` / `level_cryostat_probe` | |
 | TI-1 / TI-2 / TI-3 | `t_cube_bottom_cal` / `t_cube_top_cal` / `t_cube_nozzle_cal` | TI-n is the sensor zone n's heater is paired with |
 | HTR-1 / HTR-2 / HTR-3 | `pid_bottom_*`, NGE ch1 / `pid_top_*`, ch2 / `pid_nozzle_*`, ch3 | the sensor map's HTR1/2/3 |
-| VP-2 | `turbo_ghs_*` | the gas-handling turbo; the OVC turbo (`turbo_outer_*`) is drawn beside the cryostat, not on the netlist |
+| VP-2 | `turbo_ghs_*` | the gas-handling turbo |
+| VP-4 / VP-3 | `turbo_outer_*` / none (assumed on while VP-4 runs) | the OVC turbo (TURBOVAC 90 i) and its diaphragm backing pump (rev C) |
+| XV-12 | none (hand) | the OVC turbo's manual gate valve |
+| PI-5 | `vac_outer` | PTR90 #2 on the OVC side of XV-12. Dead since 11-18 (0 V, 4.8e-12 mbar): below `dead_below_mbar` (1e-9) it is no reading, so the OVC's pressure is what you set (`gas:OVC-1`) or assumed empty |
+| OVC-1 | - | the outer vacuum: `volume` 30 L (guess), `contents: air` (the live page fills it with air) |
 
 **Note the name clash:** the netlist's XV-1/2/3 are hand valves on the gas side. The slow control's XV1/2/3 are
 the LN2 solenoids SV-2/SV-1/SV-3.
@@ -189,10 +207,11 @@ hold liquid. Open valves are filled with the gas colour; shut ones are black. **
 rig**, in either mode (a test pins that the page only posts to its own model API), so neither the controls lock nor
 Instrument gates it.
 
-**Read states.** Every register on its tag: the four gauges, the three TIs, the three level sensors, the LN2
-solenoids and pneumatics (read and commanded, with relay and auto-open/close), both turbos (the gas-handling VP-2,
-and the OVC turbo drawn beside the cryostat as "not on the netlist"), the heaters (setpoint, output, power), and
-Setra #3, the OVC gauge and the barometer in the table. What nobody reads is set by clicking it: hand valves,
+**Read states.** Every register on its tag: the five gauges (PI-5, the OVC's, shows "dead"), the three TIs, the
+three level sensors, the LN2 solenoids and pneumatics (read and commanded, with relay and auto-open/close), both
+turbos (the gas-handling VP-2, and the OVC turbo VP-4 in its own circuit above the cryostat: OVC, PI-5, gate valve
+XV-12, VP-4, its backing pump VP-3), the heaters (setpoint, output, power), and Setra #3 and the barometer in the
+table. A backing pump nobody reads is taken as on while the turbo it backs runs. What nobody reads is set by clicking it: hand valves,
 needle openings, burst disks, the backing pump, the regulator's knob, a dead level sensor (LI-2), the gas in a
 volume no gauge sees, the condensate where a gauge only sees the vapour pressure. These are kept in
 `D:\xsphere-data\gasnet\hand_states.json` (a sim panel keeps its own beside its runs), every change logged in
@@ -207,19 +226,27 @@ above its floor, else the PTR 90 below its xenon ceiling) or the hand-set pressu
 **Checks** compare the gauges with the valve states: two gauges in one volume that disagree (beyond the larger
 Setra's floor, 0.5 % of full scale) mean a valve set open is really shut, or a gauge is wrong; a gauge above the
 vapour pressure of its volume's coldest spot means the same, or a cold reading is wrong. A PTR 90 at its ~1 mbar
-xenon ceiling only says "at least".
+xenon ceiling only says "at least". A turbo the registers say is running, with more than 1 mbar at its inlet in the
+model, is a check too: a valve set open is shut, or the turbo is in trouble.
+
+**Don't open.** For each turbo running at speed, the closed valves next to its inlet whose opening would put more
+than 1 mbar on it, with the pressure it would see. They are outlined amber on the drawing and named in their
+tooltips; `gas_state` lists them as DON'T OPEN.
 
 **What if.** Click a part, pick "what if", give the times; the model runs from the live state (the same code as the
 AI's forecast tool) and says what changes (with lows and highs and when), the events (LN2 arriving, a dewar running
-dry, a disk rupturing), what would burst if it all warmed, the charts, and everything it assumed. A change to the
+dry, a disk rupturing, a turbo damaged), what would burst if it all warmed, the charts, and everything it assumed. A change to the
 cryostat's cooling (SV-3, CR-1, a heater) releases the chamber's TIs from their live readings, so they follow the
 model from then on.
 
 **Demo.** A model of its own, on a clock (1x to 1800x), from a preset in `rigs/R3-xenon/R3-xenon.demos.json`
-(film conditions; all warm with the xenon in XB-1; empty and pumped) or a copy of the live state. Click anything:
+(film conditions; all warm with the xenon in XB-1; empty and pumped; the OVC vented with its turbo running behind
+the shut gate valve) or a copy of the live state. Click anything:
 open SV-1 and JK-1 fills, the JK-1 to XB-1 link goes blue, XB-1 drops to 77 K and its gauge to the vapour pressure
 of solid xenon, and the history charts show it; close it and the flask boils dry hours later and the xenon comes
-back. Power failure, adding xenon or air, pinning a TI, rupturing a disk: all there. Demos live in the server's
+back. Power failure, adding xenon or air, pinning a TI, rupturing a disk: all there. Open AV-2 in the film preset
+and VP-2 is damaged by the cube's 1 bar: a red cross, the backing pump then takes the cube's xenon to the room, and
+"Replace it" in its popover fits a new one. Demos live in the server's
 memory and end after an hour idle.
 
 API (JSON, under /gasnet): `GET api/layout`, `api/live`, `api/presets`, `api/demo/{sid}`; `POST api/hand`

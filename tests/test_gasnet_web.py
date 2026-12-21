@@ -76,7 +76,12 @@ def test_registers_land_on_their_tags_and_every_part_says_where_it_came_from():
     assert tags["AV-2"]["register"] == "pneumatic_pump" and tags["AV-2"]["commanded"] == "open"
     assert src["SV-1"]["source"] == "register" and tags["SV-1"]["register"] == "valve_primary_xe"
     assert src["VP-2"]["text"] == "on" and tags["VP-2"]["hz"] == 1200.0
-    assert src["VP-1"]["source"] == "assumed" and "turbo" in src["VP-1"]["text"]
+    assert src["VP-1"]["source"] == "assumed" and src["VP-1"]["text"] == "on (VP-2 runs normally)"
+    # the OVC: its turbo from turbo_outer_*, its backing pump assumed from it, its gauge dead
+    assert tags["VP-4"]["on"] is True and tags["VP-4"]["label"] == "OVC turbo"
+    assert src["VP-3"]["text"] == "on (VP-4 runs normally)"
+    assert tags["PI-5"]["register"] == "vac_outer" and tags["PI-5"]["dead"]
+    assert info["zones"]["OVC-1"]["source"] == "assumed" and info["zones"]["OVC-1"]["species"] == "air"
     assert src["XV-1"]["source"] == "assumed" and sim.devices["XV-1"].open is False
     # the 3 K interlock placeholder is not a setpoint: the heater is off
     assert tags["HTR-1"]["active"] is False and sim.heaters["HTR-1"].setpoint is None
@@ -158,6 +163,28 @@ def test_forecast_releases_the_chamber_thermometers_when_its_cooling_changes():
     assert r["series"][-1]["TI-1"] == pytest.approx(165.0)
 
 
+def test_a_running_turbo_guards_the_valves_that_would_damage_it():
+    # XV-8 open by hand puts VP-2 behind AV-2; with AV-2 shut and Cross A (no gauge there) set by
+    # hand to 500 mbar, opening AV-2 would damage the turbo. The page and gas_state list it; a
+    # forecast shows the damage.
+    m = model({"XV-8": "open", "gas:VCR-8": 500.0}, pneumatic_pump=False,
+              pneumatic_pump_desired=False)
+    sim, info = m.build()
+    (g,) = sim.turbo_guards()
+    assert g["valve"] == "AV-2" and g["pump"] == "VP-2" and g["inlet_mbar"] > 1.0
+    r = m.forecast([{"ref": "AV-2", "value": "open", "t_s": 60}], 600)
+    (d,) = r["damaged"]
+    assert d["pump"] == "VP-2" and d["after"] == "AV-2 opened" and d["t_s"] == 60
+    assert any(e["kind"] == "damage" for e in r["events"])
+
+
+def test_a_turbo_the_model_puts_above_its_limit_is_a_check():
+    # The register says VP-2 runs at speed; the valves as set put 500 mbar at its inlet.
+    sim, info = model({"XV-8": "open"}, p_xe_cube=500.0, vac_ghs=1.1).build()
+    (c,) = [c for c in info["checks"] if c["kind"] == "turbo inlet above its limit"]
+    assert c["tags"] == ["VP-2"] and "1200 Hz" in c["text"]
+
+
 def test_summarize_reports_extremes_once():
     rows = [{"t_s": 0, "PI-1": 100.0, "P:XB-1": 100.0}, {"t_s": 60, "PI-1": 1.0, "P:XB-1": 1.0},
             {"t_s": 120, "PI-1": 100.0, "P:XB-1": 100.0}]
@@ -180,7 +207,9 @@ def test_layout_is_the_netlist_drawn(client):
     assert len(lay["routes"]) == len(net.pipes) + len(net.signals) + len(net.thermal)
     assert lay["kinds"]["VP-2"] == "pump" and "XV-7" in lay["hand_parts"]
     assert "AV-1" not in lay["hand_parts"] and "VP-2" not in lay["hand_parts"]
-    assert [x["id"] for x in lay["extras"]] == ["OVC-TP"]
+    assert lay["extras"] == []        # the OVC turbo is on the netlist since rev C
+    assert lay["kinds"]["VP-4"] == "pump" and lay["kinds"]["OVC-1"] == "chamber"
+    assert "XV-12" in lay["hand_parts"] and "VP-3" in lay["hand_parts"]
 
 
 def test_the_json_drawing_and_the_psch_netlist_agree():
@@ -197,8 +226,8 @@ def test_live_view_has_every_tag_and_the_extras(client):
     g = c.get("/api/live").json()
     assert g["slow"]["ok"]
     assert {"PI-1", "PI-2", "PI-3", "PI-4", "TI-1", "LI-1", "SV-1", "AV-1", "VP-2", "HTR-1"} <= set(g["tags"])
-    ovc = next(x for x in g["extras"] if x["id"] == "OVC-TP")
-    assert ovc["on"] is True and ovc["hz"] == 1200.0
+    assert g["tags"]["VP-4"]["on"] is True and g["tags"]["VP-4"]["hz"] == 1200.0
+    assert {x["id"] for x in g["extras"]} == {"Setra #3", "Barometer"}
     v = g["view"]
     routes = c.get("/api/layout").json()["routes"]
     assert len(v["routes"]) == len(routes)
@@ -248,6 +277,24 @@ def test_demo_runs_on_its_own_clock_and_the_logic_shows(client):
     assert "wet" in v["routes"]
     assert c.post(f"/api/demo/{sid}/act", json={"ref": "XV-99", "value": 1}).status_code == 400
     assert c.get("/api/demo/not-a-session").status_code == 404
+
+
+def test_the_demo_damages_the_turbo_and_replaces_it(client):
+    c, _ = client
+    sid = c.post("/api/demo", json={"preset": "film"}).json()["sid"]
+    v = c.get(f"/api/demo/{sid}").json()["view"]
+    assert [g["valve"] for g in v["guards"]] == ["AV-2"]
+    assert v["comps"]["VP-2"]["at_speed"] and not v["comps"]["VP-2"]["damaged"]
+    assert c.post(f"/api/demo/{sid}/act", json={"ref": "AV-2", "value": "open"}).status_code == 200
+    c.post(f"/api/demo/{sid}/clock", json={"step_s": 10})
+    d = c.get(f"/api/demo/{sid}").json()
+    vp = d["view"]["comps"]["VP-2"]
+    assert vp["damaged"] and not vp["on"] and vp["damage"]["after"] == "AV-2 opened"
+    assert any(e["kind"] == "damage" for e in d["view"]["events"])
+    r = c.post(f"/api/demo/{sid}/act", json={"ref": "VP-2", "value": "on"})
+    assert r.status_code == 400 and "damaged" in r.json()["detail"]
+    assert c.post(f"/api/demo/{sid}/act", json={"ref": "VP-2", "value": "replaced"}).status_code == 200
+    assert not c.get(f"/api/demo/{sid}").json()["view"]["comps"]["VP-2"]["damaged"]
 
 
 def test_the_film_demo_holds_liquid_in_the_cube_at_the_coldest_setpoint(client):

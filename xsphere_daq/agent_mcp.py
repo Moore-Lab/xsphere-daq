@@ -873,7 +873,7 @@ def t_gas_state(args):
             L.append(f"  {r}: setpoint {t.get('commanded')}, output {t.get('output')}%, "
                      f"{t.get('power_w')} W ({t.get('where')})")
         elif t.get("kind") == "turbo":
-            L.append(f"  {r} (gas-handling turbo): {t.get('text')}; commanded {t.get('commanded')}"
+            L.append(f"  {r} ({t.get('label') or 'turbo'}): {t.get('text')}; commanded {t.get('commanded')}"
                      + (f"; last error {t['last_error']}" if t.get("last_error") else ""))
     for x in g.get("extras") or []:
         L.append(f"  {x.get('id')} (not on the netlist): "
@@ -891,6 +891,8 @@ def t_gas_state(args):
         L.append(line)
     for c in g.get("checks") or []:
         L.append(f"\nCHECK: {c['text']}")
+    for gd in v.get("guards") or []:
+        L.append(f"\nDON'T OPEN {gd['valve']}: {gd['text']}")
     bad = [w for w in v.get("warm_check") or [] if not w.get("ok")
            and w["warm_mbar"] > 1.05 * w["now_mbar"] + 5]
     for w in bad:
@@ -909,8 +911,12 @@ def t_gas_forecast(args):
     for a in r.get("actions") or []:
         L.append(f"  at {a['t_s'] / 60:.1f} min: {a['text']}")
     L.append("WHAT CHANGES: " + ("; ".join(r["changes"]) if r.get("changes") else "nothing"))
-    ev = [e for e in r.get("events") or [] if e["kind"] in ("burst", "relief", "warning", "ln2",
-                                                           "power")]
+    for d in r.get("damaged") or []:
+        L.append(f"TURBO DAMAGED: {d['pump']} at {d['t_s'] / 60:.1f} min, {_p(d['inlet_mbar'])} at "
+                 f"its inlet while at speed (limit {_p(d['limit_mbar'])})"
+                 + (f", after {d['after']}" if d.get("after") else "") + ". Don't do this.")
+    ev = [e for e in r.get("events") or [] if e["kind"] in ("burst", "damage", "relief", "warning",
+                                                           "ln2", "power")]
     if ev:
         L.append("EVENTS: " + "; ".join(f"{e['t_s'] / 60:.1f} min {e['text']}" for e in ev))
     bad = [w for w in r.get("warm_check") or [] if not w.get("ok")
@@ -989,14 +995,17 @@ TOOLS = {
         "burst disk and heater with its state and where that came from (a register, a person's "
         "hand-set value on the gas page, or assumed), the live gauges and LN2 levels, both "
         "turbos, where the gas model puts the xenon (pressures, condensate), checks of the "
-        "gauges against the valve states, and what would burst if everything warmed.",
+        "gauges against the valve states, what would burst if everything warmed, and DON'T OPEN: "
+        "the closed valves whose opening would put more than 1 mbar on a running turbo, which "
+        "damages it.",
         {"type": "object", "properties": {}}),
     "gas_forecast": (
         t_gas_forecast, "What would happen if: run the gas model forward from the live state "
         "with actions applied at given times, and get what changes, the events (LN2 arriving, "
-        "a dewar running dry, a burst disk rupturing), the warm-up check, sampled series and "
-        "every assumption. Nothing is sent to the rig. Refs are netlist tags: SV-1/2/3 (LN2 to "
-        "XB-1 / XB-2 / the cryostat), AV-1/2/3 (pneumatics), VP-2 (gas-handling turbo), HTR-1/2/3 "
+        "a dewar running dry, a burst disk rupturing, a turbo damaged by more than 1 mbar at its "
+        "inlet while at speed), the warm-up check, sampled series and every assumption. Nothing is sent to the rig. Refs are netlist tags: SV-1/2/3 (LN2 to "
+        "XB-1 / XB-2 / the cryostat), AV-1/2/3 (pneumatics), VP-2 (gas-handling turbo), VP-4 (OVC "
+        "turbo; XV-12 its gate valve, OVC-1 the outer vacuum), HTR-1/2/3 "
         "(heater setpoints in K, null = off), XV-n (hand valves a person turns), PV-1/2 "
         "(needles, 0-1), or power_fail.",
         {"type": "object", "properties": {

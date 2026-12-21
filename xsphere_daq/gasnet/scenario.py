@@ -20,6 +20,7 @@ Actions (any of these keys in one object, applied in this order):
     "ln2": {"DW-1": 100, "JK-1": 2.0}                    litres
     "add_gas": {"XB-1": 143}, "add_air": {"XB-2": 5}     mmol
     "pressure": {"XB-3": 51000}                          fill that zone to this many mbar
+    "pressure_air": {"OVC-1": 1013}                      the same, with air
     "settle": true                                        equalise across open needle valves now
     "power_fail": true
     "note": "text"
@@ -39,7 +40,7 @@ from . import load, load_rig
 from .model import GasNet, _hms, _natkey, fmt_p
 
 ORDER = ("valves", "open", "close", "set", "temperature", "ln2", "add_gas", "add_air",
-         "pressure", "settle", "power_fail", "note", "report", "expect")
+         "pressure", "pressure_air", "settle", "power_fail", "note", "report", "expect")
 # The default categorical palette, fixed order (dataviz skill, light mode).
 SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
 
@@ -85,9 +86,9 @@ def apply(sim: GasNet, act: dict, out: Callable[[str], None] = print) -> List[Tu
         elif key in ("add_gas", "add_air"):
             for ref, mmol in v.items():
                 sim.add_gas(ref, mmol, species="gas" if key == "add_gas" else "air")
-        elif key == "pressure":
+        elif key in ("pressure", "pressure_air"):
             for ref, mbar in v.items():
-                sim.set_pressure(ref, mbar)
+                sim.set_pressure(ref, mbar, species="gas" if key == "pressure" else "air")
         elif key == "settle" and v:
             sim.settle()
         elif key == "power_fail" and v:

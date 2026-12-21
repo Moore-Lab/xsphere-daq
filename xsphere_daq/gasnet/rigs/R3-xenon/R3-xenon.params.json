@@ -32,10 +32,23 @@
     "PV-2": {"flow_sccm_at_1bar": 100, "opening": 1.0, "why": "guess: the ballast needle; the owner uses it to move xenon slowly"},
 
     "VP-2": {"speed_lps": 60, "max_inlet_mbar": 1.0, "max_foreline_mbar": 10, "open_when_off": true,
+             "damage_inlet_mbar": 1.0,
+             "damage_why": "Lucas 2026-12-20: opening a valve onto the running turbo with more than 1 mbar behind it damages it",
              "register_prefix": "turbo_ghs", "on_above_hz": 600,
              "why": "guess: TURBOVAC 90 i (~90 L/s for N2, less for xenon); a stopped turbo is an open path. Its drive reports over USB as turbo_ghs_*"},
     "VP-1": {"speed_lps": 0.5, "ultimate_mbar": 1.0,
              "why": "guess: diaphragm backing pump. No register: the page takes it as on while the turbo runs normally, unless you say otherwise"},
+
+    "OVC-1": {"volume": 30.0, "contents": "air",
+              "why": "guess: the cryostat's insulating vacuum around the LN2 vessel, tree and cube; its size is not measured. It holds air, not xenon: the live page fills it with air from PI-5 (or what you set), and nothing in it condenses (no thermal link to CR-1 is drawn)"},
+    "PI-5": {"register": "vac_outer", "dead_below_mbar": 1e-9,
+             "why": "PTR90 #2 (Pirani + cold cathode) on the OVC side of the gate valve (Lucas 12-20: 'a valve after the turbo, then a pirani, then the outer vacuum chamber'; system model 4). It has read 0 V since 11-18 (4.8e-12 mbar, below a PTR 90's 5e-9 floor), so anything below dead_below_mbar is no reading"},
+    "XV-12": {"why": "the OVC turbo's gate valve, manual (system model 4). Nobody reads it: set it on the gas page"},
+    "VP-4": {"speed_lps": 60, "max_inlet_mbar": 1.0, "max_foreline_mbar": 10, "open_when_off": true,
+             "damage_inlet_mbar": 1.0, "register_prefix": "turbo_outer", "on_above_hz": 600,
+             "why": "the OVC turbo, TURBOVAC 90 i s/n 31003045053; its drive reports as turbo_outer_*. The same 1 mbar damage rule as VP-2. If it stops, the cube warms 4-5x faster (12-06)"},
+    "VP-3": {"speed_lps": 0.5, "ultimate_mbar": 1.0,
+             "why": "guess: the OVC turbo's diaphragm backing pump. No register: the page takes it as on while VP-4 runs normally, unless you say otherwise"},
 
     "AV-1": {"normally": "open", "register": "pneumatic_ballast",
              "why": "inferred: the ballast pneumatic sits next to the ballast with PV2 between it and the cube (owner 10-25); NO, Y105 (system model 4.3)"},
@@ -91,18 +104,15 @@
     "room_register": "env_ghs_temp",
     "room_unit": "C",
     "extras": [
-      {"id": "OVC-TP", "label": "OVC turbo", "kind": "turbo", "register_prefix": "turbo_outer", "on_above_hz": 600,
-       "at": [8, -15], "lead_to": [16, -10],
-       "note": "the cryostat's insulating-vacuum turbo (TURBOVAC 90 i s/n 31003045053). Not on the netlist: no xenon passes it. If it stops, the cube warms 4-5x faster (12-06)."},
       {"id": "Setra #3", "label": "Setra #3", "kind": "gauge", "register": "p_backup_bottle", "unit": "mbar",
        "note": "the 4 L bottle's regulator line. Not on the netlist, so the model does not use it; it has read a flat 77.6 mbar for weeks."},
-      {"id": "OVC gauge", "label": "OVC gauge", "kind": "gauge", "register": "vac_outer", "unit": "mbar",
-       "note": "insulation vacuum. Not a working gauge: it has read 0 V since 11-18."},
       {"id": "Barometer", "label": "GHS barometer", "kind": "gauge", "register": "env_ghs_baro", "unit": "hPa",
        "note": "the room's pressure, on the GHS cart"}
     ]
   },
   "pipes": {
+    "VP-2.out->VP-1.in": {"volume": 0.5, "why": "guess: the turbo's backing hose (~1 m of KF25). A foreline of a few mL would let the backing pump take only that much per step"},
+    "VP-4.out->VP-3.in": {"volume": 0.5, "why": "guess: the OVC turbo's backing hose (~1 m of KF25), as VP-2's"},
     "XV-11.a->RG-1.in": {"volume": 0.027, "why": "12-06 analysis: 27-29 cm3 at 51 bar trapped between the shut 4 L bottle valve and the regulator"},
     "XV-9.b->SC-1.in": {"volume": 0.05, "why": "cube side, warm: 0.05 L at room temperature, fitted (docs/cell-model.md)"}
   }

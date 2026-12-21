@@ -56,7 +56,8 @@
   #events { font-size: 12px; max-height: 260px; overflow-y: auto; }
   #events div { padding: 2px 0; border-top: 1px solid #1f1f1f; }
   #events .t { color: var(--text3); display: inline-block; width: 5.2em; }
-  #events .burst, #events .power { color: var(--bad); }
+  #events .burst, #events .power, #events .damage { color: var(--bad); }
+  #events .damage { font-weight: 600; }
   #events .ln2 { color: #7ab8f5; }
   .wi li { margin: 4px 0; }
   .wi ol { padding-left: 20px; margin: 6px 0; }
@@ -89,6 +90,10 @@
   .part .jag { fill: none; stroke: var(--bad); stroke-width: .2; display: none; }
   .part.ruptured .jag { display: inline; }
   .part.ruptured .disk { display: none; }
+  .part .xdmg { fill: none; stroke: var(--bad); stroke-width: .32; display: none; }
+  .part.damaged .xdmg { display: inline; }
+  .part.damaged .body { stroke: var(--bad); stroke-width: .22; }
+  .part.guard .body { stroke: var(--warn); stroke-width: .3; }
   .part .disk { fill: none; stroke: #ddd; stroke-width: .16; }
   .part .rotor { stroke: #888; stroke-width: .14; transform-box: fill-box; transform-origin: center; }
   .part.on .rotor { stroke: #e6e6e6; animation: spin 1.2s linear infinite; }

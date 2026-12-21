@@ -251,7 +251,10 @@ class LiveModel:
                 row = self._row(flat, reg)
                 row.update(kind="gauge", range_mbar=self.p(ref, "range_mbar"))
                 v = _num(row.get("value"))
-                if v is not None and self.at_ceiling(ref, v):
+                dead = _num(self.p(ref, "dead_below_mbar"))
+                if v is not None and dead is not None and v < dead:
+                    row.update(dead=True, text=f"{v:.3g} mbar: below what it can read, so dead")
+                elif v is not None and self.at_ceiling(ref, v):
                     row["ceiling"] = True
                     row["text"] = f"at its ceiling for xenon: at least {v:.2g} mbar"
                 tags[ref] = row
@@ -291,6 +294,7 @@ class LiveModel:
             elif kind == "pump" and self.p(ref, "register_prefix"):
                 tags[ref] = self._turbo(flat, self.p(ref, "register_prefix"),
                                         float(self.p(ref, "on_above_hz", 600)))
+                tags[ref]["label"] = c.label
             elif kind == "heater" and reg:
                 row = self._row(flat, reg)
                 sp = _num(row.get("value"))
@@ -387,10 +391,14 @@ class LiveModel:
                     d.set(hand.get(ref) == "on")
                     note(ref, "hand", hand.get(ref))
                 else:
-                    turbo_on = any(r.get("kind") == "turbo" and r.get("on") for r in tags.values())
+                    # A backing pump: on while the turbo whose outlet it takes runs normally.
+                    backs = [r for r, x in sim.devices.items() if isinstance(x, Pump)
+                             and x.nb == d.na and (tags.get(r) or {}).get("kind") == "turbo"]
+                    turbo_on = any(tags[r].get("on") for r in backs)
                     d.set(turbo_on)
-                    note(ref, "assumed", ("on (the turbo it backs runs normally)" if turbo_on
-                                          else "off (the turbo it backs is not running)"))
+                    who = ", ".join(backs) or "the turbo it backs"
+                    note(ref, "assumed", (f"on ({who} runs normally)" if turbo_on
+                                          else f"off ({who} is not running)"))
             elif isinstance(d, Needle):
                 v = hand.get(ref)
                 if v is not None:
@@ -464,6 +472,7 @@ class LiveModel:
 
         # Gas: each zone from its best gauge, else the hand-set pressure, else empty.
         zinfo = self._fill_gas(sim, tags, flat, note, assumed)
+        sim.settle_pumps()
         sim.events.clear()
         sim.warnings.clear()
         info = {"tags": tags, "source": src, "zones": zinfo, "assumed": assumed,
@@ -479,7 +488,7 @@ class LiveModel:
             if sim.zone_of[nid] is not z:
                 continue
             t = tags.get(ref)
-            if not t or not usable(flat.get(t["register"])):
+            if not t or t.get("dead") or not usable(flat.get(t["register"])):
                 continue
             v = _num(t.get("value"))
             if v is None:
@@ -550,13 +559,17 @@ class LiveModel:
         for e in plan:
             target = e["mbar"]
             z = sim.zone(e["anchor"])
+            # A volume that holds air (the OVC), not the working gas.
+            species = "air" if any(self.p(o, "contents") == "air" for o in z.owners()
+                                   if o in sim.net.components) else "gas"
+            e["species"] = species
             cap = min(z.p_cap, z.p_eos_max)
             e["saturated"] = bool(cap < math.inf and target >= 0.97 * cap)
             if cap < math.inf:
                 target = min(target, 0.999 * cap)
             if target > 0:
                 try:
-                    sim.set_pressure(e["anchor"], target)
+                    sim.set_pressure(e["anchor"], target, species=species)
                 except ValueError as exc:
                     e["error"] = str(exc)
             for o, mmol in e["cond"].items():
@@ -606,6 +619,19 @@ class LiveModel:
                                             f"({z.tmin:.1f} K). Xenon cannot stay that far above "
                                             f"it: a valve set open is shut, or the cold reading "
                                             f"is wrong."})
+        for ref, d in sim.devices.items():
+            if not isinstance(d, Pump) or not d.on or not math.isfinite(d.damage_at):
+                continue
+            p_in = sim.zone_of[d.na].P
+            if p_in > d.damage_at:
+                t = tags.get(ref) or {}
+                hz = f" at {t['hz']:.0f} Hz" if t.get("hz") is not None else ""
+                out.append({"kind": "turbo inlet above its limit", "zone": sim.zone_of[d.na].label,
+                            "tags": [ref],
+                            "text": f"{ref} runs{hz}, but with the valves as set the model puts "
+                                    f"{fmt_p(p_in)} at its inlet ({sim.zone_of[d.na].label}), "
+                                    f"above the {fmt_p(d.damage_at)} a turbo at speed survives. A "
+                                    f"valve set open is shut, or the turbo is in trouble."})
         return out
 
     # ------------------------------------------------------------------ what if
@@ -795,6 +821,9 @@ def run_forecast(sim: GasNet, actions: List[dict], horizon_s: float = 1800.0, po
     warm = sim.warm_check()
     return {"horizon_s": horizon_s, "dt_s": dt, "actions": done, "series": rows,
             "changes": changes, "events": events, "warm_check": warm,
+            "damaged": [{"pump": r, **d.damage} for r, d in sim.devices.items()
+                        if isinstance(d, Pump) and d.damage],
+            "guards_at_end": sim.turbo_guards(),
             "end": sim.snapshot(), "report": sim.report(events=True),
             "assumed": (info or {}).get("assumed", []),
             "checks": (info or {}).get("checks", []),

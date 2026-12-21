@@ -21,6 +21,9 @@ version 1
 # drops the unlabelled arrow the sheets draw above VCR-9. NOTES.md says what was
 # assumed, and what is still open.
 #
+# Rev C, 2026-12-20, adds the outer vacuum from Lucas' description: the OVC, a Pirani
+# (PI-5), a gate valve, the OVC turbo and its diaphragm backing pump.
+#
 # Coordinates are y-DOWN: +y is toward the bottom of the page.
 [components]
   # -- XB-2 side
@@ -109,6 +112,14 @@ version 1
   LI-2     level_indicator
   CR-1     cryo_vessel            label="Cryostat"
   LI-3     level_indicator
+  # -- outer vacuum (rev C)
+  OVC-1    chamber                label="Outer vacuum (OVC)"
+  T-11     tee
+  PI-5     pressure_indicator
+  XV-12    manual_valve           label="OVC gate valve"
+  VP-4     turbo_pump             label="OVC turbo"
+  VP-3     diaphragm_pump         label="OVC backing"
+  ATM-5    atmosphere             label="Atmosphere"
 
 [pipes]
   VCR-11.a   -> BD-3.in        spec=VCR-4
@@ -182,6 +193,13 @@ version 1
   SV-1.b     -> JK-1.in
   SV-2.b     -> JK-2.in        gap=12
   SV-3.b     -> CR-1.in
+  # Outer vacuum. No spec: the line size was not given.
+  OVC-1.in   -> T-11.a
+  T-11.c     -> PI-5.p
+  T-11.b     -> XV-12.b
+  XV-12.a    -> VP-4.in
+  VP-4.out   -> VP-3.in
+  VP-3.out   -> ATM-5.a
 
 [signals]
   SC-1.t1    -> TI-1.p
@@ -280,6 +298,13 @@ version 1
   LI-2    at=(1,24) rot=90
   CR-1    at=(18,-8)
   LI-3    at=(12,-8) rot=90
+  OVC-1   at=(27,-29) rot=180
+  T-11    at=(19,-29) rot=180
+  PI-5    at=(19,-33)
+  XV-12   at=(14,-29)
+  VP-4    at=(7,-29)
+  VP-3    at=(0,-29)
+  ATM-5   at=(-6,-29)
 
 # One route the router cannot find by itself: round the west of the sheet.
 [routes]

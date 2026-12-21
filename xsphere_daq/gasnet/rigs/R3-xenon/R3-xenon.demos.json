@@ -9,13 +9,40 @@
       "title": "Film conditions: 143 mmol, cube held at 165 K on LN2",
       "about": "Every gas valve open except the pump line (AV-2) and the 4 L bottle (XV-10, XV-11); the ballast joined through PV-2. CR-1 holds LN2 and the heaters hold the cube at 165/166/167 K, so the coldest sensor sets 1015 mbar and the rest is liquid in the cube. Try SV-1: the main bottle cryopumps the cube empty.",
       "initial": {
-        "valves": {"XV-1": "open", "XV-2": "open", "AV-3": "open", "XV-6": "open", "XV-5": "open",
-                   "XV-9": "open", "XV-7": "open", "AV-1": "open", "PV-2": 1.0, "XV-8": "open"},
+        "valves": {
+          "XV-1": "open",
+          "XV-2": "open",
+          "AV-3": "open",
+          "XV-6": "open",
+          "XV-5": "open",
+          "XV-9": "open",
+          "XV-7": "open",
+          "AV-1": "open",
+          "PV-2": 1.0,
+          "XV-8": "open",
+          "XV-12": "open"
+        },
         "others": "closed",
-        "set": {"VP-1": "on", "VP-2": "on", "HTR-1": 165, "HTR-2": 166, "HTR-3": 167},
-        "ln2": {"DW-1": 100, "CR-1": 3.0},
-        "add_gas": {"SC-1": 143},
-        "pressure": {"XB-3": 51000, "RG-1": 51000},
+        "set": {
+          "VP-1": "on",
+          "VP-2": "on",
+          "HTR-1": 165,
+          "HTR-2": 166,
+          "HTR-3": 167,
+          "VP-3": "on",
+          "VP-4": "on"
+        },
+        "ln2": {
+          "DW-1": 100,
+          "CR-1": 3.0
+        },
+        "add_gas": {
+          "SC-1": 143
+        },
+        "pressure": {
+          "XB-3": 51000,
+          "RG-1": 51000
+        },
         "settle": true
       }
     },
@@ -23,25 +50,91 @@
       "title": "All warm, the xenon in the main bottle at 2.3 bar",
       "about": "As the rig read on 12-20: XB-1 and Cross B at 2298 mbar behind XV-2, everything else open to the turbo. Try SV-1: the flask fills, XB-1 goes to 77 K and its gauge falls to the vapour pressure of solid xenon. Close SV-1 and the flask boils dry in ~4 h (try 1800x).",
       "initial": {
-        "valves": {"XV-1": "open", "AV-1": "open", "AV-2": "open", "AV-3": "open", "XV-3": "open",
-                   "XV-4": "open", "XV-5": "open", "XV-6": "open", "XV-7": "open", "XV-8": "open",
-                   "XV-9": "open", "PV-1": 1.0, "PV-2": 1.0},
+        "valves": {
+          "XV-1": "open",
+          "AV-1": "open",
+          "AV-2": "open",
+          "AV-3": "open",
+          "XV-3": "open",
+          "XV-4": "open",
+          "XV-5": "open",
+          "XV-6": "open",
+          "XV-7": "open",
+          "XV-8": "open",
+          "XV-9": "open",
+          "PV-1": 1.0,
+          "PV-2": 1.0,
+          "XV-12": "open"
+        },
         "others": "closed",
-        "set": {"VP-1": "on", "VP-2": "on"},
-        "ln2": {"DW-1": 100},
-        "pressure": {"XB-1": 2298, "XB-3": 51000, "RG-1": 51000}
+        "set": {
+          "VP-1": "on",
+          "VP-2": "on",
+          "VP-3": "on",
+          "VP-4": "on"
+        },
+        "ln2": {
+          "DW-1": 100
+        },
+        "pressure": {
+          "XB-1": 2298,
+          "XB-3": 51000,
+          "RG-1": 51000
+        }
       }
     },
     "empty": {
       "title": "Empty, open and pumped",
       "about": "Every gas valve open but the 4 L bottle's (XV-10, XV-11), the turbo and its backing pump on, no xenon inside. Add xenon to a bottle, or open XV-10 and watch the regulator feed the system up to 230 mbar.",
       "initial": {
-        "valves": {"SV-1": "closed", "SV-2": "closed", "SV-3": "closed", "XV-10": "closed",
-                   "XV-11": "closed"},
+        "valves": {
+          "SV-1": "closed",
+          "SV-2": "closed",
+          "SV-3": "closed",
+          "XV-10": "closed",
+          "XV-11": "closed"
+        },
         "others": "open",
-        "set": {"VP-1": "on", "VP-2": "on"},
-        "ln2": {"DW-1": 100},
-        "pressure": {"XB-3": 51000, "RG-1": 51000}
+        "set": {
+          "VP-1": "on",
+          "VP-2": "on",
+          "VP-3": "on",
+          "VP-4": "on"
+        },
+        "ln2": {
+          "DW-1": 100
+        },
+        "pressure": {
+          "XB-3": 51000,
+          "RG-1": 51000
+        }
+      }
+    },
+    "ovc": {
+      "title": "The OVC vented to air, its turbo running behind a shut gate valve",
+      "about": "The outer vacuum at 1 atm of air, XV-12 shut, the OVC turbo (VP-4) and its backing pump running. Open XV-12 now and the turbo is damaged. The safe order: switch VP-4 off, open XV-12 so the backing pump roughs the OVC through the stopped turbo, then switch VP-4 on: it pumps throttled until its inlet is below 1 mbar, then runs at speed (try 300x).",
+      "initial": {
+        "valves": {
+          "XV-8": "open"
+        },
+        "others": "closed",
+        "set": {
+          "VP-1": "on",
+          "VP-2": "on",
+          "VP-3": "on",
+          "VP-4": "on"
+        },
+        "ln2": {
+          "DW-1": 100
+        },
+        "pressure": {
+          "XB-1": 2298,
+          "XB-3": 51000,
+          "RG-1": 51000
+        },
+        "pressure_air": {
+          "OVC-1": 1013
+        }
       }
     }
   }

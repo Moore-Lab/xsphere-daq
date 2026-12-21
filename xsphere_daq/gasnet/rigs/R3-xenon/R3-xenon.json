@@ -626,6 +626,75 @@
       "label": null,
       "props": {},
       "props_raw": {}
+    },
+    {
+      "ref": "OVC-1",
+      "type": "chamber",
+      "label": "Outer vacuum (OVC)",
+      "props": {
+        "label": "Outer vacuum (OVC)"
+      },
+      "props_raw": {
+        "label": "\"Outer vacuum (OVC)\""
+      }
+    },
+    {
+      "ref": "T-11",
+      "type": "tee",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "PI-5",
+      "type": "pressure_indicator",
+      "label": null,
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "ref": "XV-12",
+      "type": "manual_valve",
+      "label": "OVC gate valve",
+      "props": {
+        "label": "OVC gate valve"
+      },
+      "props_raw": {
+        "label": "\"OVC gate valve\""
+      }
+    },
+    {
+      "ref": "VP-4",
+      "type": "turbo_pump",
+      "label": "OVC turbo",
+      "props": {
+        "label": "OVC turbo"
+      },
+      "props_raw": {
+        "label": "\"OVC turbo\""
+      }
+    },
+    {
+      "ref": "VP-3",
+      "type": "diaphragm_pump",
+      "label": "OVC backing",
+      "props": {
+        "label": "OVC backing"
+      },
+      "props_raw": {
+        "label": "\"OVC backing\""
+      }
+    },
+    {
+      "ref": "ATM-5",
+      "type": "atmosphere",
+      "label": "Atmosphere",
+      "props": {
+        "label": "Atmosphere"
+      },
+      "props_raw": {
+        "label": "\"Atmosphere\""
+      }
     }
   ],
   "pipes": [
@@ -1677,6 +1746,78 @@
       "b": {
         "ref": "CR-1",
         "port": "in"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "OVC-1",
+        "port": "in"
+      },
+      "b": {
+        "ref": "T-11",
+        "port": "a"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "T-11",
+        "port": "c"
+      },
+      "b": {
+        "ref": "PI-5",
+        "port": "p"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "T-11",
+        "port": "b"
+      },
+      "b": {
+        "ref": "XV-12",
+        "port": "b"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XV-12",
+        "port": "a"
+      },
+      "b": {
+        "ref": "VP-4",
+        "port": "in"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VP-4",
+        "port": "out"
+      },
+      "b": {
+        "ref": "VP-3",
+        "port": "in"
+      },
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VP-3",
+        "port": "out"
+      },
+      "b": {
+        "ref": "ATM-5",
+        "port": "a"
       },
       "props": {},
       "props_raw": {}
@@ -3082,6 +3223,115 @@
       "props_raw": {
         "at": "(12,-8)",
         "rot": "90"
+      }
+    },
+    {
+      "ref": "OVC-1",
+      "at": [
+        27,
+        -29
+      ],
+      "rot": 180,
+      "pin": false,
+      "props": {
+        "at": "(27,-29)",
+        "rot": "180"
+      },
+      "props_raw": {
+        "at": "(27,-29)",
+        "rot": "180"
+      }
+    },
+    {
+      "ref": "T-11",
+      "at": [
+        19,
+        -29
+      ],
+      "rot": 180,
+      "pin": false,
+      "props": {
+        "at": "(19,-29)",
+        "rot": "180"
+      },
+      "props_raw": {
+        "at": "(19,-29)",
+        "rot": "180"
+      }
+    },
+    {
+      "ref": "PI-5",
+      "at": [
+        19,
+        -33
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(19,-33)"
+      },
+      "props_raw": {
+        "at": "(19,-33)"
+      }
+    },
+    {
+      "ref": "XV-12",
+      "at": [
+        14,
+        -29
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(14,-29)"
+      },
+      "props_raw": {
+        "at": "(14,-29)"
+      }
+    },
+    {
+      "ref": "VP-4",
+      "at": [
+        7,
+        -29
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(7,-29)"
+      },
+      "props_raw": {
+        "at": "(7,-29)"
+      }
+    },
+    {
+      "ref": "VP-3",
+      "at": [
+        0,
+        -29
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(0,-29)"
+      },
+      "props_raw": {
+        "at": "(0,-29)"
+      }
+    },
+    {
+      "ref": "ATM-5",
+      "at": [
+        -6,
+        -29
+      ],
+      "rot": 0,
+      "pin": false,
+      "props": {
+        "at": "(-6,-29)"
+      },
+      "props_raw": {
+        "at": "(-6,-29)"
       }
     }
   ],
@@ -5008,6 +5258,144 @@
         [
           9,
           24
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "OVC-1",
+        "port": "in"
+      },
+      "b": {
+        "ref": "T-11",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          24,
+          -29
+        ],
+        [
+          20,
+          -29
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "T-11",
+        "port": "c"
+      },
+      "b": {
+        "ref": "PI-5",
+        "port": "p"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          19,
+          -30
+        ],
+        [
+          19,
+          -32
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "T-11",
+        "port": "b"
+      },
+      "b": {
+        "ref": "XV-12",
+        "port": "b"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          18,
+          -29
+        ],
+        [
+          16,
+          -29
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "XV-12",
+        "port": "a"
+      },
+      "b": {
+        "ref": "VP-4",
+        "port": "in"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          12,
+          -29
+        ],
+        [
+          9,
+          -29
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VP-4",
+        "port": "out"
+      },
+      "b": {
+        "ref": "VP-3",
+        "port": "in"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          5,
+          -29
+        ],
+        [
+          2,
+          -29
+        ]
+      ],
+      "props": {},
+      "props_raw": {}
+    },
+    {
+      "a": {
+        "ref": "VP-3",
+        "port": "out"
+      },
+      "b": {
+        "ref": "ATM-5",
+        "port": "a"
+      },
+      "kind": "pipe",
+      "points": [
+        [
+          -2,
+          -29
+        ],
+        [
+          -5,
+          -29
         ]
       ],
       "props": {},
@@ -7351,6 +7739,162 @@
       ],
       "dir": 0,
       "kind": "signal",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "OVC-1",
+      "port": "in",
+      "at": [
+        24,
+        -29
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "T-11",
+      "port": "a",
+      "at": [
+        20,
+        -29
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "T-11",
+      "port": "b",
+      "at": [
+        18,
+        -29
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "T-11",
+      "port": "c",
+      "at": [
+        19,
+        -30
+      ],
+      "dir": 90,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "PI-5",
+      "port": "p",
+      "at": [
+        19,
+        -32
+      ],
+      "dir": 270,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-12",
+      "port": "a",
+      "at": [
+        12,
+        -29
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "XV-12",
+      "port": "b",
+      "at": [
+        16,
+        -29
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VP-4",
+      "port": "in",
+      "at": [
+        9,
+        -29
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VP-4",
+      "port": "out",
+      "at": [
+        5,
+        -29
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VP-3",
+      "port": "in",
+      "at": [
+        2,
+        -29
+      ],
+      "dir": 0,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "VP-3",
+      "port": "out",
+      "at": [
+        -2,
+        -29
+      ],
+      "dir": 180,
+      "kind": "process",
+      "role": "any",
+      "spec": null,
+      "connected": true
+    },
+    {
+      "ref": "ATM-5",
+      "port": "a",
+      "at": [
+        -5,
+        -29
+      ],
+      "dir": 0,
+      "kind": "process",
       "role": "any",
       "spec": null,
       "connected": true
