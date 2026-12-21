@@ -388,13 +388,26 @@ function drawExtra(x, gS, gL) {
 function drawKey() {
   const stops = [];
   for (let i = 0; i <= 20; i++) stops.push(`${pColor(10 ** (-4 + 9 * i / 20))} ${i * 5}%`);
-  $("#key").innerHTML = `pressure in the pipes (xenon + air)
+  // Folds to one line ("Key ▸"), as the Thermal page's panel does (Lucas 12-21); starts folded,
+  // and the browser remembers the choice.
+  $("#key").innerHTML = `<button class="khead" id="keyToggle" title="show or hide the key">Key <span id="keyCaret"></span></button>
+    <div class="kbody">pressure in the pipes (xenon + air)
     <div class="bar" style="background: linear-gradient(90deg, ${stops.join(",")})"></div>
     <div class="ticks"><span>1e-4</span><span>0.01</span><span>1</span><span>100 mbar</span><span>10 bar</span></div>
     <div><span style="color:${LN2}">━</span> LN2 flowing · <span style="color:${VAC}">━</span> vacuum ·
     <span style="color:${AIR}">━</span> room air</div>
     <div>valves: filled with the gas colour = open, black = shut</div>
-    <div id="keyread">dashed, <i>?</i> = nobody reads it and nobody has said: assumed</div>`;
+    <div id="keyread">dashed, <i>?</i> = nobody reads it and nobody has said: assumed</div></div>`;
+  $("#keyToggle").addEventListener("click", ev => { ev.stopPropagation(); setKeyOpen($("#key").classList.contains("folded")); });
+  let open = false;
+  try { open = localStorage.getItem("gasnet.keyOpen") === "1"; } catch (e) { /* no storage: folded */ }
+  setKeyOpen(open);
+}
+function setKeyOpen(open) {
+  $("#key").classList.toggle("folded", !open);
+  $("#keyCaret").textContent = open ? "▾" : "▸";
+  $("#keyToggle").setAttribute("aria-expanded", open ? "true" : "false");
+  try { localStorage.setItem("gasnet.keyOpen", open ? "1" : "0"); } catch (e) { /* no storage */ }
 }
 
 // ---------------------------------------------------------------------------------- pan and zoom
