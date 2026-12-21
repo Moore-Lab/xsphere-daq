@@ -489,19 +489,32 @@ def test_a_reading_that_never_moves_is_flagged(rig):
 
 
 def test_the_stuck_clock_survives_pressure_dropouts(rig):
-    # Live, p_xe_cube goes non-fresh for a sample every few minutes; that used
-    # to reset the clock, so a frozen gauge was never flagged.
+    # Live, the cube pressure goes non-fresh for a sample every few minutes; that
+    # used to reset the clock, so a frozen gauge was never flagged. The gauge is
+    # whichever one the saturation check reads (Setra #4 since 2026-11-25).
+    pid = rig.config["saturation"]["pressure"]
     tr = readiness.StuckTracker()
-    st, now = _sample(tr, rig, 35, p_xe_cube=980.0)
+    st, now = _sample(tr, rig, 35, **{pid: 980.0})
     for t in (600.0, 1200.0):                                    # two dropouts
-        tr.update({"p_xe_cube": {"value": None, "freshness": "stale"}},
+        tr.update({pid: {"value": None, "freshness": "stale"}},
                   readiness.watched_signals(rig.config), now=t)
-    fl = readiness.flags(rig.config, {"p_xe_cube": {"value": 980.0, "unit": "mbar",
-                                                    "freshness": "fresh"}}, tr, now=now)
+    fl = readiness.flags(rig.config, {pid: {"value": 980.0, "unit": "mbar",
+                                            "freshness": "fresh"}}, tr, now=now)
     assert [f["severity"] for f in fl if f["id"] == "stuck"] == ["block"]
     # ...but no "stuck" when there is no current reading, and no crash formatting None.
     fl = readiness.flags(rig.config, {}, tr, now=now)
     assert not [f for f in fl if f["id"] == "stuck"]
+
+
+def test_the_burst_check_reads_the_chamber_gauge(rig):
+    # Lucas 2026-11-25: Setra #1 (p_xe_cube) reads the gas-handling lines when the
+    # chamber valve is shut, so the burst check reads the chamber's Setra #4.
+    assert rig.config["saturation"]["pressure"] == "p_chamber_setra4"
+    sat = rig.saturation({"p_chamber_setra4": {"value": 1100.0, "freshness": "fresh"},
+                          "p_xe_cube": {"value": 0.75, "freshness": "fresh"},
+                          **{sid: {"value": 121.5, "freshness": "fresh"}
+                             for sid in rig.config["saturation"]["walls"].values()}})
+    assert sat["p_mbar"] == 1100.0 and sat["liquid_possible"]
 
 
 def test_a_coarse_ln2_sensor_holding_its_value_only_warns(rig):
@@ -609,9 +622,22 @@ def test_the_operator_must_override_a_failed_check_and_it_is_recorded(bench, rig
 
 
 def test_a_run_list_may_not_nebulize_more_than_the_budget(rig):
-    steps = [{"do": "shot", "nebulize_s": 10, "pre_s": 1, "post_s": 1}] * 4   # 40 s > 30 s
+    # The cap is the default AI-access budget (10 % of 24 h = 8640 s since
+    # 11-26 12:15): one 30 s shot more than fits.
+    cap = benchmod.default_budget_s(rig.config.get("bench") or {})
+    n = int(cap // 30) + 1
+    steps = [{"do": "shot", "nebulize_s": 30, "pre_s": 1, "post_s": 1}] * n
     v = runs.validate({"title": "t", "steps": steps}, rig)
-    assert not v["ok"] and "in total" in _errs(v) and v["nebulize_total_s"] == 40
+    assert not v["ok"] and "in total" in _errs(v) and v["nebulize_total_s"] == 30 * n
+
+
+def test_the_default_budget_is_a_share_of_the_arm_time():
+    assert benchmod.default_budget_s({"arm_minutes": 720, "budget_fraction": 0.10}) == 4320
+    assert benchmod.default_budget_s({"arm_minutes": 720, "budget_fraction": 0.10}, 60) == 360
+    assert benchmod.default_budget_s({"budget_s": 30, "budget_fraction": 0.5}) == 30
+    cfg = load_config()["bench"]
+    assert (cfg["arm_minutes"], cfg["max_burst_s"], cfg["min_gap_s"]) == (1440, 15, 3)
+    assert benchmod.default_budget_s(cfg) == 8640
 
 
 def test_an_ai_run_list_cannot_nebulize_unarmed(runner, rig):
@@ -855,7 +881,7 @@ def test_a_simulated_panel_never_touches_the_rigs_key(capsys):
 def test_saturation_uses_60s_means_of_fresh_readings(rig):
     snap = rig.slow_snapshot()
     st = snap["states"]
-    for sid, avg in (("p_xe_cube", 1000.0), ("t_cube_top_cal", 165.5)):
+    for sid, avg in ((rig.config["saturation"]["pressure"], 1000.0), ("t_cube_top_cal", 165.5)):
         st[sid] = {**st[sid], "avg": {"avg_60s": avg}}
     sat = rig.saturation(st)
     assert sat["p_mbar"] == 1000.0 and sat["walls"]["top"]["t_k"] == 165.5

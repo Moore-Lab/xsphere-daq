@@ -30,6 +30,9 @@ if (window.parent !== window) document.documentElement.classList.add("embedded")
            Experiment tab's widget, rendered here by access.js. Empty on a panel
            without the experiment surface. -->
       <span id="ai-access"></span>
+      <!-- The controls lock (controls.js); only when this page is opened on
+           its own, since the shell's header already carries one. -->
+      <span data-controls data-controls-standalone></span>
       <button id="addcambtn" class="ghost tiny"
               title="add a camera to the panel">+ camera</button>
       <button id="arrange" class="ghost tiny"
@@ -65,7 +68,11 @@ if (window.parent !== window) document.documentElement.classList.add("embedded")
 </div>
 
 <div id="toast"></div>
+<script src="qpdplot.js"></script>
+<script src="ttjog.js"></script>
+<script src="waveplate.js"></script>
 <script src="dashboard.js"></script>
 <script src="../experiment/static/access.js" defer></script>
+<script src="controls.js" defer></script>
 </body>
 </html>

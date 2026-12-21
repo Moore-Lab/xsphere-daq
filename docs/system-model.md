@@ -146,6 +146,8 @@ Face clamps (G10, then printed resin since 6/23/2026) are thermally negligible: 
 
 ## 3. Thermal network
 
+**Thermal model and page (2026-12-20/21).** An 82-node network of the cryostat built from the CAD (no FEA), fitted on the hold logs, is `xsphere_daq/thermal/` (docs/thermal.md; analysis in runs/thermal_20261220/REPORT.md). Heaters are 24 V / 36 W cartridges (Lucas 12-20): 28.9 W each at 21.5 V. The panel's **Thermal** tab (/thermal; standalone: `python -m xsphere_daq.thermal serve --port 8021`) paints the CAD with the model's temperatures, keeps a model beside the rig driven by the measured heater watts and RTD4 (its walls against the RTDs, and the trap, which has no sensor), shows where the walls settle for given setpoints with what-ifs, sends setpoints and XV3 through /slow/api/set (signed-in people only), and has a Demo with presets (xenon on a held tree or on the LN2 thermostat, krypton, a step, cool-down, warm-up).
+
 ### 3.1 Temperature sensors
 
 Live values are from L@15:46 on 10-22 and are fresh unless noted. Rows use today's names (the swap was deployed after that, §3.5); a 10-22 value belongs to the hardware channel in its row, which then had the other name.
@@ -274,7 +276,7 @@ Sources: P&ID Rev A 2025-03-01, SA:122-175 and N:XFR. Positions of the pneumatic
                                            |
  ================================= CROSS A (GHS cart, room T) =================================
   |-- Setra #1 -> p_xe_cube (0-25 psia)      [Setra #4 "chamber (new)", 0-100 psi: on the CUBE side of the chamber valve (owner + data, 10-27); exact port unknown]
-  |-- TE4/VCR7 -- PTR90 #1 -> vac_ghs -- RGA (SRS RGA100) -- [XV8 2.75"CF angle, manual]
+  |-- TE4/VCR7 -- PTR90 #1 -> vac_ghs -- RGA (SRS RGA200, COM10, /rga; 5.10) -- [XV8 2.75"CF angle, manual]
   |        -- (pneumatic "pump", NC, Y106; position?) -- TURBOVAC 90 i (GHS) -- backing diaphragm -- atm
   |-- [XV4] -- SAES MC1-903F getter G1 -- [XV3] -- [PV1 metering] --+
   |-- [XV6 bypass] -------------------------------------------------+-- [XV2] -- CROSS B
@@ -491,6 +493,44 @@ All four were OK and idle at L@15:46 [live D@15:46].
 - `prepare()` **adopts** a channel already driving DC inside the envelope instead of cycling the output, so restarting the panel under a running laser does not pulse MOD IN to the dial current on the way through [2026-11-03].
 - **`:APPLy` does NOT switch the output on by itself** on this instrument [measured 2026-11-03: `:APPLy:DC`, `:APPLy:SIN`, `:VOLTage:OFFSet` and `:FUNCtion` all leave a stopped channel stopped]. The simulator claimed otherwise and said it was measured; corrected. It matters because "refuse writes while the output is on" would be worthless if applying a waveform started it.
 
+- **Range-relay blanks (measured 2026-12-04 on scope D).** CH1 sits at 0 V, the dial current, for 23–43 ms whenever its level crosses about ±2 V on MOD IN, and whenever an amplitude changes range (somewhere in 0.01–0.6 Vpp).
+  - This happens in the laser card's ordinary DC ramps too: through ≈0.8 A and ≈1.2 A on a 1.0 A dial. Once it undershot to ≤ −10 V for ~20 ms.
+  - So a 0.85 ↔ 2 A ramp dips to 1.0 A for ~40 ms on the way.
+  - **The range hold is NOT a fix** (`:SOUR1:VOLT:RANG:AUTO OFF`, scope 12-04 12:18).
+    - Held on the range picked at −2.5 V, CH1 clamps at about −1.94 V: ramps to 0.9 and 2.0 A stall while the laser view believes them done.
+    - Live sine and buffer switches under the hold drove MOD IN to −12.5…−13.3 V for ~260 ms.
+    - Undone (auto range, 12:20). The laser view never holds now (`laser.RANGE_HOLD_AUTO = False`), and its bring-up undoes a hold it finds.
+    - Laser noise stays blocked.
+
+### 5.5b AWG noise: band-limited white noise for both generators — since 2026-12-03
+
+`/awgnoise` (`xsphere_daq/awgnoise.py`, rail entry "AWG noise") builds a flat band of lines (f_lo..f_hi, one period in an 8192-point buffer) and uploads it to DG1022Z CH1 (laser MOD IN) or CH2 (tip-tilt Z), or DG822 #2 CH1 (X) or CH2 (Y). It goes through the `/wfg` and `/rigol2` sessions.
+
+- "optimized" phases (Schroeder start, then clip-and-restore) give a crest of ~1.2–1.8, against ~3–4.5 for random phases, so ~2.3× the RMS in a given window.
+- **An upload goes only to a channel whose output is off, and leaves it off.** "Output on" is offered on the piezo channels only, after re-checking the levels and the window.
+- **CH1 is never uploaded to or switched.** Since 2026-12-04 a build is instead **played on the laser** (`POST /api/laser {on, id, rms_v}`) through the laser view's `modulate_noise`, about the level the laser holds:
+  - the walk-in is DC → a 0.01 Vpp live sine → the buffer at 0.01 Vpp (`start_arb_live`), then the amplitude is stepped ≤ 0.5 V (50 mA) a write;
+  - stop, laser off, park and shutdown wind it down to DC first;
+  - it needs the laser card enabled, and a band top ≤ 5 kHz.
+  - The DG1022Z holds each point, so MOD IN sees a staircase: a step above 0.5 V (50 mA) between held samples is refused (`LASER_MAX_STEP_V`), and DAC images inside 5 kHz are warned about.
+  - **BLOCKED since 2026-12-04 02:04** (`rigol_dg1022z.laser.LIVE_NOISE_BLOCKED`). The dark scope check (`xsphere-rigol-dg1022z/tools/live_noise_scope_check.py`) found the DG1022Z blanking CH1 to 0 V, which is the dial current, for 43 ms each time it enters or leaves the arbitrary function.
+    - The laser stepped 0.5 → 1.0 A twice. The DC ↔ sine switch is clean.
+    - Since 03:16 the walk switches only at 0 V on MOD IN (`device.ARB_SWITCH_V`), where a blank changes nothing.
+      - The laser goes to the dial current (1.0 A), switches there, then the buffer's offset is walked to the level in USER (`set_arb_offset_live`), and back the same way.
+      - It is unmeasured, so the block stays on by default. `POST /awgnoise/api/laser {unblock|block}` lifts or restores it per run.
+    - **03:32: that version failed too.** The blanks are the DG1022Z's auto-ranging output relay, not the function switch. See §5.5a, 'Range-relay blanks'.
+- Windows, in generator volts:
+  - piezo: 0..+10 V, the MDT693A output inside 0..75 V at the present DC level, and the band ≤ 1 kHz;
+  - laser: ±2 V (0.2 A) about its present level, inside the reservation, the card's rails and 0..2 A.
+- Each upload is saved under `<data root>/awg/waveforms/<day>/` (samples, phases, levels) and logged in `awg/<day>.jsonl`. Acquisition manifests carry `awg`.
+- **The DG822 reads DAC16 points as signed 16-bit**, whatever its guide says (0..0x3FFF). Fixed 2026-12-04 in `rigol_dg822.waveform.DAC16_FULL_SCALE`: before that, every DG822 arbitrary upload played at ¼ amplitude, Vpp/8 high. Checked on scope E: slope 1.00 for both signs, and the line spacing right (the `:FREQ` repeat rate is fine at 8192 points).
+- API:
+  - `GET /api/state`
+  - `POST /api/build {f_lo, f_hi, target?, points?, line_hz?, oversample?, phases?, seed?}`
+  - `POST /api/upload {id, target, rms_v, offset_v}`
+  - `POST /api/output {target, on}`
+  - `POST /api/laser {on: true, id, rms_v}` / `{on: false}`
+
 ### 5.5 Mephisto laser pump current (second DG822) — SUPERSEDED 2026-11-03
 
 > The DG822 described below (DG8A253704064) is **off the bench**; its generator was replaced by the DG1022Z in §5.5a. The physics of the modulation input — 0.1 A/V, added to the front-panel dial, 0 V ≠ off — is unchanged and still governs. The `/laser` page remains mounted in case that generator returns, but the dashboard card now reads the DG1022Z.
@@ -510,6 +550,159 @@ All four were OK and idle at L@15:46 [live D@15:46].
 - The laser has an internal current limit that lights the **Clamp LED** rather than letting MOD IN exceed it [doc §3.3] — a fault indication, not a working margin.
 - **`--rigol auto` can no longer pick by discovery**: two identical DG822s are on the bus, and a nebulizer burst on a pump-current input is unrecoverable. `auto` takes DG8A262801366 by serial, and refuses rather than falling back to the laser's (`panel._pick_generator`).
 - Not started by default: the panel needs `--laser sim|auto|<serial>`; the default is `off`.
+
+### 5.6 Tip-tilt mirror (KC1-PZ on an MDT693A) — since 2026-11-17
+
+A piezo tip-tilt mirror steers the IR before it joins the green, so it can push the sphere [operator 2026-11-17].
+Mounted at `/tiptilt` (`xsphere_daq/tiptilt.py`, `--tiptilt auto|sim|COMx|off`, default auto).
+
+- **Hardware:**
+  - The MDT693A piezo controller is on COM3; its range switch is at 75 V, so the modulation-input gain is 7.5 V/V.
+  - Modulation inputs: X ← DG822 DG8A253704064 CH1, Y ← its CH2, Z ← DG1022Z CH2.
+  - The pickoff QPD before the trap is K-Cube **69254645**.
+- **Each axis's output = setpoint + front knob + modulation input × 7.5.**
+  - The setpoint is the level written over serial.
+  - The MDT693A reads back only the output, never the setpoint.
+  - Knobs measured 2026-11-18: X +0.4, Y +2.4, Z +0.2 V.
+  - The panel remembers the setpoint it wrote. After a restart it recovers the setpoint from `D:\xsphere-data\tiptilt\<day>.jsonl`, but only if the output still reads what it read after that write; otherwise the setpoint is unknown until one level is set.
+  - The modulation inputs follow only positive voltages (clamped near −0.7 V).
+- **Every control is in the HTTP API.** The Tip-tilt tab and the dashboard card use only this API:
+  - `GET /tiptilt/api/state`: per axis `setpoint`, `read` (the output), `knob`, `drive` (the modulation, in piezo volts), `span`; also `range_v`, `limits`.
+  - `POST /tiptilt/api/step {axis, volts}`: move the setpoint BY `volts`, ramped.
+    - These are the jog arrows. |volts| ≤ 20.
+    - The output moves by exactly `volts`.
+    - 409 if the setpoint is unknown or the move would leave 0–75 V.
+  - `POST /tiptilt/api/bias {axis, volts}`: move the setpoint TO `volts`, ramped at 20 V/s in ≤1 V steps. Do not send the read-back here: it includes the knob.
+  - `POST /tiptilt/api/drive {axis, mode: "sine"|"dc", amplitude (Vpp), offset, frequency, phase}`: modulation in piezo volts. Anything that would clip, or that would need a negative generator voltage, is refused.
+  - `POST /tiptilt/api/stop {axis?}`: modulation off; the piezo returns to its setpoint plus knob.
+  - `GET /tiptilt/api/qpd?since=<t>`: the QPD's sum, x_diff and y_diff, and a trace.
+- **On the QPD, per piezo volt** [measured 2026-11-17]:
+  - X moves QPD y by 0.0023.
+  - Y moves QPD x by 0.0042.
+  - Z moves both, diagonally, by 0.0038.
+- Every write and refusal is logged in `D:\xsphere-data\tiptilt\<day>.jsonl`.
+- **Moving the mirror moves the IR on the trap, and that can push or lose a sphere.** The operator says when the AI may move it.
+- **Two QPD pictures on the dashboard** (`static/qpdplot.js`, since 2026-11-27):
+  - The tip-tilt card shows this IR pickoff QPD with a **red** marker tagged "IR".
+  - The **Imaging QPD** card shows the green imaging (readout) beam's quadrant diode, K-Cube **69254669**, with a **green** marker tagged "imaging". Its outputs are scope F/G/H.
+  - The imaging card is read-only. It polls `GET /kcube/api/state?since=<t>` and its ↗ button opens the K-Cube page. A beam off the plotted square is pinned to the edge as a hollow ring.
+
+### 5.6a Lens Z stage (steppers on an Arduino Mega) — since 2026-11-24
+
+A lens on the beam path moves along the beam on Newport 423 stages driven through their SM micrometers (0.5 mm per turn) by PK243M-02BA steppers on Pololu A4988 carriers, from an Arduino Mega 2560 running the `lens_z` firmware (submodule `pololu-a4988`). Z1 is wired; Z2 (a second motor on the same lens, for tilt) is not yet, and the firmware reports `axes 1` until it is [operator 2026-11-24]. Which lens, and what its position does to the beam, are not recorded here yet: ask.
+- Mounted at `/lens` (`xsphere_daq/lens.py`, `--lens auto|sim|COMx|off`, default auto: the Mega by USB ID 2341:0042). Its controls are a card on the Tip-tilt tab.
+- **Positions are mm from the MIN limit switch.** Homing zeroes each axis where MIN trips on a slow approach and parks at 0.5 mm, the lowest a move may go; + runs toward MAX. 6400 microsteps per mm (0.156 µm each). Before homing there is no position and the board refuses moves.
+- **Range: Z1's MAX switch trips at 11.2725 mm** [operator 2026-11-25, stepping up until a move stopped on it]. The panel allows 0.5 to 10.7725 mm (0.5 mm short of each switch); `move {z: "min"|"max"}` goes to those ends. A `travel` measurement replaces the range and is kept in `D:\xsphere-data\lens\travel.json`. The board itself assumes 25 mm until `travel` runs, so only the panel and the MAX switch stop a move past 10.7725.
+- A move that runs into MIN or MAX stops, then backs off it until the switch has stayed released for 0.05 mm (1 mm at most): `ERR limit z1max at POS <trip> released POS <now>` (lens_z 1.4, 2026-11-25). Homing from on (or at the edge of) MAX crawls clear of it first; 1.3 failed such homes as `wrong_direction`.
+- Connecting does not reset the board (DTR held low) and moves nothing, so a panel restart keeps the homing; a USB or power cycle loses it. A move stops on any switch in its way.
+- API: `GET /lens/api/state`; `POST /lens/api/move {z}`, `/step {axis, mm}` (|mm| ≤ 5), `/home`, `/travel`, `/stop`, `/speed {mm_s}`, `/release` (before reflashing), `/reconnect`. Log: `D:\xsphere-data\lens\<day>.jsonl`; each acquisition's manifest records the position.
+- The first homing (11-24) tripped MIN 6.5 mm apart on its fast and slow passes, unexplained: check the zero against the micrometer before trusting absolute positions.
+
+### 5.7 Laser power: the current and the IR waveplate — since 2026-11-21
+
+Two knobs set the light at the trap, and the panel's **Laser power** tab (`/laserpower`, `xsphere_daq/laserpower.py`) has both:
+- **Laser current:** the DG1022Z's CH1 into the Mephisto's MOD IN (§5.5a). It sets the green **and** the IR together. The tab drives it through the same `/wfg/api/laser/*` routes as the dashboard's Laser power card.
+- **IR waveplate:** a half-wave plate in a Thorlabs **PRM1-Z8** motorized rotation mount, in the IR beam before a **PBS** that dumps the rest. It is driven by **KDC101 K-Cube 27006288** on USB (FTDI D2XX, package `thorlabs-kdc101`). It sets the IR **alone**.
+  - Through the PBS: T(θ) = T_min + (1 − T_min)·cos²(2(θ − θ_max)), with a period of 90°.
+  - θ_max (the angle of most IR) and T_min are a calibration the operator sets on the tab. They are stored in `D:\xsphere-data\waveplate\calibration.json`.
+  - **Not calibrated yet** (11-21). Until θ_max is set, the tab has no IR percentage.
+
+The cube, read on 11-21:
+- It holds Kinesis's PRM1-Z8 settings: 10°/s and 10°/s², 1° backlash, PID 850/150/2720/50.
+- Homing turns CCW onto the home switch at 10°/s, then backs 4° off it to the zero.
+- 1919.64 encoder counts per degree; travel 0–360°.
+- At power-up it is **not homed**: the counter starts at 0 wherever the stage stands. Absolute angles, θ_max and IR percentages all need it homed first. Relative steps work either way.
+
+What the panel does with it:
+- Connecting only reads it. It never writes settings, never homes by itself, and never moves it on connect, reconnect or shutdown (shutdown only lets the USB handle go).
+- A move or home sent while the stage is turning is refused (409). Stop is never refused.
+- Every command and refusal is logged to `D:\xsphere-data\waveplate\<day>.jsonl`.
+- Each acquisition's `acquisition.json` records the waveplate (`waveplate`: angle, homed, IR fraction, calibration) next to the laser's state.
+- Kinesis cannot open the cube while the panel holds it: "release (for Kinesis)" on the tab lets it go.
+
+API (also used by the tab and the dashboard card's waveplate row, `static/waveplate.js`):
+- `GET /laserpower/api/state` returns `{laser, waveplate: {position, homed, moving, enabled, ir_fraction, settings, mismatch, ...}, calibration}`.
+- `POST /laserpower/waveplate/api/step {deg}` turns BY deg, at most 360.
+- `POST /laserpower/waveplate/api/move {deg}` turns TO deg, homed only, 0–360.
+- `POST /laserpower/waveplate/api/home {confirm: true}` homes it.
+- `POST /laserpower/waveplate/api/stop` stops it.
+- `POST /laserpower/waveplate/api/enable` and `.../disable` switch the motor channel.
+- `POST /laserpower/api/ir {fraction | percent}` turns to the nearest angle giving that IR. It needs the stage homed and θ_max set.
+- `POST /laserpower/api/calibration {max_deg | here: true, min_fraction}` sets the calibration.
+
+Cautions:
+- **Turning the waveplate changes the IR on the trap, and that can push or lose a sphere.**
+- Homing turns up to a full revolution (~36 s). On the way the IR swings through full power four times.
+- Moves between distant angles also pass through the maxima in between.
+- The operator says when the AI may turn it.
+
+### 5.8 The controls: one holder at a time — since 2026-11-26
+
+The operator asked for "a controls button, where only one person can have them at a time" (`xsphere_daq/controls.py`).
+
+Who holds the controls:
+- **`ai`** (the default): the AI's scripts may drive the instruments, each still behind its own gate (AI access for bursts and the laser).
+- **`operator`**: the operator pressed **Controls** in the shell's header. The AI's writes to the covered instruments get **409**. Reads, notes and the journal stay open. The AI may still send stops (`…/stop`, `…-stop`, `/wfg/api/laser/unmodulate`, `/scope/api/siggen-off`), so a drive it started is never left running.
+- **Returning them** hands them straight back to the AI. That happens when the operator presses Return, or after 30 min with no control action from them unless they locked them (the 🔒 next to Return).
+  - The operator, after the first real hold on 2026-11-26: "if I gave back controls that means resume."
+  - The AI documents what they did from the log; it does not ask before driving again.
+  - The first design's held `returned` state, which waited for `POST /controls/api/resume`, is still in the code (`Controls(resume_on_return=False)`) but is off.
+
+The operator's own clicks always work, whoever holds the controls. The lock only holds back the AI.
+
+Covered (every POST under):
+- `/experiment/api/burst` and `/rigol` (the nebulizer);
+- `/wfg` and `/laser` (the laser current);
+- `/laserpower` (the waveplate);
+- `/tiptilt`, `/piezo` and `/rigol2` (the tip-tilt mirror);
+- `/lens`, `/chopper`, `/scope`;
+- `/cameras` (crop, fps, exposure, recordings; snapshots saved for the record are not covered);
+- `/acquire`.
+
+In-process AI bursts, run lists and recording watches are held by the same gate (`bench.controls_gate`). Not covered: slow control (on the Pi), the K-Cubes, analysis.
+
+Who is the operator:
+- a request with the operator key (`X-Operator-Key`), or with the `xsphere_controls` cookie;
+- the panel sets that cookie in the operator's browser when they take the controls with the key;
+- the cookie's value is derived from the key, not the key itself;
+- anything else is the AI's.
+
+Telling the AI sessions:
+- `python -m xsphere_daq.controls watch` prints one line per change of holder, and the operator's control actions (batched every 5 s) while they hold them.
+- The AI control session and the Scribe attach it as a Monitor.
+- `rig_status` (MCP) also says who holds them.
+- Scripts call `xsphere_daq.controls.wait_for_ai()` (or `python -m xsphere_daq.controls wait`) to wait instead of failing. It returns as soon as the controls are returned.
+
+Logs and state:
+- The log is `D:\xsphere-data\controls\<day>.jsonl`. It records:
+  - changes of holder, with the operator's note of what they are about to do;
+  - the operator's control actions (repeats within 3 s are counted);
+  - the AI's refusals, and its stops during a hold.
+- The holder survives a panel restart (`state.json` there).
+- Sim and test panels keep their state beside their runs, or nowhere.
+
+### 5.9 Instrument On / Instrument Off — built 2026-12-20, live at the next panel restart
+
+Accounts (name, email, phone; each needs the operator key) and one switch, on the Instrument page (`/instrument/`, `xsphere_daq/instrument.py`). Full description: `docs/instrument.md`.
+
+- **ON:** the AI may use exactly the boxes ticked there, with no expiry. That means the DAQ boxes (nebulizer, laser, waveplate, tip-tilt, AWG noise, lens, chopper, scope, cameras) and, once aicontrol reads the signed grant, the slow-control groups. Every signed-in person gets a status email when it turns on, every 12 h, and when it turns off.
+- **OFF:** the AI changes nothing (stops and offs pass). Nothing moves when it turns off.
+- **Who turns it on:** a signed-in person. It stays on across restarts until someone turns it off or the last person signs out.
+- **People drive by hand either way.** A signed-in browser counts as the operator everywhere the key does. Anything unrecognised is treated as the AI.
+- **It replaces the AI-access arm:** bursts follow the nebulizer box, with 10 % of any 24 h as the budget.
+- **The dashboard's slow-control writes (`/slow/api/set`) are now for people only.**
+- **The log:** `D:\xsphere-data\instrument\<day>.jsonl`. **Watcher:** `python -m xsphere_daq.instrument watch`.
+
+### 5.10 Residual gas analyzer (SRS RGA200) — built 2026-12-20, live at the next panel restart
+
+**RGA** (SRS RGA200, ID `SRSRGA200VER0.24SN18377`: masses to 200 amu, firmware 0.24; earlier notes here called it an RGA100). It sits on the gas-handling manifold beside PTR90 #1 (`vac_ghs`), on the system side of XV8 (4.1). It is on **COM10** through a Prolific PL2303 USB-RS232 adapter, at 28800 8N1 with RTS/CTS. Driven by `srs-rga` (package `srsrga`), mounted at `/rga` (rail entry "RGA200").
+- **Every command of the set** is on the page: scans (analog and histogram, one, n or repeating, saved), trends, single mass and mass lock, the ionizer (FL EE IE VF), degas, the multiplier (HV), NF, CA, CL, TP, the stored SP/ST/MV/MG, peak tuning (DI DS RI RS, behind jumper JP100), and a raw terminal.
+- **Pressure interlock** (Lucas 2026-12-20): the filament and a degas need `vac_ghs` below 1e-4 Torr, the multiplier below 1e-5 Torr, each on a fresh reading. A signed-in person may override once, with a written reason, which is logged. The watchdog turns the filament and multiplier off after two fresh readings over the limit, unless overridden. With xenon on the manifold, `vac_ghs` reads about 1.1 mbar and everything is refused; evacuated, it reads about 1e-7.
+- **The AI** may only scan: the Instrument page's "RGA scans" box, unticked by default. Everything that switches or tunes the head is for people.
+- **The port:** the panel opens it at start (`--rga auto`). The page's Release button hands it to RGASoft (`C:\Program Files\Stanford Research Systems\RGASoft`) and turns nothing off; Connect takes it back. They cannot both hold it.
+- **No electron multiplier** on this head: MO? = 0, CEM_ERR bit 7 (EM7), read 2026-12-20 14:58. It is a Faraday cup only, so the 1e-5 Torr CDEM limit never applies here. Jumper JP100 enables tuning (CE? 1). The stored sensitivities are SP 0.1377 and ST 0.0303 mA/Torr.
+- **RF7:** on 2026-12-17 RGASoft's log showed STATUS 0x10, QMF_ERR 0x80 = **RF7** (the RF driver could not reach M_MAX). A fresh EQ? on 2026-12-20 14:58 read 0. If it comes back, peaks near 200 amu will be missing or low, and the page shows it.
+- **Data:** `D:\xsphere-data\rga\<day>\` holds a CSV per scan series or trend, with a JSON header of the settings, plus `events.jsonl` (interlock refusals and overrides, watchdog trips, filament, multiplier and degas changes, terminal commands).
 
 
 ## 6. Proprioception: reading the register matrix

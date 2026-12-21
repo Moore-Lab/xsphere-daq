@@ -163,16 +163,28 @@ def fingerprint(key: str) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:6]
 
 
-def create_app(rig, runs_dir: str, operator_key: str = None, key_file: str = None):
+def create_app(rig, runs_dir: str, operator_key: str = None, key_file: str = None,
+               session_secret: str = None):
+    """``session_secret``: the per-process value the panel's AccountMiddleware
+    (instrument.py) puts in X-Operator-Key for a signed-in person's browser, so
+    signing in counts as the operator everywhere the key does (Lucas
+    2026-12-20: signing in replaces the operator key for people)."""
     from fastapi import Body, FastAPI, Header, HTTPException
     from fastapi.responses import FileResponse, JSONResponse, Response
 
     key_path = key_file or KEY_FILE
     key = operator_key if operator_key is not None else load_operator_key(key_path)
 
-    def is_operator(given: str) -> bool:
+    def is_key(given: str) -> bool:
+        """The real operator key only (sign-up takes the key itself)."""
         return bool(key) and bool(given) and hmac.compare_digest(
             given.strip().encode("utf-8"), key.encode("utf-8"))
+
+    def is_operator(given: str) -> bool:
+        if is_key(given):
+            return True
+        return bool(session_secret) and bool(given) and hmac.compare_digest(
+            given.strip().encode("utf-8"), session_secret.encode("utf-8"))
 
     def need_operator(given: str) -> None:
         if not is_operator(given):
@@ -201,6 +213,11 @@ def create_app(rig, runs_dir: str, operator_key: str = None, key_file: str = Non
     # (/laser) uses it together with `bench.arming()`, so the operator's ONE AI
     # access button arms the nebulizer and the laser together.
     app.state.is_operator = is_operator
+    app.state.is_key = is_key
+    # The controls lock (controls.py) recognizes the operator's browser by a
+    # cookie derived from the key, so the key itself never sits in a cookie.
+    from .controls import token_for
+    app.state.controls_token = token_for(key) if key else ""
     app.state.operator_key_file = key_path if operator_key is None else None
     app.state.operator_key_fingerprint = fingerprint(key)
 
@@ -385,14 +402,24 @@ def create_app(rig, runs_dir: str, operator_key: str = None, key_file: str = Non
     def get_arm():
         return bench.arming()
 
+    def _instrument_mode() -> None:
+        """With Instrument On/Off in the panel, the arm IS the instrument's
+        nebulizer tick: there is no separate arm to set."""
+        if getattr(bench, "instrument_gate", None) is not None:
+            raise HTTPException(409, "AI access is part of Instrument On now: a signed-in "
+                                     "person turns the instrument on and ticks the "
+                                     "nebulizer on the Instrument page (/instrument/)")
+
     @app.post("/api/arm")
     def set_arm(body: dict = Body(...), x_operator_key: str = Header(default="")):
         need_operator(x_operator_key)
+        _instrument_mode()
         d = bench.defaults
         try:
-            return bench.arm(body.get("minutes", d["minutes"]),
+            minutes = body.get("minutes", d["minutes"])
+            return bench.arm(minutes,
                              body.get("max_burst_s", d["max_burst_s"]),
-                             body.get("budget_s", d["budget_s"]),
+                             body.get("budget_s", bench.budget_for(float(minutes))),
                              body.get("min_gap_s", d["min_gap_s"]),
                              by="operator", vouch=bool(body.get("vouch", True)))
         except (TypeError, ValueError) as exc:
@@ -407,13 +434,15 @@ def create_app(rig, runs_dir: str, operator_key: str = None, key_file: str = Non
 
     @app.post("/api/access")
     def set_access(body: dict = Body(...), x_operator_key: str = Header(default="")):
+        _instrument_mode()
         if not body.get("on"):
             bench.disarm(by=who(x_operator_key, "ai"))
             return get_access()
         need_operator(x_operator_key)
         d = bench.defaults
         try:
-            bench.arm(body.get("minutes", d["minutes"]), d["max_burst_s"], d["budget_s"],
+            minutes = float(body.get("minutes", d["minutes"]))
+            bench.arm(minutes, d["max_burst_s"], bench.budget_for(minutes),
                       d["min_gap_s"], by="operator", vouch=True)
         except (TypeError, ValueError) as exc:
             raise HTTPException(422, str(exc))

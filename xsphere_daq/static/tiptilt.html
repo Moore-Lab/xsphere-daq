@@ -1,0 +1,329 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tip-tilt — xsphere-daq</title>
+<link rel="icon" type="image/x-icon" href="../favicon.ico">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #111; color: #ddd; font: 13px system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+           padding: 10px 14px; border-bottom: 1px solid #262626; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; }
+  .chip { padding: 2px 8px; border-radius: 10px; background: #1d1d1d; border: 1px solid #333;
+          color: #aaa; font-size: 12px; white-space: nowrap; }
+  .chip.ok { border-color: #2f5f2f; color: #9d9; }
+  .chip.bad { border-color: #6a3030; color: #e99; }
+  .spacer { flex: 1; }
+  button { background: #2a2a2a; color: #ddd; border: 1px solid #444; border-radius: 4px;
+           padding: 4px 10px; cursor: pointer; font: inherit; }
+  button:hover:not(:disabled) { background: #333; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.stop { border-color: #7a3a3a; color: #f99; }
+  button.go { border-color: #2f6f3f; color: #9e9; }
+  main { display: grid; grid-template-columns: minmax(280px, 420px) 1fr; gap: 14px; padding: 14px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  section { background: #161616; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; }
+  section h2 { font-size: 13px; margin: 0 0 8px; font-weight: 600; display: flex; gap: 8px;
+               align-items: baseline; }
+  section h2 .sub { color: #888; font-weight: 400; font-size: 12px; }
+  #qpd { width: 100%; height: 360px; display: block; }
+  #strip { width: 100%; height: 120px; display: block; margin-top: 8px; }
+  .axes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .row { display: flex; gap: 6px; align-items: center; margin: 6px 0; flex-wrap: wrap; }
+  .row label { color: #999; width: 74px; }
+  input, select { background: #0e0e0e; color: #eee; border: 1px solid #3a3a3a; border-radius: 3px;
+                  padding: 3px 5px; font: inherit; width: 76px; }
+  select { width: auto; }
+  input.dirty { border-color: #a80; }
+  .u { color: #888; font-size: 12px; }
+  .state { color: #bbb; min-height: 1.3em; }
+  .state.on { color: #8cf; }
+  .gen { color: #888; font-size: 12px; min-height: 1.2em; }
+  .err { color: #e88; font-size: 12px; min-height: 1.2em; white-space: pre-wrap; }
+  .span { position: relative; height: 12px; background: #0b0b0b; border: 1px solid #333;
+          border-radius: 2px; margin: 8px 0 2px; }
+  .span .band { position: absolute; top: 1px; bottom: 1px; background: #2c5f7f; }
+  .span .tick { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #eee; }
+  .scale { display: flex; justify-content: space-between; color: #666; font-size: 11px; }
+  .note { color: #888; font-size: 12px; line-height: 1.45; }
+  #msg { padding: 0 14px; min-height: 1.3em; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tip-tilt mirror</h1>
+  <span class="chip" id="c-mdt">MDT693A</span>
+  <span class="chip" id="c-xy">X/Y DG822</span>
+  <span class="chip" id="c-z">Z DG1022Z</span>
+  <span class="chip" id="c-qpd">QPD</span>
+  <span class="chip" id="c-lens" title="the lens Z stage (steppers on the Mega)">Lens Z</span>
+  <span class="spacer"></span>
+  <button id="b-sync" title="restart X and Y in phase (both on the DG822's clock; Z is on the DG1022Z and drifts against them)">align X/Y phase</button>
+  <button id="b-reconnect" title="reopen the MDT693A and the generators">reconnect</button>
+  <button id="b-stopall" class="stop" title="switch every modulation off: each piezo stays at its DC level">stop all</button>
+</header>
+<div id="msg" class="err"></div>
+<main>
+  <div>
+    <section>
+      <h2>Pointing <span class="sub" id="qpd-sub">KPA101 69254645 · IR pickoff before the trap</span></h2>
+      <canvas id="qpd"></canvas>
+      <canvas id="strip"></canvas>
+      <div class="row"><span class="note" id="qpd-note"></span>
+        <span class="spacer"></span><button id="b-qpd" hidden>connect QPD</button></div>
+      <h2 style="margin-top:10px">Steer <span class="sub">setpoints in piezo volts · each output adds its knob</span></h2>
+      <div id="jog"></div>
+    </section>
+    <section style="margin-top:12px">
+      <h2>Lens Z <span class="sub">steppers on Newport 423 stages · mm from the MIN switch</span></h2>
+      <div id="lens"></div>
+      <div class="note" style="margin-top:6px">
+        <b>0 is the MIN switch</b>: homing finds it twice (fast, then a slow approach; the slow trip is 0)
+        and parks at 0.5 mm, the lowest a move may go. + runs away from MIN, toward MAX. Z1's MAX switch trips at
+        <b>11.2725 mm</b> (11-25); moves stop 0.5 mm short of it, at 10.7725 (<b>measure travel</b> re-measures it).
+        <b>MIN</b> and <b>MAX</b> go to the two ends; <b>go to</b> goes to a typed position. Before homing there
+        is no position, only "home". 1 microstep = 0.156 µm; a 10 µm thimble division = 64 microsteps.
+        Z1 only for now: Z2 appears once its motor is wired and the firmware is rebuilt with Z2_FITTED 1.
+        Moves and outcomes are logged in <code>D:\xsphere-data\lens\&lt;day&gt;.jsonl</code>; the API is
+        <code>/lens/api</code> (<code>move {z}</code>, <code>step {axis, mm}</code>, <code>home</code>,
+        <code>stop</code>, <code>state</code>). Reflashing the Mega: <b>release</b> first.
+      </div>
+    </section>
+    <section style="margin-top:12px">
+      <h2>How this drives the mirror</h2>
+      <div class="note" id="howto">
+        Each axis = its <b>DC level</b> (MDT693A, set here over serial, ramped at 20 V/s)
+        + its <b>modulation input</b> × the range switch's gain. Everything on this page is in
+        <b>piezo volts</b>; the generator side is shown under each axis. Anything that would clip at
+        0 V or at the range is refused. <b>The modulation inputs only follow positive voltages</b>
+        (measured: −1 V on an input gives −5.3 V, not −7.5): a sine rises <i>from</i> the DC level, on an
+        offset of at least half its amplitude (left blank, that is what it gets), so put the DC level at
+        the bottom of the motion you want. The MDT693A's front knobs add to the level set here.
+        <b>stop</b> switches a generator output off: the piezo goes back to its DC level. X and Y share the DG822's clock; Z (DG1022Z) does not, so its phase drifts
+        against them. Every change is logged in <code>D:\xsphere-data\tiptilt\&lt;day&gt;.jsonl</code>.
+        The instruments' own front panels are the <b>Rigol DG822 #2</b> and <b>Piezo MDT693A</b> tabs (and the
+        DG1022Z's CH2 on the Waveforms tab). DG822 #2 powers up on a 5 Vpp 1 kHz sine (37.5 Vpp on the
+        piezo), so the panel sets any of its channels that are off to DC 0 V when it starts.
+        <br><br>
+        <b>Setpoint vs output.</b> The box under each axis and the jog box are the <b>setpoint</b>, the level written over
+        serial. The MDT693A only reads back the <b>output</b> ("out"), which adds the front knob and the modulation; the
+        panel remembers the setpoint it wrote, so a jog of 1 V moves the output by exactly 1 V. After a restart it takes
+        the setpoint from the log if nothing has moved since; otherwise set one level and the arrows work again.
+        <br><br>
+        <b>API</b> (what this page and the dashboard use; scripts and the AI session can call it too):
+        <code>POST /tiptilt/api/step {axis, volts}</code> moves by volts, <code>POST /tiptilt/api/bias {axis, volts}</code>
+        moves to volts, <code>GET /tiptilt/api/state</code> gives each axis's setpoint, output, knob and modulation.
+      </div>
+    </section>
+  </div>
+  <div class="axes" id="axes"></div>
+</main>
+<script src="../static/qpdplot.js"></script>
+<script src="../static/ttjog.js"></script>
+<script src="../static/lensz.js"></script>
+<script>
+const API = location.pathname.replace(/\/+$/, "") + "/api";
+const $ = id => document.getElementById(id);
+const AX = ["x", "y", "z"];
+const cards = {};
+let st = null, qpdTrace = [], qpdLastT = 0;
+
+async function req(path, body) {
+  const init = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" },
+                                            body: JSON.stringify(body) };
+  try {
+    const r = await fetch(API + path, init);
+    let j = {}; try { j = await r.json(); } catch (e) { }
+    return { ok: r.ok, status: r.status, j };
+  } catch (e) { return { ok: false, status: 0, j: { detail: "no reply from the panel" } }; }
+}
+const errOf = r => (r.j && r.j.detail) ? String(r.j.detail) : `error ${r.status}`;
+function say(text, isErr) { $("msg").textContent = text || ""; $("msg").className = isErr ? "err" : "note"; }
+const f = (v, d = 2) => v == null ? "—" : Number(v).toFixed(d);
+
+function makeCard(a) {
+  const el = document.createElement("section");
+  el.innerHTML = `
+    <h2>${a.toUpperCase()} <span class="sub gname"></span></h2>
+    <div class="state">—</div>
+    <div class="span"><div class="band"></div><div class="tick"></div></div>
+    <div class="scale"><span>0</span><span class="rng">—</span></div>
+    <div class="row"><label>setpoint</label><input class="bias" type="text" inputmode="decimal"
+      title="the DC level written over serial; the output adds the front knob">
+      <span class="u">V</span><button class="b-bias">set</button><span class="u rd"></span></div>
+    <div class="row"><label>modulation</label>
+      <select class="mode"><option value="sine">sine</option><option value="dc">offset</option></select></div>
+    <div class="row s-only"><label>amplitude</label><input class="amp" type="text" inputmode="decimal"><span class="u">Vpp</span></div>
+    <div class="row s-only"><label>frequency</label><input class="freq" type="text" inputmode="decimal"><span class="u">Hz</span></div>
+    <div class="row"><label>offset</label><input class="off" type="text" inputmode="decimal" placeholder="½ ampl."
+      title="added to the DC level; for a sine at least half the amplitude (blank: exactly half), never negative"><span class="u">V</span></div>
+    <div class="row s-only"><label>phase</label><input class="ph" type="text" inputmode="decimal" value="0"><span class="u">°</span></div>
+    <div class="row"><label></label><button class="go b-apply">apply</button><button class="stop b-stop">stop</button></div>
+    <div class="gen"></div>
+    <div class="err"></div>`;
+  const q = s => el.querySelector(s);
+  const c = { el, state: q(".state"), band: q(".band"), tick: q(".tick"), rng: q(".rng"), gname: q(".gname"),
+              bias: q(".bias"), rd: q(".rd"), mode: q(".mode"), amp: q(".amp"), freq: q(".freq"),
+              off: q(".off"), ph: q(".ph"), gen: q(".gen"), err: q(".err") };
+  for (const i of [c.bias, c.amp, c.freq, c.off, c.ph]) i.addEventListener("input", () => i.classList.add("dirty"));
+  c.mode.onchange = () => { c.mode.classList.add("dirty"); showMode(c); };
+  const num = (i, name) => { const v = i.value.trim(); if (v === "") return null;
+    const n = Number(v); if (!isFinite(n)) throw new Error(`${name}: not a number`); return n; };
+  q(".b-bias").onclick = async () => {
+    let v; try { v = num(c.bias, "DC level"); } catch (e) { c.err.textContent = e.message; return; }
+    if (v == null) return;
+    c.err.textContent = "ramping…";
+    const r = await req("/bias", { axis: a, volts: v });
+    c.err.textContent = r.ok ? "" : errOf(r);
+    if (r.ok) { c.bias.classList.remove("dirty"); paint(r.j, true); }
+  };
+  q(".b-apply").onclick = async () => {
+    let body;
+    try {
+      // A blank offset on a sine is sent as null: the server puts it at half
+      // the amplitude, the least the positive-only inputs allow.
+      // A new amplitude with the offset untouched also goes back to "half".
+      const keepOff = c.off.classList.contains("dirty") || !c.amp.classList.contains("dirty");
+      const off = keepOff ? num(c.off, "offset") : null;
+      body = { axis: a, mode: c.mode.value, offset: c.mode.value === "sine" ? off : (off || 0) };
+      if (c.mode.value === "sine") {
+        body.amplitude = num(c.amp, "amplitude"); body.frequency = num(c.freq, "frequency");
+        body.phase = num(c.ph, "phase") || 0;
+      }
+    } catch (e) { c.err.textContent = e.message; return; }
+    const r = await req("/drive", body);
+    c.err.textContent = r.ok ? "" : errOf(r);
+    if (r.ok) { for (const i of [c.amp, c.freq, c.off, c.ph, c.mode]) i.classList.remove("dirty"); paint(r.j, true); }
+  };
+  q(".b-stop").onclick = async () => {
+    const r = await req("/stop", { axis: a });
+    c.err.textContent = r.ok ? "" : errOf(r);
+    if (r.ok) paint(r.j, true);
+  };
+  $("axes").appendChild(el);
+  cards[a] = c;
+  showMode(c);
+}
+function showMode(c) { for (const r of c.el.querySelectorAll(".s-only")) r.hidden = c.mode.value !== "sine"; }
+function fill(i, v) { if (!i.classList.contains("dirty") && document.activeElement !== i) i.value = v; }
+
+function chip(id, ok, text, title) {
+  const el = $(id); el.textContent = text; el.className = "chip " + (ok ? "ok" : "bad"); el.title = title || text;
+}
+
+function paint(s, force) {
+  st = s;
+  const m = s.mdt || {}, rng = s.range_v, gain = s.gain;
+  chip("c-mdt", m.connected, m.connected ? `MDT693A ${m.port} · ${rng} V · ×${gain}` : "MDT693A not connected",
+       m.connected ? `firmware ${(m.info || {}).firmware || "?"}; rear switch ${rng} V, so each modulation input adds ${gain} V per volt`
+                   : (m.error || "not connected"));
+  const gx = (s.generators || {}).xy || {}, gz = (s.generators || {}).z || {};
+  chip("c-xy", gx.connected, gx.connected ? "X/Y DG822" : "X/Y DG822 off", gx.error || "DG822 DG8A253704064 CH1 → X, CH2 → Y");
+  chip("c-z", gz.connected, gz.connected ? "Z DG1022Z CH2" : "Z DG1022Z off", gz.error || "DG1022Z CH2 → Z (CH1 is the laser's MOD IN)");
+  for (const a of AX) {
+    const c = cards[a], ax = s.axes[a], d = ax.drive || {}, gs = (ax.generator || {}).state;
+    c.gname.textContent = `${ax.generator.name} CH${ax.generator.channel}`;
+    let t = `DC out ${f(ax.bias)} V` + (ax.knob != null ? ` (knob ${ax.knob >= 0 ? "+" : ""}${f(ax.knob)})` : "");
+    if (d.mode === "sine") t += ` + sine ${f(d.amplitude)} Vpp @ ${Number(d.frequency).toPrecision(4)} Hz` + (d.offset ? ` on ${d.offset > 0 ? "+" : ""}${f(d.offset)} V` : "");
+    else if (d.mode === "dc") t += ` + offset ${d.offset > 0 ? "+" : ""}${f(d.offset)} V`;
+    else if (d.mode !== "off") t += ` + ${d.mode}`;
+    else t += " · modulation off";
+    c.state.textContent = t;
+    c.state.className = "state" + (d.mode !== "off" ? " on" : "");
+    c.rng.textContent = rng ? `${rng} V` : "—";
+    if (rng && ax.span) {
+      const lo = Math.max(0, ax.span[0]) / rng * 100, hi = Math.min(rng, ax.span[1]) / rng * 100;
+      c.band.style.left = lo + "%"; c.band.style.width = Math.max(0.6, hi - lo) + "%";
+      c.band.title = `swings ${f(ax.span[0])} to ${f(ax.span[1])} V`;
+    } else { c.band.style.width = "0"; }
+    if (rng && ax.bias != null) { c.tick.style.left = `calc(${ax.bias / rng * 100}% - 1px)`; c.tick.hidden = false; }
+    else c.tick.hidden = true;
+    c.rd.textContent = ax.read != null ? `out ${f(ax.read, 1)} V` : "";
+    if (force) for (const i of [c.bias, c.amp, c.freq, c.off, c.ph, c.mode]) i.classList.remove("dirty");
+    // The box writes the SETPOINT, so it shows the setpoint: showing the output
+    // (which adds the knob) made "set what it shows" move the axis by the knob.
+    const sp = "setpoint" in ax ? ax.setpoint : ax.bias;      // a panel that predates setpoints
+    fill(c.bias, sp != null ? f(sp) : "");
+    c.bias.placeholder = sp != null ? "" : "level?";
+    if (d.mode === "sine" || d.mode === "dc") {
+      if (!c.mode.classList.contains("dirty")) { c.mode.value = d.mode; showMode(c); }
+      fill(c.off, f(d.offset));
+      if (d.mode === "sine") { fill(c.amp, f(d.amplitude)); fill(c.freq, String(d.frequency)); fill(c.ph, f(d.phase || 0, 1)); }
+    }
+    c.gen.textContent = gs ? `generator: ${gs.function || "?"}${gs.function === "sine" ? ` ${f(gs.vpp, 3)} Vpp @ ${gs.frequency} Hz` : ""}`
+                             + ` on ${f(gs.offset, 3)} V · ${gs.high_z ? "High-Z" : "50 Ω setting!"} · output ${gs.on ? "ON" : "off"}`
+                           : (ax.generator.error ? `generator: ${ax.generator.error}` : "");
+    const up = m.connected && gs != null;
+    for (const b of c.el.querySelectorAll("button")) b.disabled = !up && !b.classList.contains("b-stop");
+    c.el.querySelector(".b-bias").disabled = !m.connected;
+  }
+  if (jog) jog.paint(s);
+}
+
+async function pollState() {
+  const r = await req("/state");
+  if (r.ok) { paint(r.j); if ($("msg").className !== "err") say(""); }
+  else say(errOf(r), true);
+  setTimeout(pollState, 1000);
+}
+
+function drawStrip() {
+  const cv = $("strip"), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const pts = qpdTrace.filter(p => p[1] > 0.02);
+  if (!qpdTrace.length) return;
+  const tEnd = qpdTrace[qpdTrace.length - 1][0], span = 60;
+  const sel = pts.filter(p => p[0] >= tEnd - span);
+  let m = 0.01; for (const p of sel) m = Math.max(m, Math.abs(p[2] / p[1]), Math.abs(p[3] / p[1]));
+  g.strokeStyle = "#2a2a2a"; g.strokeRect(0.5, 0.5, W - 1, H - 1);
+  g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
+  const series = [[2, "#6cf", "x"], [3, "#fd6", "y"]];
+  for (const [i, col] of series) {
+    g.strokeStyle = col; g.lineWidth = 1.2; g.beginPath();
+    let started = false, prevT = 0;
+    for (const p of sel) {
+      const x = (p[0] - (tEnd - span)) / span * W, y = H / 2 - (p[i] / p[1]) / m * (H / 2 - 4);
+      if (!started || p[0] - prevT > 2) { g.moveTo(x, y); started = true; } else g.lineTo(x, y);
+      prevT = p[0];
+    }
+    g.stroke();
+  }
+  g.fillStyle = "#888"; g.font = "11px system-ui";
+  g.fillText(`last 60 s · x (blue), y (yellow) · ±${m.toPrecision(2)}`, 6, 12);
+}
+
+async function pollQpd() {
+  const r = await req(`/qpd?since=${qpdLastT}`);
+  if (r.ok) {
+    const q = r.j;
+    const label = q.label && q.label !== q.id ? ` (${q.label})` : "";
+    chip("c-qpd", !!q.connected, q.connected ? `QPD ${q.serial}${label}` : `QPD ${q.serial} not connected`, q.error || q.mode || "");
+    $("b-qpd").hidden = !!q.connected;
+    $("qpd-note").textContent = q.connected ? (q.mode ? `K-Cube in ${q.mode}` : "") : (q.error || "not connected");
+    if (q.trace && q.trace.length) {
+      qpdTrace = qpdTrace.concat(q.trace).filter(p => p[0] > q.trace[q.trace.length - 1][0] - 120);
+      qpdLastT = qpdTrace[qpdTrace.length - 1][0];
+    }
+    window.drawQpd($("qpd"), qpdTrace, { trailS: 20, color: window.QPD_COLORS.ir, tag: "IR" });
+    drawStrip();
+  }
+  setTimeout(pollQpd, 400);
+}
+
+$("b-stopall").onclick = async () => { const r = await req("/stop", {}); say(r.ok ? "every modulation off" : errOf(r), !r.ok); if (r.ok) paint(r.j, true); };
+$("b-sync").onclick = async () => { const r = await req("/sync", {}); say(r.ok ? "X and Y restarted in phase" : errOf(r), !r.ok); if (r.ok) paint(r.j); };
+$("b-reconnect").onclick = async () => { say("reconnecting…"); const r = await req("/reconnect", {}); say(r.ok ? "reconnected" : errOf(r), !r.ok); if (r.ok) paint(r.j, true); };
+$("b-qpd").onclick = async () => { const r = await req("/qpd/connect", {}); say(r.ok ? "QPD connected" : errOf(r), !r.ok); };
+AX.forEach(makeCard);
+const jog = window.makeTtJog ? window.makeTtJog($("jog"), { api: API, onState: s => paint(s) }) : null;
+pollState();
+pollQpd();
+// The lens Z stage has its own API at /lens (xsphere_daq/lens.py), beside /tiptilt.
+if (window.makeLensZ) window.makeLensZ($("lens"), {
+  api: location.pathname.replace(/\/+$/, "").replace(/[^/]*$/, "") + "lens/api", chip: $("c-lens") });
+</script>
+</body>
+</html>

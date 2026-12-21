@@ -85,6 +85,56 @@ function setStatus(msg, isErr) {
 }
 const camUrl = name => `${CAM_BASE}/cam/${encodeURIComponent(name)}`;
 
+/* A browser keeps at most six connections to one host, and every camera stream
+   holds one for as long as it runs. With six cameras (2026-11-18) the streams
+   took all six and every poll and page load queued behind them: "the web app
+   is quite slow". Opened on this PC, each camera's stream therefore goes to a
+   host name of its own under .localhost, which Chrome, Edge and Firefox send
+   to this machine, so it draws on a pool of its own. From another machine a
+   .localhost name would point at THAT machine; there the panel serves the same
+   app on a few extra ports (GET /streamports, only when it listens beyond this
+   PC), and since browsers pool connections per host AND port, each camera's
+   stream takes a port of its own. The ports are tried once: if a firewall
+   drops them, streams stay on the page's port. */
+const STREAM_SHARD = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+let streamPorts = [];               // reachable extra ports (remote viewing only)
+const streamSlot = new Map();       // camera -> its index into streamPorts
+function streamUrl(name) {
+  if (STREAM_SHARD) {
+    const label = String(name).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "cam";
+    const port = location.port ? ":" + location.port : "";
+    return `${location.protocol}//${label}.localhost${port}${camUrl(name)}/stream`;
+  }
+  if (!streamPorts.length) return `${camUrl(name)}/stream`;
+  if (!streamSlot.has(name)) streamSlot.set(name, streamSlot.size);
+  const p = streamPorts[streamSlot.get(name) % streamPorts.length];
+  return `${location.protocol}//${location.hostname}:${p}${camUrl(name)}/stream`;
+}
+/** Look up the extra stream ports and check the first answers; resolves to
+ *  true when streams should move onto them. Never rejects. */
+async function findStreamPorts() {
+  if (STREAM_SHARD) return false;
+  let ports = [];
+  try {
+    const r = await fetch(`${ROOT}/streamports`, { cache: "no-store" });
+    if (r.ok) ports = ((await r.json()) || {}).ports || [];
+  } catch (e) { return false; }
+  if (!ports.length) return false;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 2500);
+  try {
+    // no-cors: an opaque answer is enough to show the port is reachable
+    await fetch(`${location.protocol}//${location.hostname}:${ports[0]}${ROOT}/streamports`,
+                { mode: "no-cors", cache: "no-store", signal: ctl.signal });
+    streamPorts = ports;
+    return true;
+  } catch (e) {
+    return false;                   // blocked or not listening: keep the page's port
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function request(url, body) {
   const init = { method: "POST" };
   if (body !== undefined) {
@@ -397,7 +447,7 @@ function syncStream(t) {
     const w = streamWidth(t);
     if (w === null || (t.streaming && w === t.streamW)) return;
     t.streamW = w;
-    t.img.src = `${camUrl(t.name)}/stream?e=${++t.epoch}` + (w ? `&w=${w}` : "");
+    t.img.src = `${streamUrl(t.name)}?e=${++t.epoch}` + (w ? `&w=${w}` : "");
     t.streaming = true;
   } else if (t.streaming) {
     t.img.removeAttribute("src");
@@ -1302,10 +1352,13 @@ function syncPolls() {
   if (live && shownKind("slow")) startSlowPoll(); else stopSlowPoll();
   if (live && shownKind("chopper")) startChopperPoll(); else stopChopperPoll();
   if (live && shownKind("laser")) startLaserPoll(); else stopLaserPoll();
-  if (live && shownKind("wlaser")) startWfgLaserPoll(); else stopWfgLaserPoll();
+  if (live && shownKind("wlaser")) { startWfgLaserPoll(); startWpPoll(); }
+  else { stopWfgLaserPoll(); stopWpPoll(); }
   if (live && shownKind("acq")) startAcqPoll(); else stopAcqPoll();
+  if (live && shownKind("tiptilt")) startTiptiltPoll(); else stopTiptiltPoll();
+  if (live && shownKind("imgqpd")) startImgQpdPoll(); else stopImgQpdPoll();
 }
-function stopAllPolls() { stopRigolPoll(); stopScopePoll(); stopSlowPoll(); stopChopperPoll(); stopLaserPoll(); stopWfgLaserPoll(); stopAcqPoll(); }
+function stopAllPolls() { stopRigolPoll(); stopScopePoll(); stopSlowPoll(); stopChopperPoll(); stopLaserPoll(); stopWfgLaserPoll(); stopWpPoll(); stopAcqPoll(); stopTiptiltPoll(); stopImgQpdPoll(); }
 
 /** Wrap a loop body as a chained poll (never setInterval: a slow reply must
  *  not stack polls up). start() is a no-op while it runs; stop() ends it. */
@@ -1516,6 +1569,11 @@ function makeChopperPanel() {
         title="what CH2 puts on EXT REF IN: a 0-5 V square into High-Z; Enter applies"><span class="u">Hz</span></span>
       <span class="r-ext extrow"><button class="extbtn ghost tiny">CH2 on</button>
         <span class="eq extin"></span></span>
+      <label>nudge</label>
+      <span class="pair"><input type="text" class="nudges" value="0.2" aria-label="nudge duration, seconds"
+        title="how long the motor runs, 0.15-2 s; the blade then coasts, so this sets a distance only roughly"><span class="u">s</span></span>
+      <span class="eq"><button class="nudge ghost tiny" disabled
+        title="run a STOPPED blade for a moment so it moves off where it sits (e.g. across the beam). The firmware has no position command: nudge, look, nudge again">nudge</button></span>
     </div>
     <div class="pfoot"><span class="pstat"></span></div>
     <div class="pnote" hidden></div>`;
@@ -1524,6 +1582,7 @@ function makeChopperPanel() {
     id, el, kind: "chopper", label: "Chopper", dot: q(".dot"), meta: q(".pmeta"),
     ind: q(".ind"), run: q(".run"), freq: q(".freq"), rings: q(".rings"), ref: q(".ref"),
     refout: q(".refout"), extf: q(".extf"), extbtn: q(".extbtn"), extin: q(".extin"),
+    nudge: q(".nudge"), nudges: q(".nudges"),
     stat: q(".pstat"), note: q(".pnote"), last: null, ext: null, holdUntil: 0,
   };
   [p.freq, p.ref, p.extf].forEach(watch);
@@ -1596,6 +1655,31 @@ function makeChopperPanel() {
     p.line(on ? "CH2 on: 0-5 V square into High-Z" : "CH2 off", false, true);
     chopperPoll.kick();
   };
+  // The same nudge as the chopper page (POST /chopper/api/nudge): a short run
+  // of a stopped blade, gentlest push. The controller refuses it on a running
+  // blade, so the button is off then rather than offering a refusal.
+  p.nudge.onclick = async () => {
+    const st = p.last;
+    if (!st || st.running) return;
+    const s = Number(p.nudges.value.trim());
+    if (!Number.isFinite(s) || s < 0.15 || s > 2) {
+      p.line("nudge: 0.15-2 s (below 0.15 s the firmware would miss the stop)", true, true);
+      return;
+    }
+    p.nudge.disabled = true;
+    p.nudge.dataset.busy = "1";
+    p.line("nudging…", false, true);
+    const r = await request(`${CHOPPER_API}/nudge`, { seconds: s });
+    delete p.nudge.dataset.busy;
+    if (!r.ok) { p.line(`nudge: ${errOf(r)}`, true, true); }
+    else {
+      paintChopper(r.j, false);
+      const said = (r.j.notes || []).find(n => String(n).startsWith("nudged"));
+      p.line(said || `nudged ${s} s — check the beam`, false, true);
+    }
+    p.nudge.disabled = !chopperUp || !!(p.last && p.last.running);
+    chopperPoll.kick();
+  };
   q(".c-open").onclick = () => openFull("chopper", ROOT + "/chopper/");
   q(".a-prev").onclick = () => moveId(id, -1, [...panels.keys()]);
   q(".a-next").onclick = () => moveId(id, +1, [...panels.keys()]);
@@ -1625,6 +1709,11 @@ function paintChopper(st, force) {
     .filter(Boolean).join(" · ");
   p.run.textContent = st.running ? "stop" : "start";
   p.run.classList.toggle("warn", !!st.running);
+  if (!p.nudge.dataset.busy) p.nudge.disabled = !chopperUp || !!st.running;
+  p.nudge.title = st.running
+    ? "stop the blade to nudge it: a nudge moves a STOPPED blade"
+    : "run the stopped blade for a moment so it moves off where it sits (e.g. across "
+      + "the beam). The firmware has no position command: nudge, look, nudge again";
   if (force) { clean(p.freq); clean(p.ref); }
   fill(p.freq, st.frequency);
   const [lo, hi] = st.freq_range || [];
@@ -1725,6 +1814,224 @@ const chopperPoll = pollLoop(async stale => {
 });
 function startChopperPoll() { chopperPoll.start(); }
 function stopChopperPoll() { chopperPoll.stop(); }
+
+// --------------------------------------------------------------- tip-tilt --
+// The KC1-PZ tip-tilt on the MDT693A (xsphere_daq/tiptilt.py): the pickoff QPD
+// (K-Cube 69254645) as a picture of where the IR points and how much there is,
+// what each axis is doing, one stop, and the jog arrows (ttjog.js, the same
+// as on the Tip-tilt tab) to steer it from here. Sines are on the tab.
+const TIPTILT_API = ROOT + "/tiptilt/api";
+const TT_QPD_MS = 400;            // the K-Cube polls at 5 Hz
+const TT_STATE_MS = 2000;
+const tt = { card: null, trace: [], lastT: 0, st: null, stateAt: 0 };
+
+function makeTiptiltPanel() {
+  const id = "tiptilt";
+  const el = document.createElement("section");
+  el.className = "panel";
+  el.dataset.id = id;
+  el.innerHTML = `
+    <div class="phead">
+      <span class="dot off"></span><b>Tip-tilt</b>
+      <span class="pmeta">QPD 69254645</span>
+      <span class="ind">—</span>
+      <button class="stop warn tiny" disabled title="switch X, Y and Z modulation off: each piezo stays at its DC level">stop</button>
+      <button class="icon t-open" title="open the tip-tilt page"
+              aria-label="open the tip-tilt page">&#8599;</button>
+      <span class="arr">
+        <button class="icon a-prev" title="move earlier">&#9650;</button>
+        <button class="icon a-next" title="move later">&#9660;</button>
+        <button class="icon a-hide" title="hide the tip-tilt">&#10005;</button>
+      </span>
+    </div>
+    <canvas class="tt-qpd" aria-label="QPD pointing and sum"></canvas>
+    <div class="tt-axes"></div>
+    <div class="tt-jog"></div>
+    <div class="pfoot"><span class="pstat"></span>
+      <button class="qcon ghost tiny" hidden>connect QPD</button></div>`;
+  const q = s => el.querySelector(s);
+  const p = { id, el, kind: "tiptilt", label: "Tip-tilt", dot: q(".dot"), meta: q(".pmeta"),
+              ind: q(".ind"), stopBtn: q(".stop"), canvas: q(".tt-qpd"), axes: q(".tt-axes"),
+              stat: q(".pstat"), qcon: q(".qcon") };
+  p.stopBtn.onclick = async () => {
+    const r = await request(`${TIPTILT_API}/stop`, {});
+    p.stat.textContent = r.ok ? "modulation off on X, Y and Z" : errOf(r);
+    p.stat.classList.toggle("err", !r.ok);
+    if (r.ok) paintTiptilt(r.j);
+  };
+  p.qcon.onclick = async () => {
+    const r = await request(`${TIPTILT_API}/qpd/connect`, {});
+    p.stat.textContent = r.ok ? "QPD connected" : errOf(r);
+    p.stat.classList.toggle("err", !r.ok);
+  };
+  p.jog = window.makeTtJog
+    ? window.makeTtJog(q(".tt-jog"), { api: TIPTILT_API, onState: s => paintTiptilt(s) })
+    : null;
+  q(".t-open").onclick = () => openFull("tiptilt", ROOT + "/tiptilt/");
+  q(".a-prev").onclick = () => moveId(id, -1, [...panels.keys()]);
+  q(".a-next").onclick = () => moveId(id, +1, [...panels.keys()]);
+  q(".a-hide").onclick = () => hideId(id);
+  tt.card = p;
+  panels.set(id, p);
+  return p;
+}
+
+function paintTiptilt(s) {
+  const p = tt.card;
+  if (!p || !s || !s.axes) return;
+  tt.st = s;
+  const parts = [];
+  let any = false;
+  for (const a of ["x", "y", "z"]) {
+    const ax = s.axes[a], d = ax.drive || {};
+    let t = `${a.toUpperCase()} ${ax.bias == null ? "—" : sig(ax.bias, 3)} V`;
+    if (d.mode === "sine") { t += ` ~${sig(d.amplitude, 2)} Vpp ${sig(d.frequency, 4)} Hz`; any = true; }
+    else if (d.mode === "dc") { t += ` ${d.offset >= 0 ? "+" : ""}${sig(d.offset, 2)}`; any = true; }
+    else if (d.mode !== "off") { t += ` ${d.mode}`; any = true; }
+    parts.push(t);
+  }
+  p.axes.textContent = parts.join(" · ");
+  p.axes.title = "each axis: its MDT693A DC level, then what the generator adds (piezo volts)";
+  const m = s.mdt || {};
+  p.ind.textContent = !m.connected ? "MDT693A OFF" : any ? "MODULATING" : "DC";
+  p.ind.style.color = !m.connected ? "#c77" : any ? "#6cf" : "#888";
+  p.dot.className = "dot" + (m.connected ? (any ? "" : " off") : " warn");
+  p.stopBtn.disabled = false;
+  if (p.jog) p.jog.paint(s);
+}
+
+const tiptiltPoll = pollLoop(async stale => {
+  const p = tt.card;
+  const r = await getJSON(`${TIPTILT_API}/qpd?since=${tt.lastT}`);
+  if (stale()) return 0;
+  if (!r.ok) {
+    p.stat.textContent = r.status === 404 ? "tip-tilt not in this panel (restart it to mount /tiptilt)"
+                       : r.status === 503 ? "tip-tilt not available in this panel" : errOf(r);
+    p.stat.classList.add("err");
+    p.stopBtn.disabled = true;
+    return 3000;
+  }
+  const qd = r.j;
+  p.meta.textContent = `QPD ${qd.serial}` + (qd.connected ? "" : " · not connected");
+  p.qcon.hidden = !!qd.connected;
+  if (qd.trace && qd.trace.length) {
+    const lastT = qd.trace[qd.trace.length - 1][0];
+    tt.trace = tt.trace.concat(qd.trace).filter(x => x[0] > lastT - 60);
+    tt.lastT = lastT;
+  }
+  window.drawQpd && window.drawQpd(p.canvas, tt.trace,
+                                   { trailS: 15, color: window.QPD_COLORS.ir, tag: "IR" });
+  if (!qd.connected) { p.stat.textContent = qd.error || "QPD not connected"; p.stat.classList.add("err"); }
+  else if (p.stat.classList.contains("err")) { p.stat.textContent = ""; p.stat.classList.remove("err"); }
+  if (Date.now() - tt.stateAt > TT_STATE_MS) {
+    tt.stateAt = Date.now();
+    const s = await getJSON(`${TIPTILT_API}/state`);
+    if (stale()) return 0;
+    if (s.ok) paintTiptilt(s.j);
+  }
+  return TT_QPD_MS;
+});
+function startTiptiltPoll() { tiptiltPoll.start(); }
+function stopTiptiltPoll() { tiptiltPoll.stop(); }
+
+// ------------------------------------------------------------ imaging QPD --
+// The imaging (green readout) beam's quadrant diode, K-Cube 69254669 (the one
+// whose outputs go to scope F/G/H), drawn like the IR pickoff on the tip-tilt
+// card but green. Read-only: the K-Cube page (/kcube) has its loop and outputs.
+const KCUBE_API = ROOT + "/kcube/api";
+const IMG_QPD_SERIAL = "69254669";
+const IMG_QPD_MS = 400;            // the K-Cube polls at 5 Hz
+const iq = { card: null, trace: [], lastT: 0, cubeId: "kpa-" + IMG_QPD_SERIAL };
+
+function makeImgQpdPanel() {
+  const id = "imgqpd";
+  const el = document.createElement("section");
+  el.className = "panel";
+  el.dataset.id = id;
+  el.innerHTML = `
+    <div class="phead">
+      <span class="dot off"></span><b>Imaging QPD</b>
+      <span class="pmeta">K-Cube ${IMG_QPD_SERIAL}</span>
+      <span class="ind">—</span>
+      <button class="icon t-open" title="open the K-Cube page (loop, outputs)"
+              aria-label="open the K-Cube page">&#8599;</button>
+      <span class="arr">
+        <button class="icon a-prev" title="move earlier">&#9650;</button>
+        <button class="icon a-next" title="move later">&#9660;</button>
+        <button class="icon a-hide" title="hide the imaging QPD">&#10005;</button>
+      </span>
+    </div>
+    <canvas class="tt-qpd" aria-label="imaging QPD position and sum"
+            title="the green imaging beam on its quadrant diode (scope F = sum, G ~ x, H ~ y)"></canvas>
+    <div class="pfoot"><span class="pstat"></span>
+      <button class="qcon ghost tiny" hidden>connect QPD</button></div>`;
+  const q = s => el.querySelector(s);
+  const p = { id, el, kind: "imgqpd", label: "Imaging QPD", dot: q(".dot"), meta: q(".pmeta"),
+              ind: q(".ind"), canvas: q(".tt-qpd"), stat: q(".pstat"), qcon: q(".qcon") };
+  p.qcon.onclick = async () => {
+    const r = await request(`${KCUBE_API}/cubes/${iq.cubeId}/connect`, {});
+    p.stat.textContent = r.ok ? "QPD connected" : errOf(r);
+    p.stat.classList.toggle("err", !r.ok);
+  };
+  q(".t-open").onclick = () => openFull("kcube", ROOT + "/kcube/");
+  q(".a-prev").onclick = () => moveId(id, -1, [...panels.keys()]);
+  q(".a-next").onclick = () => moveId(id, +1, [...panels.keys()]);
+  q(".a-hide").onclick = () => hideId(id);
+  iq.card = p;
+  panels.set(id, p);
+  // A saved arrangement from before this card: put it right under the tip-tilt.
+  if (pref.order.length && !pref.order.includes(id)) {
+    const i = pref.order.indexOf("tiptilt");
+    if (i >= 0) pref.order.splice(i + 1, 0, id); else pref.order.push(id);
+  }
+  return p;
+}
+
+const imgQpdPoll = pollLoop(async stale => {
+  const p = iq.card;
+  const r = await getJSON(`${KCUBE_API}/state?since=${iq.lastT}`);
+  if (stale()) return 0;
+  if (!r.ok) {
+    p.stat.textContent = r.status === 404 || r.status === 503 ? "no K-Cubes in this panel" : errOf(r);
+    p.stat.classList.add("err");
+    p.dot.className = "dot warn";
+    return 3000;
+  }
+  // Simulated cubes have their own serials: the tip-tilt takes the first, so
+  // this card takes the last (as panel.py does for the tip-tilt in sim).
+  const cubes = r.j.cubes || [];
+  const c = cubes.find(x => String(x.serial) === IMG_QPD_SERIAL)
+            || (r.j.simulated && cubes.length > 1 ? cubes[cubes.length - 1] : null);
+  if (!c) {
+    p.stat.textContent = `K-Cube ${IMG_QPD_SERIAL} is not on the panel's list`;
+    p.stat.classList.add("err");
+    p.dot.className = "dot warn";
+    p.qcon.hidden = true;
+    return 3000;
+  }
+  iq.cubeId = c.id || iq.cubeId;
+  p.meta.textContent = `K-Cube ${c.serial}` + (c.label && c.label !== c.id ? ` (${c.label})` : "")
+                       + (c.connected ? "" : " · not connected");
+  p.qcon.hidden = !!c.connected;
+  if (c.trace && c.trace.length) {
+    const lastT = c.trace[c.trace.length - 1][0];
+    iq.trace = iq.trace.concat(c.trace).filter(x => x[0] > lastT - 60);
+    iq.lastT = lastT;
+  }
+  const d = window.drawQpd
+    ? window.drawQpd(p.canvas, iq.trace, { trailS: 15, color: window.QPD_COLORS.imaging, tag: "imaging" })
+    : null;
+  const mode = c.mode_label || c.mode || "";
+  p.ind.textContent = !c.connected ? "OFF" : mode || "—";
+  p.ind.style.color = !c.connected ? "#c77" : /closed/i.test(mode) ? "#fb3" : "#888";
+  p.ind.title = /closed/i.test(mode) ? "the K-Cube's loop is steering on this diode" : "";
+  p.dot.className = "dot" + (!c.connected ? " warn" : d && d.beam ? "" : " off");
+  if (!c.connected) { p.stat.textContent = c.error || "QPD not connected"; p.stat.classList.add("err"); }
+  else if (p.stat.classList.contains("err")) { p.stat.textContent = ""; p.stat.classList.remove("err"); }
+  return IMG_QPD_MS;
+});
+function startImgQpdPoll() { imgQpdPoll.start(); }
+function stopImgQpdPoll() { imgQpdPoll.stop(); }
 
 // -------------------------------------------------------------------- DAQ --
 // The PicoScope as the experiment's DAQ: runs of N acquisitions of 2^bits
@@ -3182,6 +3489,10 @@ function makeWfgLaserCard() {
       </div>
       <div class="lz-rails sub"></div>
     </div>
+    <div class="lz-wpbox">
+      <div class="lz-wp"></div>
+      <div class="lz-wpnote sub" hidden></div>
+    </div>
     <div class="pfoot"><span class="pstat"></span></div>
     <div class="pwarn" hidden></div>
     <div class="pnote" hidden></div>`;
@@ -3232,7 +3543,13 @@ function makeWfgLaserCard() {
   card.mGo.onclick = sine;
   for (const box of [card.mAmp, card.mHz])
     box.addEventListener("keydown", e => { if (e.key === "Enter") sine(); });
-  card.mStop.onclick = () => wfgLaserSend("unmodulate", {}, "stop the sine");
+  card.mStop.onclick = () => wfgLaserSend("unmodulate", {}, "stop the modulation (sine or noise)");
+
+  // The IR waveplate (PRM1-Z8 on KDC101 27006288, before a PBS): the IR alone, where the current above sets
+  // green and IR together. The same controls as the Laser power tab (static/waveplate.js).
+  card.wpNote = q(".lz-wpnote");
+  card.wp = window.makeWaveplate
+    ? window.makeWaveplate(q(".lz-wp"), { api: LASERPOWER_API, onState: () => wpPoll.kick() }) : null;
 
   q(".a-prev").onclick = () => moveId(id, -1, [...panels.keys()]);
   q(".a-next").onclick = () => moveId(id, +1, [...panels.keys()]);
@@ -3241,6 +3558,30 @@ function makeWfgLaserCard() {
   wlaser.card = card;
   return card;
 }
+
+// The waveplate row's own poll: the Laser power tab's state (xsphere_daq/laserpower.py).
+const LASERPOWER_API = ROOT + "/laserpower/api";
+const wpPoll = pollLoop(async stale => {
+  const card = wlaser.card;
+  if (!card || !card.wp) return 0;
+  const r = await getJSON(`${LASERPOWER_API}/state`);
+  if (stale()) return 0;
+  const box = card.wp && card.el.querySelector(".lz-wp");
+  if (!r.ok || !r.j || !r.j.waveplate) {
+    box.hidden = true;
+    card.wpNote.hidden = false;
+    card.wpNote.textContent = r.status === 404
+      ? "IR waveplate: restart the panel to mount the Laser power tab"
+      : `IR waveplate: ${errOf(r)}`;
+    return 3000;
+  }
+  box.hidden = false;
+  card.wpNote.hidden = true;
+  card.wp.paint(r.j);
+  return r.j.waveplate.moving ? 300 : 1000;
+});
+function startWpPoll() { wpPoll.start(); }
+function stopWpPoll() { wpPoll.stop(); }
 
 async function wfgLaserSend(path, body, what) {
   const card = wlaser.card;
@@ -3275,7 +3616,7 @@ function paintWfgLaser() {
   card.amps.textContent = typeof a === "number" ? a.toFixed(3) : "—";
   card.amps.classList.toggle("dim", !avail || isOff);
   card.volts.textContent = typeof v === "number"
-    ? (modOn ? `±${(m.amplitude_a * 1000).toFixed(1)} mA · ${m.frequency_hz} Hz · ` : "")
+    ? (modOn ? (m.kind === "noise" ? `noise ±${(m.amplitude_a * 1000).toFixed(1)} mA` + (m.noise && m.noise.rms_a ? ` (${(m.noise.rms_a * 1000).toFixed(1)} rms)` : "") + " · " : `±${(m.amplitude_a * 1000).toFixed(1)} mA · ${m.frequency_hz} Hz · `) : "")
       + `${v >= 0 ? "+" : ""}${v.toFixed(2)} V` + (s.ramping ? " →" : "") : "";
 
   const lo = s.limit_min_a ?? 0, hi = s.limit_max_a ?? 2;
@@ -3368,7 +3709,16 @@ const ALL_API = CAM_BASE + "/all";
 const ACQ_POLL_MS = 2000;
 const TL_PRESETS = [[1, "1 Hz"], [5, "0.2 Hz"], [10, "0.1 Hz"], [60, "1/min"]];
 const TIMELAPSE_URL = ROOT + "/static/timelapse.html";
-let acq = { up: null, s: null, card: null, polledAt: 0, tick: null };
+// Record all (xsphere_daq/acquire.py): every camera and the scope's enabled
+// channels into <day>/<base name>/<N> on the data drive, N counted for you.
+// A panel started before it answers 404: the button then records the cameras
+// only, into recordings/, as before.
+const ACQ_API = ROOT + "/acquire/api";
+const ACQ_BASE_KEY = "xsphere.dashboard.acqBase";
+let acq = { up: null, s: null, card: null, polledAt: 0, tick: null,
+            named: null, a: null };
+
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 function fmtClock(s) {
   s = Math.max(0, Math.floor(s));
@@ -3423,10 +3773,14 @@ function makeAcqPanel() {
       <span class="qrow"><input type="text" class="q-tag" placeholder="optional: names the folder"
              aria-label="timelapse folder tag" spellcheck="false"></span>
       <label>record</label>
-      <span class="qrow"><button class="tiny q-rec"
-             title="record every connected camera (into recordings/)">&#9679; record all</button>
+      <span class="qrow"><input type="text" class="q-base" placeholder="base name, e.g. krypton"
+             aria-label="base folder name for record all" spellcheck="false"
+             title="each recording goes into &lt;day&gt;/&lt;base name&gt;/1, then /2, ... on the data drive; Enter starts">
+        <button class="tiny q-rec"
+             title="record every camera and the scope's enabled channels">&#9679; record all</button>
         <span class="q-recinfo"></span></span>
     </div>
+    <div class="qline q-recline"></div>
     <div class="qline q-tl"></div>
     <div class="qline q-arch" role="button" tabindex="0"
          title="the always-on archive: open the Timelapse page"></div>
@@ -3437,7 +3791,8 @@ function makeAcqPanel() {
               stat: q(".pstat"), note: q(".pnote"), holdUntil: 0,
               rates: [...el.querySelectorAll(".q-rate")], every: q(".q-every"),
               tag: q(".q-tag"), tlstop: q(".q-tlstop"), rec: q(".q-rec"),
-              recinfo: q(".q-recinfo"), tl: q(".q-tl"), arch: q(".q-arch") };
+              recinfo: q(".q-recinfo"), tl: q(".q-tl"), arch: q(".q-arch"),
+              base: q(".q-base"), recline: q(".q-recline") };
   p.line = (msg, isErr, hold) => {
     if (!hold && Date.now() < p.holdUntil) return;
     p.stat.textContent = msg || "";
@@ -3455,6 +3810,16 @@ function makeAcqPanel() {
   });
   p.tlstop.onclick = acqTimelapseStop;
   p.rec.onclick = acqRecord;
+  try { p.base.value = localStorage.getItem(ACQ_BASE_KEY) || ""; } catch (e) { }
+  p.base.addEventListener("input", () => {
+    try { localStorage.setItem(ACQ_BASE_KEY, p.base.value.trim()); } catch (e) { }
+    acqPoll.kick();                // the line under it says where Record will go
+  });
+  p.base.addEventListener("keydown", ev => {
+    if (ev.key !== "Enter") return;
+    ev.preventDefault();
+    if (!(acq.a && acq.a.phase === "recording")) acqRecord();
+  });
   const openPage = () => openFull("timelapse", TIMELAPSE_URL);
   q(".q-open").onclick = openPage;
   p.arch.onclick = openPage;
@@ -3474,7 +3839,7 @@ function makeAcqPanel() {
 function setAcqEnabled(on) {
   const p = acq.card;
   if (!p) return;
-  for (const b of [...p.rates, p.every, p.tag, p.tlstop, p.rec]) {
+  for (const b of [...p.rates, p.every, p.tag, p.tlstop, p.rec, p.base]) {
     if (!b.dataset.busy) b.disabled = !on;
   }
 }
@@ -3518,7 +3883,51 @@ async function acqTimelapseStop() {
   acqPoll.kick();
 }
 
+async function acqNamedRecord() {
+  const p = acq.card, a = acq.a;
+  if (!p || !a) return;
+  if (a.phase === "finalizing") { p.line("still finalizing the last recording: a moment", false, true); return; }
+  const recording = a.phase === "recording";
+  const base = p.base.value.trim();
+  if (!recording && !base) {
+    p.line("type a base name first (e.g. krypton)", true, true);
+    p.base.focus();
+    return;
+  }
+  p.rec.disabled = true;
+  p.rec.dataset.busy = "1";
+  let r;
+  if (recording) {
+    r = await request(`${ACQ_API}/stop`);
+    if (r.ok) p.line(`stopped ${r.j.run.rel}: finalizing the files`, false, true);
+  } else {
+    // The scope records at what its card shows (rate, record length); the
+    // card's own Start is not involved. Unreadable: the server's last.
+    const body = { base };
+    if (scope && scope.rate) {
+      const rate = Number(scope.rate.value.trim()), bits = Number(scope.bits.value.trim());
+      if (rate > 0 && Number.isInteger(bits) && bits >= 2 && bits <= 25) body.scope = { rate, bits };
+    }
+    r = await request(`${ACQ_API}/start`, body);
+    if (r.ok) {
+      const run = r.j.run, sc = run.scope || {};
+      const what = [plural(Object.keys(run.cameras || {}).length, "camera")];
+      if (sc.started) what.push(`scope ${(sc.channels || []).join(", ")}`);
+      const bits = [`recording ${what.join(" + ")} → ${run.rel}`];
+      const sk = Object.entries(run.skipped || {});
+      if (sk.length) bits.push("not recording: " + sk.map(([k, v]) => `${k} (${v})`).join("; "));
+      p.line(bits.join(" · "), sk.length > 0, true);
+    }
+  }
+  delete p.rec.dataset.busy;
+  p.rec.disabled = !acq.up;
+  if (!r.ok) p.line(`record: ${errOf(r)}`, true, true);
+  acqPoll.kick();
+  refresh();                       // tiles show REC at once
+}
+
 async function acqRecord() {
+  if (acq.named) return acqNamedRecord();
   const p = acq.card, rec = acq.s && acq.s.record;
   if (!p || !rec) return;
   p.rec.disabled = true;
@@ -3548,9 +3957,90 @@ async function acqRecord() {
   refresh();                       // tiles show REC at once
 }
 
+function paintAcqNamed() {
+  const p = acq.card, a = acq.a;
+  if (!p || !a) return;
+  const run = a.run, phase = a.phase;
+  const on = phase === "recording", fin = phase === "finalizing";
+  p.base.hidden = false;
+  p.el.classList.toggle("recording", on);
+  p.rec.classList.toggle("warn", on);
+  if (!p.base.dataset.busy) p.base.disabled = on || fin || !acq.up;
+  if (!p.rec.dataset.busy) p.rec.disabled = fin || !acq.up;
+  if (on) {
+    const el = (run.elapsed_s || 0) + (Date.now() - acq.polledAt) / 1000;
+    p.rec.innerHTML = `&#9632; stop &middot; ${fmtClock(el)}`;
+    p.rec.title = `stop recording ${run.rel}`;
+  } else if (fin) {
+    p.rec.innerHTML = "finalizing&hellip;";
+    p.rec.title = "the camera files are being finalized and the scope is finishing its last record";
+  } else {
+    p.rec.innerHTML = "&#9679; record all";
+    p.rec.title = "record every camera and the scope's enabled channels into the folder below";
+  }
+  const others = ((acq.s && acq.s.record && acq.s.record.others) || []).length;
+  p.recinfo.textContent = others ? `${others} other recording${others === 1 ? "" : "s"}` : "";
+  let bits = [], cls = "";
+  const tips = [];
+  if (run && (on || fin)) {
+    const cams = Object.values(run.cameras || {}), sc = run.scope || {};
+    bits.push(`${on ? "REC" : "finalizing"} ${run.rel}`);
+    bits.push(plural(cams.length, "camera"));
+    if (fin) {
+      const enc = cams.filter(c => c.rec_state && c.rec_state !== "idle").length;
+      if (enc) bits.push(`${enc} encoding`);
+    }
+    if (sc.started) {
+      const left = sc.record_left_s != null ? ` (${fmtSec(sc.record_left_s)} left)` : "";
+      bits.push(`scope ${(sc.channels || []).join(", ")}: ${plural(sc.files || 0, "file")}`
+                + (sc.finishing ? `, finishing its record${left}` : ""));
+    }
+    cls = on ? "on" : "";
+    tips.push(run.folder || "");
+  } else {
+    if (run && phase === "done") {
+      bits.push(`saved ${run.rel}: ${plural(run.n_files || 0, "file")}, ${fmtBytes(run.bytes)}`);
+      tips.push(run.folder || "");
+    }
+    const nx = a.next;
+    if (nx && nx.rel) bits.push(`next → ${nx.rel}`);
+    else if (nx && nx.error) { bits.push(nx.error); cls = "err"; }
+    else bits.push(`into ${a.today}/<base name>/1, 2, …`);
+    // What the scope will record at: its card's settings. A long record is
+    // what Stop waits for, so say how long one is.
+    if (!run || phase === "done") {
+      const rate = scope && scope.rate ? Number(scope.rate.value) : NaN;
+      const nb = scope && scope.bits ? Number(scope.bits.value) : NaN;
+      if (rate > 0 && Number.isInteger(nb)) bits.push(`scope ${fmtRateHz(rate)}, ${fmtSec(2 ** nb / rate)} records`);
+    }
+    if (!run) tips.push(a.root || "");
+  }
+  if (run) {
+    const sk = Object.entries(run.skipped || {});
+    if (sk.length) {
+      bits.push("not recording: " + sk.map(([k]) => k).join(", "));
+      tips.push(...sk.map(([k, v]) => `${k}: ${v}`));
+      if (cls !== "err") cls = "warn";
+    }
+    if ((run.warnings || []).length) {
+      tips.push(...run.warnings);
+      if (cls !== "err") cls = "warn";
+    }
+  }
+  p.recline.textContent = bits.join(" · ");
+  p.recline.className = "qline q-recline " + cls;
+  p.recline.title = tips.filter(Boolean).join("\n");
+}
+
 function paintAcqRec() {
+  if (acq.named) return paintAcqNamed();
   const p = acq.card, rec = acq.s && acq.s.record;
   if (!p || !rec) return;
+  p.base.hidden = acq.named === false;
+  if (acq.named === false) {
+    p.recline.textContent = "record all into <day>/<base name>/N, with the scope: after a panel restart";
+    p.recline.className = "qline q-recline";
+  }
   const on = !!rec.running;
   p.el.classList.toggle("recording", on);
   p.rec.classList.toggle("warn", on);
@@ -3625,7 +4115,8 @@ function paintAcq() {
   }
   p.arch.textContent = txt;
   p.arch.className = "qline q-arch " + cls;
-  p.dot.className = "dot " + (rec.running ? "rec" : cls === "err" ? "warn" : a.running && a.enabled ? "" : "off");
+  const named = acq.a && acq.a.phase === "recording";
+  p.dot.className = "dot " + (rec.running || named ? "rec" : cls === "err" ? "warn" : a.running && a.enabled ? "" : "off");
 }
 
 const acqPoll = pollLoop(async stale => {
@@ -3639,6 +4130,12 @@ const acqPoll = pollLoop(async stale => {
   } else if (r.ok && r.j && r.j.archive) {
     acq.up = true;
     acq.s = r.j;
+    // Record all into a named folder (acquire.py); ?base says where it goes.
+    const base = acq.card ? acq.card.base.value.trim() : "";
+    const ra = await getJSON(`${ACQ_API}/status` + (base ? `?base=${encodeURIComponent(base)}` : ""));
+    if (stale()) return 0;
+    if (ra.status === 404) acq.named = false;
+    else if (ra.ok && ra.j && ra.j.phase) { acq.named = true; acq.a = ra.j; }
     acq.polledAt = Date.now();
     setAcqEnabled(true);
   } else {
@@ -3652,7 +4149,9 @@ const acqPoll = pollLoop(async stale => {
 function startAcqPoll() {
   acqPoll.start();
   // The record button's clock runs between polls.
-  if (!acq.tick) acq.tick = setInterval(() => { if (acq.s && acq.s.record && acq.s.record.running) paintAcqRec(); }, 1000);
+  if (!acq.tick) acq.tick = setInterval(() => {
+    if ((acq.s && acq.s.record && acq.s.record.running) || (acq.a && acq.a.phase === "recording")) paintAcqRec();
+  }, 1000);
 }
 function stopAcqPoll() {
   acqPoll.stop();
@@ -3675,6 +4174,8 @@ makeRigolPanel(1);
 makeWfgLaserCard();
 makeScopePanel();
 makeChopperPanel();              // no time plot, so the plot column stays unbroken
+makeTiptiltPanel();              // the tip-tilt pickoff QPD: where the IR points
+makeImgQpdPanel();               // the imaging beam's QPD (K-Cube 69254669), green
 makePressureCard();
 makeSlowPanels();
 new ResizeObserver(() => paintSparks()).observe(panelsEl);   // plots follow the column
@@ -3685,3 +4186,11 @@ setChopperEnabled(false, "waiting for the chopper");
 if (pref.sideShut) setSideShut(true);
 relayoutAll();
 refresh();
+// Viewed from another machine: once the extra stream ports answer, move any
+// stream that started before they did onto its own port.
+findStreamPorts().then(moved => {
+  if (!moved) return;
+  for (const t of tiles.values()) {
+    if (t.streaming) { t.streaming = false; syncStream(t); }
+  }
+});

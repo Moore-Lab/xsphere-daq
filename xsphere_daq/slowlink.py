@@ -24,8 +24,10 @@ pressure pinned by the coldest wall when that wall is below the dew point.
 
 from __future__ import annotations
 
+import collections
 import json
 import math
+import os
 import threading
 import time
 import urllib.error
@@ -40,6 +42,25 @@ DEFAULT_URL = "http://xbox-pi:8088"
 STALE_SNAPSHOT_S = 10.0
 # An unreachable Pi costs a 3 s timeout per fetch: try again at most this often.
 FAILED_CACHE_S = 3.0
+
+# The chamber's own gauge, Setra 225 #4 ("chamber new" in Grafana). The Pi publishes it only as a raw MQTT
+# topic, not as a register, so the link builds one: CHAMBER_ID, true mbar = raw x the gauge's calibration
+# (cell_conditions.json gauges.setra4_true_per_raw), with freshness and a 60 s mean like the Pi's registers.
+# Setra #1 (p_xe_cube) sits on Cross A and reads the gas-handling lines whenever the chamber valve is shut;
+# Lucas 2026-11-25 16:5x: the burst check should read the chamber gauge instead (experiment.json saturation).
+CHAMBER_TOPIC = "xsphere/sensors/pressure/ghs/setra/4"
+CHAMBER_ID = "p_chamber_setra4"
+CHAMBER_STALE_S = 30.0
+_SETRA4_DEFAULT = 1.03455
+
+
+def _setra4_true_per_raw() -> float:
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cell_conditions.json"),
+                  encoding="utf-8") as fh:
+            return float(json.load(fh)["gauges"]["setra4_true_per_raw"])
+    except Exception:  # noqa: BLE001
+        return _SETRA4_DEFAULT
 
 
 class SlowLink:
@@ -85,6 +106,30 @@ class HttpSlowLink(SlowLink):
         self._lock = threading.Lock()
         self._cache: Optional[dict] = None
         self._cache_at = 0.0
+        self._k4 = _setra4_true_per_raw()
+        self._p4_hist: "collections.deque" = collections.deque()
+
+    def _chamber_state(self, raw: dict, now_pi, stale: bool) -> Optional[dict]:
+        """The chamber gauge as a register (see CHAMBER_ID), or None when the Pi has no reading of it."""
+        e = raw.get(CHAMBER_TOPIC) or {}
+        v = (e.get("payload") or {}).get("value") if isinstance(e, dict) else None
+        ts = e.get("ts") if isinstance(e, dict) else None
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not isinstance(ts, (int, float))                 or not math.isfinite(v):
+            return None
+        true = float(v) * self._k4
+        h = self._p4_hist
+        if not h or ts > h[-1][0]:
+            h.append((float(ts), true))
+        while h and h[0][0] < ts - 60.0:
+            h.popleft()
+        age = (float(now_pi) - float(ts)) if isinstance(now_pi, (int, float)) else None
+        fresh = (not stale) and age is not None and age < CHAMBER_STALE_S
+        return {"id": CHAMBER_ID, "value": round(true, 3), "unit": "mbar", "group": "pressure",
+                "kind": "analog", "source": CHAMBER_TOPIC, "derived": True,
+                "label": f"Chamber pressure (Setra 225 #4, true = raw x {self._k4:g})",
+                "freshness": "fresh" if fresh else "stale",
+                "age_s": None if age is None else round(age, 3), "ts": ts,
+                "avg": {"avg_60s": sum(x for _, x in h) / len(h)}}
 
     def _fetch(self) -> dict:
         req = urllib.request.Request(self.url + "/api/state",
@@ -118,9 +163,13 @@ class HttpSlowLink(SlowLink):
         # only there — whether turbo control is allowed at all, when a lock
         # was set — and the dashboard's slow-control cards (slowpanel.py) need
         # them; everything else reads "states".
+        raw = body.get("state") or {}
+        ch = self._chamber_state(raw, now_pi, bool(err))
+        if ch is not None:
+            states = {**states, CHAMBER_ID: ch}
         return {"ok": not err, "error": err,
                 "age_s": None if age is None else round(float(age), 2),
-                "states": states, "raw": body.get("state") or {}}
+                "states": states, "raw": raw}
 
     def snapshot(self) -> dict:
         with self._lock:
@@ -274,6 +323,7 @@ class SimSlowLink(SlowLink):
                 "gradient_dv": st(self.dv, "K", "ΔT vertical setpoint (bottom − top)"),
                 "gradient_dl": st(self.dl, "K", "ΔT longitudinal setpoint (nozzle − top)"),
                 "p_xe_cube": st(round(self._pressure(), 2), "mbar", "Xe cube pressure (sim)"),
+                CHAMBER_ID: st(round(self._pressure(), 2), "mbar", "Chamber pressure (sim Setra #4)"),
                 "dt_vertical_meas": st(round(self.pv["bottom"] - self.pv["top"], 3), "K"),
                 "dt_longitudinal_meas": st(round(self.pv["nozzle"] - self.pv["top"], 3), "K"),
                 "interlocks_ok": st(True), "pv_interlock_tripped": st(False),

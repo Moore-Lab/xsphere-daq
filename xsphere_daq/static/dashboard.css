@@ -398,6 +398,8 @@ body.stale #stage { opacity:.7; }
 .lz-mamp, .lz-mhz { flex:1 1 auto; width:0; min-width:3.2em; }
 .lz-mgo, .lz-mstop { flex:0 0 auto; }
 .lz-mgo.on { background:#7a5a10; border-color:#fb3; color:#fff; }
+/* The IR waveplate (static/waveplate.js): the IR alone, under the current that sets both beams. */
+.lz-wpbox { padding:5px 9px 4px; border-top:1px solid #262626; margin-top:4px; }
 
 /* ------------------------------------------------- acquire (all cameras) -- */
 /* Timelapse all, record all, and the archive in one line. */
@@ -407,6 +409,9 @@ body.stale #stage { opacity:.7; }
 .qrow { display:flex; gap:4px; align-items:center; flex-wrap:wrap; min-width:0; }
 .qrow .q-every { width:4.5em; }
 .qrow .q-tag { flex:1 1 auto; width:0; min-width:6em; }
+.qrow .q-base { flex:1 1 auto; width:0; min-width:6em; }
+.q-recline.warn { color:#fb3; }
+.q-recline.err { color:#c77; }
 .qrow .q-tlstop { margin-left:auto; }
 .qrow .q-recinfo { color:#c99; font-size:11px; overflow:hidden; text-overflow:ellipsis;
                    white-space:nowrap; min-width:0; }
@@ -439,3 +444,8 @@ body.stale #stage { opacity:.7; }
   .trow.tplot { flex-wrap:wrap; }
   .trow.tplot canvas.plot { flex-basis:100%; width:100%; }
 }
+
+/* Tip-tilt card: the pickoff QPD's pointing (qpdplot.js) and each axis's drive. */
+.panel .tt-qpd { display: block; width: 100%; height: 200px; margin: 4px 0 2px; }
+.panel .tt-axes { color: #bbb; font-size: 12px; white-space: nowrap; overflow: hidden;
+                  text-overflow: ellipsis; margin: 2px 0; }

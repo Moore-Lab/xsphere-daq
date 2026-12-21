@@ -32,10 +32,11 @@ const SCOPE_URL = ROOT + "/scope/";                   // mounted PicoScope 4824A
 const DASH_URL = ROOT + "/static/dashboard.html";     // every camera + generator
 const RUNS_URL = ROOT + "/experiment/";              // run lists: plan, approve, run
 const CHOPPER_URL = ROOT + "/chopper/";               // mounted MC2000B optical chopper
-const LASER_URL = ROOT + "/laser/";                   // Mephisto pump current (DG822 #2)
+const LASER_URL = ROOT + "/laserpower/";              // laser power: DG1022Z current (green + IR) + IR waveplate
 const WFG_URL = ROOT + "/wfg/";                       // Rigol DG1022Z: arbitrary waveforms
 const KCUBE_URL = ROOT + "/kcube/";                   // Thorlabs KPA101 K-Cubes (QPD aligners)
 const TIMELAPSE_URL = ROOT + "/static/timelapse.html"; // archive, timelapse all, record all
+const TIPTILT_URL = ROOT + "/tiptilt/";               // KC1-PZ tip-tilt: MDT693A + generators + QPD
 const POLL_MS = 2000;
 const RAIL_KEY = "xsphere.rail.collapsed";
 
@@ -65,6 +66,44 @@ function status(msg, isErr) {
   $("status").classList.toggle("err", !!isErr);
 }
 const camUrl = name => `${CAM_BASE}/cam/${encodeURIComponent(name)}`;
+// Each camera stream holds one of the browser's six connections to a host, so
+// on this PC every stream gets a .localhost host name of its own, and from
+// another machine a port of its own when the panel serves extra ones (the
+// dashboard's streamUrl and findStreamPorts explain it; the two must agree).
+const STREAM_SHARD = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+let streamPorts = [];
+const streamSlot = new Map();
+function streamUrl(name) {
+  if (STREAM_SHARD) {
+    const label = String(name).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "cam";
+    return `${location.protocol}//${label}.localhost${location.port ? ":" + location.port : ""}${camUrl(name)}/stream`;
+  }
+  if (!streamPorts.length) return `${camUrl(name)}/stream`;
+  if (!streamSlot.has(name)) streamSlot.set(name, streamSlot.size);
+  const p = streamPorts[streamSlot.get(name) % streamPorts.length];
+  return `${location.protocol}//${location.hostname}:${p}${camUrl(name)}/stream`;
+}
+async function findStreamPorts() {
+  if (STREAM_SHARD) return false;
+  let ports = [];
+  try {
+    const r = await fetch(`${ROOT}/streamports`, { cache: "no-store" });
+    if (r.ok) ports = ((await r.json()) || {}).ports || [];
+  } catch (e) { return false; }
+  if (!ports.length) return false;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 2500);
+  try {
+    await fetch(`${location.protocol}//${location.hostname}:${ports[0]}${ROOT}/streamports`,
+                { mode: "no-cors", cache: "no-store", signal: ctl.signal });
+    streamPorts = ports;
+    return true;
+  } catch (e) {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function livePopup(id) {
   const w = popups.get(id);
@@ -432,7 +471,7 @@ function makeCard(name) {
     open: root.querySelector(".open"),
     popBtn: root.querySelector(".pop"),
     ok: null,               // unknown -> first update always redraws
-    streamUrl: camUrl(name) + "/stream",
+    streamUrl: streamUrl(name),
     errUntil: 0,
   };
   card.conn.onclick = async () => {
@@ -1203,16 +1242,33 @@ addEntry({ id: "runs", kind: "runs", group: "Subsystems",
 // visual order. The glyph is a half-filled disc, a blade half across a beam.
 addEntry({ id: "chopper", kind: "chopper", group: "Subsystems",
            label: "Chopper MC2000B", url: CHOPPER_URL, icon: "&#9680;" });
-// The laser's pump current, on the second DG822. Its own entry rather than a
-// page inside the Rigol tab: that tab is one generator's session, and this is
-// a different instrument with laser-shaped controls. The second generator's
-// ordinary DG822 page lives under it at /laser/generator.
+// The laser's power, both knobs (xsphere_daq/laserpower.py, since 2026-11-21):
+// the pump current on the DG1022Z's CH1 into MOD IN (green and IR together)
+// and the IR waveplate before the PBS (IR alone). It replaced the old /laser
+// page of the DG822 that drove the laser until 11-03 (still mounted, unlisted).
 addEntry({ id: "laser", kind: "laser", group: "Subsystems",
            label: "Laser power", url: LASER_URL, icon: "&#9788;" });
 // The DG1022Z: DC, sine, Dirac combs and band-limited noise. The same CH1 the
 // laser card drives, seen as volts and waveforms rather than amps.
 addEntry({ id: "wfg", kind: "wfg", group: "Subsystems",
            label: "Waveforms DG1022Z", url: WFG_URL, icon: "&#8767;" });
+// Band-limited noise for both AWGs (xsphere_daq/awgnoise.py, 2026-12-03):
+// build, preview and upload to the DG1022Z or the X/Y DG822. Under the
+// waveform tab, where Lucas asked for it; that is past Alt+9, so no learnt
+// shortcut moves. The glyph is "almost equal", two wavy strokes.
+const awgEntry = addEntry({ id: "awgnoise", kind: "awgnoise", group: "Subsystems",
+                            label: "AWG noise", url: ROOT + "/awgnoise/", icon: "&#8776;" });
+// This file is read from disk per request, so it reaches a panel started before
+// /awgnoise existed: there the entry would open a bare "Not Found". Drop it
+// until that panel is restarted.
+fetch(ROOT + "/awgnoise/", { cache: "no-store" }).then(r => {
+  if (r.status !== 404) return;
+  if (activeId === "awgnoise") activate("home");
+  awgEntry.el.remove();
+  awgEntry.pane.remove();
+  entries.delete("awgnoise");
+  paintRail();
+}).catch(() => {});
 // The KPA101 K-Cubes, one card per quadrant diode. Last, so no learnt Alt+digit
 // moves. The glyph is a circled plus: a detector cut into four quadrants.
 addEntry({ id: "kcube", kind: "kcube", group: "Subsystems",
@@ -1222,6 +1278,36 @@ addEntry({ id: "kcube", kind: "kcube", group: "Subsystems",
 // last, so no learnt Alt+digit moves. The glyph is the timelapse pill's clock.
 addEntry({ id: "timelapse", kind: "timelapse", group: "Subsystems",
            label: "Timelapse & archive", url: TIMELAPSE_URL, icon: "&#9716;" });
+// The tip-tilt mirror (KC1-PZ on the MDT693A): DC levels, sines and offsets on
+// X/Y (DG822) and Z (DG1022Z CH2), and the pickoff QPD's pointing. Last, so no
+// learnt Alt+digit moves. The glyph is a target: where the beam points.
+// Since 2026-11-24 the same tab carries the lens Z stage (xsphere_daq/lens.py).
+addEntry({ id: "tiptilt", kind: "tiptilt", group: "Subsystems",
+           label: "Tip-tilt & lens", url: TIPTILT_URL, icon: "&#8982;" });
+// The tip-tilt's instruments, each as a bare front panel: the second DG822
+// (X/Y modulation) and the MDT693A piezo controller (the DC levels).
+addEntry({ id: "rigol2", kind: "rigol2", group: "Subsystems",
+           label: "Rigol DG822 #2", url: ROOT + "/rigol2/", icon: "&#8767;" });
+addEntry({ id: "piezo", kind: "piezo", group: "Subsystems",
+           label: "Piezo MDT693A", url: ROOT + "/piezo/", icon: "&#8645;" });
+// The waveplate's K-Cube as a bare front panel (KDC101 + PRM1-Z8), under the
+// Laser power tab that uses it. The glyph is a clockwise arrow: a rotation stage.
+addEntry({ id: "kdc101", kind: "kdc101", group: "Subsystems",
+           label: "Waveplate KDC101", url: ROOT + "/laserpower/waveplate/", icon: "&#8635;" });
+// Instrument On / Off (xsphere_daq/instrument.py, 2026-12-20): sign in, turn
+// the instrument on or off, tick what the AI may use on the DAQ and on slow
+// control. Last, so no learnt Alt+digit moves. The glyph is the power symbol.
+// A panel started before /instrument existed drops the entry (as AWG noise).
+const instEntry = addEntry({ id: "instrument", kind: "instrument", group: "Subsystems",
+                             label: "Instrument On/Off", url: ROOT + "/instrument/", icon: "&#9211;" });
+fetch(ROOT + "/instrument/api/state", { cache: "no-store" }).then(r => {
+  if (r.status !== 404) return;
+  if (activeId === "instrument") activate("home");
+  instEntry.el.remove();
+  instEntry.pane.remove();
+  entries.delete("instrument");
+  paintRail();
+}).catch(() => {});
 
 // Gas handling on its P&ID (xsphere_daq/gasnet/web.py, 2026-12-20): every
 // register on the netlist's drawing, hand valves set by clicking, what-ifs from
@@ -1236,6 +1322,40 @@ fetch(ROOT + "/gasnet/api/presets", { cache: "no-store" }).then(r => {
   gasEntry.el.remove();
   gasEntry.pane.remove();
   entries.delete("gasnet");
+  paintRail();
+}).catch(() => {});
+
+// The cryostat's thermal model on its CAD (xsphere_daq/thermal/web.py,
+// 2026-12-20): every cold part painted with the model's temperatures, the RTDs
+// and heaters on it, the model kept beside the rig against the RTDs, the trap,
+// where the walls settle, what-ifs, setpoint controls (through /slow, signed-in
+// people only) and a Demo of the model. Last, so no learnt Alt+digit moves. The
+// glyph is the Kelvin sign. A panel started before /thermal existed drops the
+// entry (as AWG noise).
+const thermEntry = addEntry({ id: "thermal", kind: "thermal", group: "Subsystems",
+                              label: "Thermal", url: ROOT + "/thermal/", icon: "&#8490;" });
+fetch(ROOT + "/thermal/api/presets", { cache: "no-store" }).then(r => {
+  if (r.status !== 404) return;
+  if (activeId === "thermal") activate("home");
+  thermEntry.el.remove();
+  thermEntry.pane.remove();
+  entries.delete("thermal");
+  paintRail();
+}).catch(() => {});
+
+// The SRS RGA200 residual gas analyzer (srs-rga, 2026-12-20): scans, trends, the
+// ionizer and multiplier behind the vac_ghs interlock, stored parameters, peak
+// tuning and a terminal. Last, so no learnt Alt+digit moves. The glyph is a
+// square of bars: a spectrum. A panel started before /rga existed drops the entry
+// (as AWG noise); --rga off still serves a page there that says so.
+const rgaEntry = addEntry({ id: "rga", kind: "rga", group: "Subsystems",
+                            label: "RGA200", url: ROOT + "/rga/", icon: "&#9636;" });
+fetch(ROOT + "/rga/", { cache: "no-store" }).then(r => {
+  if (r.status !== 404) return;
+  if (activeId === "rga") activate("home");
+  rgaEntry.el.remove();
+  rgaEntry.pane.remove();
+  entries.delete("rga");
   paintRail();
 }).catch(() => {});
 
@@ -1258,3 +1378,13 @@ if (!initial || !activate(initial)) {
 }
 refresh();
 setInterval(refresh, POLL_MS);
+// From another machine: once the extra stream ports answer, move the Home
+// grid's streams onto them (a card made earlier kept the page's port).
+findStreamPorts().then(moved => {
+  if (!moved) return;
+  for (const [name, c] of Object.entries(cards)) {
+    c.streamUrl = streamUrl(name);
+    const img = c.slot.querySelector("img");
+    if (img && img.getAttribute("src")) img.src = c.streamUrl + "?e=" + Date.now();
+  }
+});

@@ -15,12 +15,14 @@
   <button id="railtoggle" class="icon" title="collapse the sidebar"
           aria-label="collapse the sidebar">&#9776;</button>
   <b>xsphere-daq</b>
-  <span class="sub">fast control</span>
   <span id="rec" class="recpill" hidden>
     <span class="reclabel"></span>
     <button id="stopall" class="warn tiny" title="stop every running recording">stop all</button>
   </span>
   <span id="status" class="status"></span>
+  <!-- Who holds the experiment's controls, the AI or the operator
+       (xsphere_daq/controls.py): rendered by controls.js, on every tab. -->
+  <span data-controls></span>
 </header>
 
 <div id="body">
@@ -101,5 +103,6 @@
 
 <div id="toast"></div>
 <script src="static/shell.js"></script>
+<script src="static/controls.js" defer></script>
 </body>
 </html>

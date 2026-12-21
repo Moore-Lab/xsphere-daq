@@ -301,10 +301,12 @@ def validate(plan, rig) -> dict:
             have = (states.get(sid) or {}).get("value")
             if have != want:
                 err(None, f"slow control {sid} is {have!r}; run lists need {want!r}")
-    cap = float((cfg.get("bench") or {}).get("budget_s", 30))
+    from .bench import default_budget_s
+    cap = default_budget_s(cfg.get("bench") or {})
     if nebulize_total > cap + 1e-9:
         err(None, f"this run list nebulizes {nebulize_total:g} s in total; the most one may "
-                  f"is {cap:g} s (experiment.json -> bench.budget_s), because nebulizing "
+                  f"is {cap:g} s (experiment.json -> bench: the default AI-access "
+                  f"budget), because nebulizing "
                   f"long enough puts xenon on the walls")
     elif nebulize_total > 0:
         warn(None, f"nebulizes {nebulize_total:g} s in total. Each nebulizing shot runs only "
@@ -403,6 +405,9 @@ class Runner:
         self.handover_until = 0.0
         self.handover_by = ""
         self.bench = None                             # set by experiment.create_app
+        # Instrument On/Off (instrument.py): when set, a callable returning
+        # (allowed, why); with the instrument off a hand-over approves nothing.
+        self.handover_gate = None
 
     # -- hand-over --------------------------------------------------------
     def handover(self) -> dict:
@@ -449,7 +454,11 @@ class Runner:
         self._event(run, f"submitted by {source} ({len(run['steps'])} steps, "
                          f"at least {v['estimate_s'] / 60:.1f} min)")
         if source == "ai" and self.handover()["active"]:
-            self.approve(run["id"], by=f"hand-over ({self.handover_by})")
+            ok, why = self.handover_gate() if self.handover_gate else (True, "")
+            if ok:
+                self.approve(run["id"], by=f"hand-over ({self.handover_by})")
+            else:
+                self._event(run, f"not approved by the hand-over: {why}")
         return run
 
     def approve(self, run_id: str, by: str = "operator") -> dict:

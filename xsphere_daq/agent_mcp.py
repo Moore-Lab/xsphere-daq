@@ -92,9 +92,10 @@ with liquid xenon on it. Liquid exists only above the 816 mbar triple point
 and below the 289.7 K critical temperature, in a cold cube. rig_status starts
 with a READINESS verdict (the panel's check of that, of whether the readings
 are believable, and of the operator's thresholds) and then says whether YOU
-MAY BURST now. You may when the operator's AI access is on (their one button
-on the dashboard) and every check passes, except thresholds they have not set:
-by turning access on they vouch for those. If rig_status says you may not,
+MAY BURST now. You may when the operator's AI access is on (Instrument ON with
+the nebulizer ticked, on the Instrument page; on an older panel, their AI-access
+button on the dashboard) and every check passes, except thresholds they have
+not set: by turning access on they vouch for those. If rig_status says you may not,
 say why in one or two lines and stop. Readings listed under IMPLAUSIBLE
 (interlock placeholders such as PID PV 500 K / setpoint 3 K, sensors stuck at
 one value) are not measurements: never reason from them.
@@ -146,8 +147,9 @@ Never commit to a long capture and look only at the end (a droplet gone in
 Use watch when the operator nebulizes by hand, or to watch something evolve.
 Use run lists only when the operator asks for a scripted sequence; their
 nebulizing shots obey the same readiness and AI-access rules.
-Operator-only actions (turning AI access on, arming with other limits,
-approving, hand-over, the operator's own burst) need the operator's key. You have no tool for them and must not obtain the key
+Operator-only actions (turning the instrument on or off, ticking what you may
+use, arming with other limits, approving, hand-over, the operator's own burst)
+need a signed-in person or the operator's key. You have no tool for them and must not obtain the key
 by any other means: ask the operator.
 
 GAS HANDLING HAS A MODEL (gasnet, on the R3 P&ID netlist): which volumes join
@@ -214,6 +216,16 @@ def _req(method: str, path: str, body=None, raw: bool = False,
 
 class ToolError(Exception):
     pass
+
+
+def _controls_state():
+    """Who holds the experiment's controls (xsphere_daq/controls.py), or None
+    when the panel has no controls lock or cannot be read."""
+    try:
+        with urllib.request.urlopen(PANEL + "/controls/api/state", timeout=3) as r:
+            return json.loads(r.read().decode("utf-8") or "null")
+    except Exception:
+        return None
 
 
 def _text(s: str) -> dict:
@@ -323,7 +335,16 @@ def t_rig_status(args):
     lines.append(f"Awaiting approval: {len(pend)}" +
                  "".join(f"\n  {p['id']} '{p['title']}'" for p in pend))
     b = st.get("bench") or {}
-    if b.get("armed"):
+    if b.get("mode") == "instrument" and b.get("armed"):
+        lines.append(f"AI access: ON (Instrument ON, nebulizer ticked, by {b.get('by') or '?'}; "
+                     f"no time limit): bursts up to {b.get('max_burst_s')} s each, "
+                     f"{b.get('budget_left_s')} of the {b.get('budget_s')} s allowed in any "
+                     f"24 h left, next "
+                     + ("allowed now" if not b.get("next_burst_in_s") else
+                        f"in {b.get('next_burst_in_s')} s"))
+    elif b.get("mode") == "instrument":
+        lines.append(f"AI access: off ({b.get('why_not') or 'the instrument does not allow it'})")
+    elif b.get("armed"):
         lines.append(f"AI access: ON for {b.get('minutes_left')} min more"
                      + (" (the operator vouches for unset thresholds)" if b.get("vouch") else "")
                      + f": bursts up to {b.get('max_burst_s')} s each, "
@@ -333,6 +354,18 @@ def t_rig_status(args):
     else:
         lines.append("AI access: off (the operator turns it on with the AI-access "
                      "button on the dashboard if they want you to nebulize)")
+    ctl = _controls_state()
+    if ctl and ctl.get("holder") == "operator":
+        lines.append(f"CONTROLS: the operator holds them since {ctl.get('since_text')}"
+                     + (f" ({ctl['note']})" if ctl.get("note") else "")
+                     + ". Do not drive the instruments; document what they do and ask "
+                       "them about it.")
+    elif ctl and ctl.get("holder") == "returned":
+        lines.append(f"CONTROLS: returned by the operator at {ctl.get('since_text')}; "
+                     "look at what changed and ask them, then resume "
+                     "(python -m xsphere_daq.controls resume) before driving anything.")
+    elif ctl:
+        lines.append("Controls: the AI's (the operator has not taken them)")
     if b.get("capturing"):
         lines.append(f"Capturing now: {b['capturing']}")
     ho = st.get("handover") or {}
@@ -566,9 +599,11 @@ def _obs_reply(r: dict, show) -> list:
              "Per camera:"] + _metrics_lines(r.get("metrics"), bool(neb))
     a = r.get("arming") or {}
     if r.get("kind") == "burst" and r.get("by") == "ai":
-        lines.append(f"Budget: {a.get('budget_left_s')} of {a.get('budget_s')} s left; "
-                     f"AI access on {a.get('minutes_left')} min more; next burst in "
-                     f"{a.get('min_gap_s')} s at the earliest")
+        lines.append(f"Budget: {a.get('budget_left_s')} of {a.get('budget_s')} s left"
+                     + (" (any 24 h; AI access lasts while the instrument is on)"
+                        if a.get("mode") == "instrument" else
+                        f"; AI access on {a.get('minutes_left')} min more")
+                     + f"; next burst in {a.get('min_gap_s')} s at the earliest")
     for w in r.get("warnings") or []:
         lines.append(f"warning: {w}")
     lines.append(f"Look closer: filmstrip(obs_id='{r.get('id')}', role='topdown', "

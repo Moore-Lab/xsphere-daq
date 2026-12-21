@@ -31,6 +31,26 @@ single process (one uvicorn, one browser window):
     /kcube       Thorlabs KPA101 K-Cube beam position aligners (kpa101.webapp),
                  one card per quadrant diode: sum/X/Y live, mode, loop and
                  output settings, the settings behind a per-cube lock
+    /tiptilt     the KC1-PZ tip-tilt mirror (xsphere_daq.tiptilt): MDT693A DC
+                 levels over serial, sines and offsets on X/Y from DG822
+                 DG8A253704064 and on Z from the DG1022Z's CH2, in piezo volts;
+                 and the IR pickoff QPD (K-Cube 69254645) as a pointing figure
+    /laserpower  the laser's power, both knobs (xsphere_daq.laserpower): the
+                 DG1022Z laser current on MOD IN (green + IR) and the IR
+                 waveplate, a PRM1-Z8 on KDC101 27006288 before a PBS (IR
+                 only); the cube's own front panel at /laserpower/waveplate
+    /awgnoise    band-limited white noise for the AWGs (xsphere_daq.awgnoise):
+                 build a flat band of lines with the most RMS a channel's window
+                 allows, preview it, and upload it (output left off) to the
+                 DG1022Z's CH1/CH2 or DG822 #2's CH1/CH2; each upload saved
+    /lens        the lens Z stage (xsphere_daq.lens; pololu-a4988): steppers on
+                 an Arduino Mega running lens_z, positions in mm from the MIN
+                 switch. API only; its controls are a card on the Tip-tilt tab
+    /rga         the SRS RGA200 residual gas analyzer (srsrga.webapp; srs-rga):
+                 analog and histogram scans, trends, single masses and mass
+                 lock, the ionizer and multiplier, degas, stored parameters,
+                 peak tuning and a raw terminal, behind a pressure interlock on
+                 vac_ghs (filament and degas < 1e-4 Torr, CDEM < 1e-5 Torr)
     /gasnet      the gas handling on its P&ID (xsphere_daq.gasnet.web): the
                  netlist drawn with every register on it (gauges, TIs, LN2
                  levels and solenoids, pneumatics, both turbos, heaters), the
@@ -38,6 +58,19 @@ single process (one uvicorn, one browser window):
                  against the valve states, what-ifs from the live state, and a
                  Demo mode running the gas model on its own clock. It writes
                  nothing to the rig, so neither the lock nor Instrument gates it
+    /thermal     the cryostat's thermal model on its CAD (xsphere_daq.thermal.web):
+                 every cold part painted with the model's temperatures, the RTDs
+                 and heaters on it, the model kept beside the rig (driven by the
+                 measured heater watts and tree) against the RTDs, the trap's
+                 temperature, where the walls settle and what-ifs for new
+                 setpoints, and a Demo of the model on its own clock. Its
+                 setpoint and XV3 controls post to /slow/api/set (signed-in
+                 people only); the app itself writes nothing to the rig
+    /controls    who holds the experiment's controls (xsphere_daq.controls):
+                 the AI, or the operator after pressing Controls in the shell's
+                 header. While the operator holds them, the AI's writes to the
+                 instruments are refused (409); `python -m xsphere_daq.controls
+                 watch` tells the AI sessions
 
 The shell keeps a tab bar across the top: Home, Analysis, and one tab per
 camera, created when that camera connects. Tabs hold their state (each is a
@@ -76,6 +109,7 @@ Run it::
     python -m xsphere_daq.panel zelux --chopper COM9   # name the chopper's port
     python -m xsphere_daq.panel sim --kcube sim        # two simulated KPA101s
     python -m xsphere_daq.panel zelux --kcube 69254645,69254669   # these K-Cubes
+    python -m xsphere_daq.panel sim --rga sim          # a simulated RGA200
     python -m xsphere_daq.panel zelux:32943 --roster cameras.json
 
 Cameras can be added and removed from the dashboard while the panel runs
@@ -138,6 +172,33 @@ if _CHOPPER not in sys.path:
 _KCUBE = os.path.join(_REPO, "thorlabs-kpa101")
 if _KCUBE not in sys.path:
     sys.path.insert(0, _KCUBE)
+
+# The Thorlabs MDT693A piezo controller behind the tip-tilt mirror is the same
+# arrangement at <repo>/thorlabs-mdt693a, package ``mdt693a``. Optional,
+# imported inside _tiptilt_app.
+_MDT = os.path.join(_REPO, "thorlabs-mdt693a")
+if _MDT not in sys.path:
+    sys.path.insert(0, _MDT)
+
+# The Thorlabs KDC101 K-Cube turning the IR waveplate (PRM1-Z8) is the same
+# arrangement at <repo>/thorlabs-kdc101, package ``kdc101``. Optional,
+# imported inside _laserpower_app.
+_KDC = os.path.join(_REPO, "thorlabs-kdc101")
+if _KDC not in sys.path:
+    sys.path.insert(0, _KDC)
+
+# The lens Z stage (two PK243M steppers on Pololu A4988 carriers, driven by an
+# Arduino Mega running the lens_z firmware) is the same arrangement at
+# <repo>/pololu-a4988, package ``a4988``. Optional, imported inside _lens_app.
+_A4988 = os.path.join(_REPO, "pololu-a4988")
+if _A4988 not in sys.path:
+    sys.path.insert(0, _A4988)
+
+# The SRS RGA200 residual gas analyzer is the same arrangement at <repo>/srs-rga,
+# package ``srsrga``. Optional, imported inside _rga_app.
+_RGA = os.path.join(_REPO, "srs-rga")
+if _RGA not in sys.path:
+    sys.path.insert(0, _RGA)
 
 from camera_dock import webapp  # noqa: E402  (after sys.path wiring)
 
@@ -223,13 +284,14 @@ def _rigol_app(spec: str):
             # laser's current input, and discovery order is not a promise. Take
             # the nebulizer's own serial when it is there, and otherwise
             # anything that is demonstrably not the laser's.
-            picked = _pick_generator(exclude=_laser_serial())
+            picked = _pick_generator(exclude=TIPTILT_GEN_SERIAL)
             if picked is _NO_SAFE_GENERATOR:
                 return _unavailable_app(
                     "Rigol DG822",
-                    f"the only DG822 on the bus is the laser's "
-                    f"({_laser_serial()}), which drives pump-diode current "
-                    f"through MOD IN and must never be driven as a nebulizer.\n\n"
+                    f"the only DG822 on the bus is the tip-tilt's "
+                    f"({TIPTILT_GEN_SERIAL}), whose outputs drive the piezo "
+                    f"controller's X and Y inputs and must never be driven as a "
+                    f"nebulizer.\n\n"
                     f"Plug in the nebulizer's generator ({NEBULIZER_SERIAL}), or "
                     f"name one explicitly with --rigol <serial>."), None
             session = DG822Session(picked)
@@ -291,9 +353,17 @@ def _rigol_safe_stop(session) -> None:
 
 
 #: The generator that drives the nebulizer (and, on CH2, the chopper's EXT REF).
-#: Pinned because a second, identical DG822 now drives the laser's current
-#: input: see _pick_generator.
+#: Pinned because a second, identical DG822 is on the bench: see _pick_generator.
 NEBULIZER_SERIAL = "DG8A262801366"
+
+#: The second DG822. It drove the laser's current input until 2026-11-03 (the
+#: DG1022Z took over); since 2026-11-17 its CH1 / CH2 drive the MDT693A's X / Y
+#: modulation inputs, the tip-tilt mirror. --laser auto no longer opens it.
+TIPTILT_GEN_SERIAL = "DG8A253704064"
+
+#: The MDT693A's own USB-serial adapter (an FTDI FT232R, serial FTCL27DS, on
+#: COM3 when it was plugged in on 2026-11-17). --tiptilt auto finds the port by it.
+MDT_FTDI_SERIAL = "FTCL27DS"
 
 
 def _laser_serial() -> str:
@@ -465,6 +535,16 @@ def _laser_app(spec: str, ai_gate=None, is_operator=None):
     if spec == "off":
         from .laserpanel import create_app as create_laser
         return create_laser(None, reason="disabled with --laser off"), None, None
+    if spec == "auto" or TIPTILT_GEN_SERIAL in spec:
+        # "auto" meant DG8A253704064, which is the tip-tilt's generator since
+        # 2026-11-17: taking it over here would put MOD IN's -10 V park on the
+        # piezo's X input at every shutdown. The laser is on the DG1022Z (/wfg).
+        from .laserpanel import create_app as create_laser
+        return create_laser(None, reason=(
+            f"the laser's generator is the DG1022Z since 2026-11-03: its power is on "
+            f"the dashboard's laser card and the Waveforms DG1022Z tab. The DG822 that "
+            f"drove it ({TIPTILT_GEN_SERIAL}) now drives the tip-tilt mirror's X and Y "
+            f"(Tip-tilt tab), so --laser {spec} does not open it.")), None, None
     try:
         from rigol_dg822.webapp import DG822Session, create_app as create_rigol
 
@@ -601,7 +681,8 @@ def _slow_link(spec: str):
 
 
 def _experiment_app(sessions: dict, rig_session, link, runs_dir: str,
-                    roles: str = "", key_file: str = None, chopper=None):
+                    roles: str = "", key_file: str = None, chopper=None,
+                    session_secret: str = None):
     """The experiment surface and its run executor, or a stub saying why not.
 
     ``link`` is the slow-control link (_slow_link) it reads conditions from
@@ -617,7 +698,8 @@ def _experiment_app(sessions: dict, rig_session, link, runs_dir: str,
             raise RuntimeError("the slow-control link could not be built")
         rig = rigmod.Rig(sessions, rig_session, link, chopper=chopper)
         rig.override_roles(roles)
-        app = experiment.create_app(rig, runs_dir, key_file=key_file)
+        app = experiment.create_app(rig, runs_dir, key_file=key_file,
+                                    session_secret=session_secret)
         # The Experiment tab asks for the key once per browser (operator-only
         # actions: arming AI bursts, approving run lists, your own bursts).
         # Where it is and a fingerprint, never the key itself: an AI that
@@ -820,6 +902,288 @@ def _kcube_release(cubes) -> None:
         pass
 
 
+def _mdt_port(spec: str) -> str:
+    """The MDT693A's COM port for --tiptilt: a named port, or "auto" -> the port
+    of its FTDI adapter (MDT_FTDI_SERIAL), found by USB descriptor without
+    opening any port. "" when it is not plugged in."""
+    if spec.upper().startswith(("COM", "ASRL")):
+        return spec
+    try:
+        from mc2000b.ports import _windows_records
+        for rec in _windows_records():
+            ids = (rec.get("parent_id", "") + "|" + rec.get("instance_id", "")).upper()
+            if MDT_FTDI_SERIAL in ids and rec.get("port"):
+                return rec["port"]
+    except Exception:
+        pass
+    return ""
+
+
+def _tiptilt_app(spec: str, wfg_session=None, kcubes=None):
+    """The /tiptilt app, its :class:`tiptilt.TipTilt` and the X/Y DG822's session.
+
+    ``spec`` is the --tiptilt value: "auto" (the MDT693A by its USB adapter, and
+    the DG822 TIPTILT_GEN_SERIAL), a COM port, "sim" (a simulated MDT693A and
+    DG822), or "off". Z is the DG1022Z's CH2 (``wfg_session``) and the QPD is
+    K-Cube 69254645 (``kcubes``); either may be absent, and the page says so.
+    Building it opens nothing.
+    """
+    from . import tiptilt
+    if spec == "off":
+        return tiptilt.create_app(None, reason="disabled with --tiptilt off"), None, None
+    try:
+        from mdt693a import MDT693A
+        from rigol_dg822.webapp import DG822Session
+        if spec == "sim":
+            mdt = MDT693A(simulate=True)
+            # NB the DG822 simulator is ONE shared instrument: with --rigol sim
+            # as well, these X/Y are the simulated nebulizer's CH1/CH2. Use
+            # --rigol off beside --tiptilt sim (the real boxes are separate).
+            xy = DG822Session(simulate=True)
+        else:
+            mdt = MDT693A(_mdt_port(spec))
+            if not mdt.port:
+                mdt.error = (f"the MDT693A's USB adapter ({MDT_FTDI_SERIAL}) is not plugged in; "
+                             f"or name its port with --tiptilt COMx")
+            xy = DG822Session(_visa_for_serial(TIPTILT_GEN_SERIAL))
+        qpd = tiptilt.QPD_SERIAL
+        if spec == "sim" and kcubes is not None and getattr(kcubes, "simulated", False) and kcubes.cubes:
+            qpd = next(iter(kcubes.cubes.values())).serial   # the simulator's serials differ
+        tt = tiptilt.TipTilt(mdt, xy, wfg_session, kcubes, qpd_serial=qpd)
+        if mdt.sim is not None:
+            mdt.sim.ext_fn = tiptilt.sim_inputs(tt)
+        # The generator's own page is mounted separately at /rigol2 (Lucas,
+        # 11-17: a bare front panel per instrument). Its power-on 5 Vpp 1 kHz
+        # sine is replaced by DC 0 V on connect (_tiptilt_connect).
+        return tiptilt.create_app(tt), tt, xy
+    except Exception as exc:                  # never sink the panel
+        return tiptilt.create_app(None, reason=f"{type(exc).__name__}: {exc}"), None, None
+
+
+def _laserpower_app(spec: str, wfg_app=None, wfg_session=None):
+    """The /laserpower app, its :class:`laserpower.LaserPower` and the waveplate's KDC101.
+
+    ``spec`` is the --waveplate value: "auto" (KDC101 27006288 if USB shows it,
+    else the only KDC101 there, else 27006288 anyway: connecting then says why
+    it failed, and retries), a serial, "sim" or "off". The laser half is the
+    DG1022Z's laser view (``wfg_app.state.laser``) and works without a cube.
+    Building it opens nothing; connecting (_laserpower_connect) only reads.
+    """
+    from . import laserpower
+
+    def laser_state():
+        lv = getattr(getattr(wfg_app, "state", None), "laser", None)
+        if lv is None:
+            return {"available": False, "reason": "no DG1022Z laser view in this panel (--wfg off?)"}
+        if wfg_session is not None and not getattr(wfg_session, "ok", False):
+            return {"available": False,
+                    "reason": getattr(wfg_session, "error", "") or "the DG1022Z is not connected"}
+        return lv.state()
+
+    cube, reason = None, ""
+    if spec == "off":
+        reason = "disabled with --waveplate off"
+    else:
+        try:
+            from kdc101 import KDC101, SimKDC101, auto_serial
+            if spec == "sim":
+                cube = KDC101(sim=SimKDC101(serial="27000001", speed=3.0), settle_s=0)
+            elif spec == "auto":
+                cube = KDC101(auto_serial(prefer=laserpower.WAVEPLATE_SERIAL) or laserpower.WAVEPLATE_SERIAL)
+            else:
+                cube = KDC101(spec)
+        except Exception as exc:              # never sink the panel
+            reason = f"{type(exc).__name__}: {exc}"
+    lp = laserpower.LaserPower(cube, laser_state, reason=reason)
+    try:
+        from kdc101.webapp import create_app as create_kdc
+        wp_app = create_kdc(cube, reason=reason, title="KDC101 waveplate")
+    except Exception as exc:                  # never sink the panel
+        wp_app = _unavailable_app("KDC101 waveplate", f"{type(exc).__name__}: {exc}")
+    return laserpower.create_app(lp, wp_app), lp, cube
+
+
+def _laserpower_connect(cube) -> None:
+    """Open the waveplate's K-Cube and start polling it. Reads only; never raises."""
+    if cube is None:
+        return
+    try:
+        cube.start()
+        if cube.error:
+            print(f"[waveplate] {cube.error}", flush=True)
+    except Exception as exc:
+        print(f"[waveplate] start failed: {exc}", flush=True)
+
+
+def _laserpower_release(cube) -> None:
+    """Let the K-Cube go. The waveplate is not stopped or moved: a turn in
+    progress finishes on the cube, which runs its own profile."""
+    if cube is None:
+        return
+    try:
+        cube.stop()
+    except Exception:
+        pass
+
+
+def _lens_app(spec: str):
+    """The /lens app and its :class:`lens.Lens`.
+
+    ``spec`` is the --lens value: "auto" (the only Arduino Mega 2560 on USB,
+    found by its USB ID), a COM port, "sim" (the firmware simulated), or "off".
+    Building it opens nothing; connecting (_lens_connect) opens the port
+    WITHOUT resetting the board and moves nothing.
+    """
+    from . import lens
+    if spec == "off":
+        return lens.create_app(None, reason="disabled with --lens off"), None
+    try:
+        from a4988 import LensZ, SimBoard
+        link = LensZ(sim=SimBoard()) if spec == "sim" else LensZ(spec)
+        lz = lens.Lens(link)
+        return lens.create_app(lz), lz
+    except Exception as exc:                  # never sink the panel
+        return lens.create_app(None, reason=f"{type(exc).__name__}: {exc}"), None
+
+
+def _lens_connect(lz) -> None:
+    """Open the Mega's port (DTR low: no reset, the homing is kept) and poll. Never raises."""
+    if lz is None:
+        return
+    try:
+        lz.start()
+        if lz.error:
+            print(f"[lens] {lz.error}", flush=True)
+    except Exception as exc:
+        print(f"[lens] start failed: {exc}", flush=True)
+
+
+def _lens_release(lz) -> None:
+    """Let the Mega's port go. The stage is not stopped: a move in progress
+    finishes on the board, against its own limit switches."""
+    if lz is None:
+        return
+    try:
+        lz.stop()
+    except Exception:
+        pass
+
+
+def _rga_app(spec: str, slow_link=None, person=None):
+    """The /rga app and its :class:`srsrga.RGA`, or a stub saying why not.
+
+    ``spec`` is the --rga value: "auto" (ask ID? on the USB serial ports that are
+    not FTDI or Arduino: COM10 on the rig), "sim", a COM port, or "off". The
+    pressure interlock (Lucas 2026-12-20) reads vac_ghs, PTR90 #1 on the RGA's
+    manifold, through ``slow_link``, the panel's one link to slow control: with
+    no link, or a stale or frozen one, the filament, a degas and the multiplier
+    are refused. ``person(request)`` names the signed-in person behind a request,
+    the only one who may override. Constructing opens nothing.
+    """
+    if spec == "off":
+        return _unavailable_app("SRS RGA200", "disabled with --rga off"), None
+    try:
+        from srsrga.controller import RGA, pressure_from_slow_snapshot
+        from srsrga.webapp import create_app as create_rga
+
+        def vac_ghs():
+            if slow_link is None:
+                return pressure_from_slow_snapshot(
+                    {"ok": False, "states": {}, "error": "this panel has no slow-control link"})
+            return pressure_from_slow_snapshot(slow_link.snapshot())
+        rga = RGA("sim" if spec == "sim" else spec, pressure=vac_ghs)
+        return create_rga(rga, manage_lifecycle=False, person=person), rga
+    except Exception as exc:                  # never sink the panel
+        return _unavailable_app("SRS RGA200", f"{type(exc).__name__}: {exc}"), None
+
+
+def _rga_person(box: dict):
+    """``person(request)`` for the RGA's interlock override: the signed-in person
+    AccountMiddleware names in X-Xsphere-Person (it strips any the client sent),
+    looked up in the accounts. None without accounts (--instrument off)."""
+    def person(request):
+        accounts = box.get("accounts")
+        pid = request.headers.get("x-xsphere-person")
+        if accounts is None or not pid:
+            return None
+        try:
+            a = accounts.get(pid)
+        except Exception:
+            return None
+        return {"id": a["id"], "name": a["name"]} if a else None
+    return person
+
+
+def _rga_connect(rga) -> None:
+    """Open the RGA. READS ONLY (ID?, the parameters, STATUS and the error bytes
+    it flags), never raises. RGASoft holding COM10 leaves it unconnected with the
+    reason on its page, until Connect there."""
+    if rga is None:
+        return
+    try:
+        if not rga.connect():
+            print(f"[rga] not connected: {rga.error}", flush=True)
+    except Exception as exc:
+        print(f"[rga] connect failed: {exc}", flush=True)
+
+
+def _rga_safe_stop(rga) -> None:
+    """Stop the RGA's activity (a scan in flight is aborted on the head), MR0,
+    release the port. The filament and the multiplier are LEFT AS THEY ARE: an
+    RGA is kept on for stability and its own filament protection guards it.
+    Never raises."""
+    if rga is None:
+        return
+    try:
+        rga.close()
+    except Exception:
+        pass
+
+
+def _piezo_app(tt, spec: str):
+    """The MDT693A's bare front panel at /piezo (shares the tip-tilt's MDT693A)."""
+    try:
+        from mdt693a.webapp import create_app as create_mdt
+    except Exception as exc:                  # never sink the panel
+        return _unavailable_app("Piezo MDT693A", f"{type(exc).__name__}: {exc}")
+    if tt is None:
+        return create_mdt(None, reason=("disabled with --tiptilt off" if spec == "off"
+                                        else "the tip-tilt could not be built; see its tab"))
+    return create_mdt(tt.mdt)
+
+
+def _rigol2_app(xy_session, spec: str):
+    """The second DG822's own front panel at /rigol2 (X/Y of the tip-tilt).
+
+    The same session the tip-tilt drives, so both see the same instrument.
+    """
+    if xy_session is None:
+        return _unavailable_app("Rigol DG822 #2", "disabled with --tiptilt off" if spec == "off"
+                                else "the tip-tilt could not be built; see its tab")
+    try:
+        from rigol_dg822.webapp import create_app as create_rigol
+        return create_rigol(xy_session, manage_lifecycle=False)
+    except Exception as exc:                  # never sink the panel
+        return _unavailable_app("Rigol DG822 #2", f"{type(exc).__name__}: {exc}")
+
+
+def _awgnoise_app(wfg_app, wfg_session, tt, xy_session, *, real: bool):
+    """The /awgnoise app and its :class:`awgnoise.AwgNoise`. Never raises.
+
+    It opens nothing: it borrows the DG1022Z session (/wfg) and the X/Y DG822's
+    (/rigol2), so every write goes through the lock and checks those already
+    hold, and the tip-tilt for the MDT693A's DC levels (the piezo windows).
+    """
+    from . import awgnoise
+    try:
+        laser_view = getattr(getattr(wfg_app, "state", None), "laser", None)
+        awg = awgnoise.AwgNoise(wfg_session, xy_session, tt, laser_view,
+                                record_dir=awgnoise.data_dir() if real else None)
+        return awgnoise.create_app(awg), awg
+    except Exception as exc:                  # never sink the panel
+        return awgnoise.create_app(None, reason=f"{type(exc).__name__}: {exc}"), None
+
+
 def _gasnet_app(rig_of, slow: str, runs_dir: str):
     """The /gasnet app (xsphere_daq/gasnet/web.py). Never raises.
 
@@ -854,6 +1218,80 @@ def _gasnet_app(rig_of, slow: str, runs_dir: str):
         def _why(path: str):
             return JSONResponse({"detail": reason}, status_code=503)
         return broken
+
+
+def _thermal_app(rig_of):
+    """The /thermal app (xsphere_daq/thermal/web.py). Never raises.
+
+    The cryostat's thermal model on its CAD: it reads the register matrix
+    through the experiment surface's rig (``rig_of()``, late-bound like
+    /gasnet) and keeps a model beside the rig, driven by the measured heater
+    watts and tree. It writes nothing to the rig itself: the page's setpoint
+    and XV3 controls post to /slow/api/set, which the Instrument gate keeps for
+    signed-in people.
+    """
+    try:
+        from .thermal import web as thermweb
+
+        def registers():
+            rig = rig_of()
+            if rig is None:
+                raise RuntimeError("this panel has no experiment surface, so no registers")
+            return rig.registers(None)
+
+        return thermweb.create_app(registers)
+    except Exception as exc:                  # never sink the panel
+        from fastapi import FastAPI
+        from fastapi.responses import JSONResponse
+        broken = FastAPI(title="Thermal (not running)")
+        reason = f"the thermal page could not start: {type(exc).__name__}: {exc}"
+
+        @broken.get("/{path:path}")
+        def _why(path: str):
+            return JSONResponse({"detail": reason}, status_code=503)
+        return broken
+
+
+def _tiptilt_connect(tt, xy_session) -> None:
+    """Open the X/Y generator and the MDT693A. Never raises.
+
+    The piezo does not move: the MDT693A's DC levels stay as they are, and so
+    does any generator output that is ON. A channel that is OFF is set to DC
+    0 V (still off): its power-on setting is a 5 Vpp 1 kHz sine, 37.5 Vpp on
+    the piezo the moment anyone switches it on from the DG822 #2 tab.
+    """
+    if xy_session is not None:
+        from rigol_dg822.webapp import start as rigol_start
+        rigol_start(xy_session)
+        if getattr(xy_session, "ok", False):
+            for n in (1, 2):
+                try:
+                    if not xy_session.read_channel(n).get("output"):
+                        xy_session.apply(n, {"waveform": "dc", "offset": 0.0})
+                except Exception as exc:
+                    print(f"[tiptilt] could not set DG822 #2 CH{n} to DC 0 V: {exc}", flush=True)
+    if tt is not None:
+        try:
+            tt.start()
+        except Exception as exc:
+            print(f"[tiptilt] start failed: {exc}", flush=True)
+
+
+def _tiptilt_safe_stop(tt, xy_session) -> None:
+    """Modulation off on every axis, then release. Never raises.
+
+    Outputs off is the safe state here: each modulation input goes to 0 V and
+    each piezo sits at the DC level the MDT693A keeps. Runs before the DG1022Z
+    is released, because Z is that generator's CH2.
+    """
+    if tt is not None:
+        try:
+            tt.stop()
+        except Exception:
+            pass
+    if xy_session is not None:
+        from rigol_dg822.webapp import stop as rigol_stop
+        rigol_stop(xy_session)                # outputs off, then release
 
 
 def load_roster(path: str):
@@ -984,11 +1422,107 @@ def _chopper_wiring() -> dict:
         return chopper_link.wiring(None)
 
 
+def _instrument_folder(spec: str, slow: str, runs_dir: str):
+    """Where Instrument On/Off keeps its accounts and state, or None (off)."""
+    spec = (spec or "off").strip()
+    if spec == "off":
+        return None
+    if spec != "auto":
+        return os.path.abspath(spec)
+    if slow in ("sim", "off"):
+        # A simulated or test panel never touches the rig's accounts.
+        return os.path.join(runs_dir or os.path.join(_REPO, "runs-sim"), "instrument")
+    from .instrument import default_folder
+    return default_folder()
+
+
+def _instrument(folder: str, slow: str, runs_dir: str, exp_app, controls, slow_link):
+    """Build Instrument On/Off and its app, and hook it into the bench."""
+    from . import accounts as accountsmod
+    from . import instrument as instrumentmod
+    real = slow not in ("sim", "off")
+    accounts = accountsmod.Accounts(folder)
+    log_dir = instrumentmod.data_dir() if real else os.path.join(folder, "log")
+    inst = instrumentmod.Instrument(
+        folder, accounts, log_dir=log_dir,
+        slow_groups_source=instrumentmod.pi_groups if real else None,
+        slow_view_source=instrumentmod.pi_view if real else None)
+    st = getattr(exp_app, "state", None)
+    bench = getattr(st, "bench", None)
+    rig = getattr(st, "rig", None)
+    if bench is not None:
+        def gate():
+            ok, why = inst.ai_may("nebulizer")
+            by = (inst.state().get("by") or {}).get("name", "") if ok else ""
+            return ok, why, by
+        bench.instrument_gate = gate
+    if rig is not None:
+        inst.conditions = rig.conditions
+    runner = getattr(st, "runner", None)
+    if runner is not None:
+        def handover_gate():
+            if inst.on:
+                return True, ""
+            return False, "the instrument is OFF (a person approves the run list instead)"
+        runner.handover_gate = handover_gate
+
+    def extra() -> dict:
+        out = {"controls": controls.state()}
+        if bench is not None:
+            a = bench.arming()
+            out["nebulized"] = {"bursts": a.get("bursts"), "used_s": a.get("used_s"),
+                                "budget_s": a.get("budget_s")}
+        out["slow_ai"] = _slow_ai_summary(slow_link)
+        last = getattr(inst, "last_ai", None)
+        if last:
+            out["last_ai"] = (time.strftime("%Y-%m-%d %H:%M", time.localtime(last["t"]))
+                              + " " + last["path"])
+        return out
+    inst.report_extra = extra
+    is_key = getattr(st, "is_key", None) or (lambda k: False)
+    app = instrumentmod.create_app(inst, accounts, is_key)
+    print(f"[instrument] accounts and state in {folder}; "
+          f"{'ON' if inst.on else 'OFF'}, {accounts.count()} account(s)", flush=True)
+    return inst, accounts, app
+
+
+def _slow_ai_summary(link) -> str:
+    """One line on the Pi's AI control service, from the slow-control snapshot."""
+    if link is None:
+        return "no slow-control link"
+    try:
+        snap = link.snapshot()
+        raw = (snap.get("raw") or {}).get("xsphere/status/ai_control") or {}
+        p = raw.get("payload") or {}
+        if not p:
+            return "no status from the AI control service"
+        arms = p.get("arms") or {}
+        armed = [g for g, a in arms.items() if (a or {}).get("armed")]
+        line = "armed: " + (", ".join(armed) if armed else "nothing")
+        inst = p.get("instrument")
+        if isinstance(inst, dict):
+            line += f"; sees the instrument {'ON' if inst.get('on') else 'OFF'}"
+        la = p.get("last_action") or {}
+        if la.get("utc"):
+            line += f"; last action {la.get('utc')} {la.get('tool', '')}: {la.get('detail', '')}"
+        return line[:400]
+    except Exception as exc:
+        return f"could not read it: {exc}"
+
+
 def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
                  slow: str = "off", runs_dir: str = "", roles: str = "",
                  roster_file: str = "", chopper: str = "off",
-                 laser: str = "off", wfg: str = "off", kcube: str = "off"):
+                 laser: str = "off", wfg: str = "off", kcube: str = "off",
+                 tiptilt: str = "off", waveplate: str = "off", lens: str = "off",
+                 instrument: str = "off", rga: str = "off"):
     """Build the top-level FastAPI panel: shell at / + subsystems mounted under it.
+
+    ``instrument``: Instrument On/Off with accounts (instrument.py): "auto"
+    keeps the accounts and state in ~/.xsphere (a --slow sim panel beside its
+    runs instead), a folder path keeps them there, "off" leaves it out, and
+    the AI's access is then the older AI-access arm. Defaults to "off" here so
+    a panel built in a test keeps the old rules; the command line says "auto".
 
     ``slow`` defaults to "off" here, unlike the instruments: "auto" reaches
     across the network to another system, so a panel built in a test or a
@@ -1000,7 +1534,9 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
     under a live experiment. The command line defaults to "auto".
 
     ``kcube`` defaults to "off" for the same reason: "auto" would take the real
-    KPA101s, whose USB handles are exclusive, from whoever holds them.
+    KPA101s, whose USB handles are exclusive, from whoever holds them. So do
+    ``tiptilt`` and ``waveplate`` (the real MDT693A, and KDC101 27006288), and
+    ``lens`` (the real Mega on COM4).
 
     ``roster_file``: where to save the camera roster each time the dashboard
     adds or removes one (see load_roster). Empty: changes last until restart.
@@ -1034,7 +1570,14 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
         # operator and the laser is operator-only: refuse rather than open up.
         return bool(check and check(key))
 
+    # Instrument On/Off (instrument.py) is built further down too; the laser's
+    # gate reads it from this box once it exists.
+    inst_box: dict = {}
+
     def _laser_ai_gate():
+        inst = inst_box.get("instrument")
+        if inst is not None:
+            return inst.ai_may("laser")
         bench = _exp_state("bench")
         if bench is None:
             return False, ("this panel has no experiment surface, so there is no "
@@ -1074,6 +1617,24 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
     # The KPA101 K-Cubes: opening a cube's lock and writing to it take the
     # operator key, the laser card's rule (no AI path to re-tuning a loop).
     kcube_app, kcubes = _kcube_app(kcube, is_operator=_laser_is_operator)
+    # The tip-tilt mirror: MDT693A DC levels, DG822 CH1/CH2 on X/Y, the DG1022Z's
+    # CH2 on Z, and K-Cube 69254645 on its pickoff QPD.
+    tiptilt_app, tt, tt_xy = _tiptilt_app(tiptilt, wfg_session, kcubes)
+    # ...and the instruments under it, each with its own bare front panel.
+    piezo_app = _piezo_app(tt, tiptilt)
+    rigol2_app = _rigol2_app(tt_xy, tiptilt)
+    # The laser's power, both knobs: the DG1022Z laser current (green + IR) and
+    # the IR waveplate on KDC101 27006288 (IR only).
+    laserpower_app, lpower, wp_cube = _laserpower_app(waveplate, wfg_app, wfg_session)
+    # The lens Z stage: steppers on the Mega, mm from the MIN switch. Its card
+    # is on the Tip-tilt tab; its API is /lens.
+    lens_app, lens_ctl = _lens_app(lens)
+    # Band-limited noise for both AWGs, through the sessions above (one owner
+    # per instrument). Records go to the data drive only when a real generator
+    # is in the panel, so a sim panel's uploads never land among the rig's.
+    awgnoise_app, awg = _awgnoise_app(wfg_app, wfg_session, tt, tt_xy,
+                                      real=(wfg not in ("sim", "off")
+                                            or tiptilt not in ("sim", "off")))
     daq = getattr(scope_ctrl, "daq", None)
     if chopper_ctrl is not None and daq is not None and hasattr(daq, "extra_modules"):
         # Every DAQ file then carries the chopper's state as a "Chopper" module;
@@ -1082,6 +1643,11 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
 
     slow_link = _slow_link(slow)
     slow_app = _slow_app(slow_link)
+    inst_folder = _instrument_folder(instrument, slow, runs_dir)
+    # A signed-in browser's stand-in for the operator key (AccountMiddleware):
+    # random per process, never served, never written anywhere.
+    import secrets as _secrets
+    session_secret = _secrets.token_urlsafe(32) if inst_folder else None
     exp_app, exp_start, exp_stop = _experiment_app(
         sessions, rig_session, slow_link,
         # A simulated cryostat keeps its runs apart, so test runs never land in
@@ -1090,13 +1656,69 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
         # ...and its own operator key, so a panel started for testing can never
         # load, create or reveal the one that unlocks the rig.
         key_file=os.path.join(_REPO, "runs-sim", "operator.key") if slow == "sim" else None,
-        chopper=clink)
+        chopper=clink, session_secret=session_secret)
 
     # The gas handling on its P&ID: reads the registers through exp_app's rig.
     gas_app = _gasnet_app(lambda: _exp_state("rig"), slow, runs_dir)
+    # The cryostat's thermal model on its CAD: reads the same registers.
+    thermal_app = _thermal_app(lambda: _exp_state("rig"))
+
+    # The controls lock (controls.py): one holder at a time, the AI or the
+    # operator. The operator is whoever has the key (experiment.py) or the
+    # cookie derived from it. A sim or test panel keeps its lock state beside
+    # its runs, never in the rig's D:\xsphere-data\controls.
+    from . import controls as controlsmod
+    if slow not in ("off", "sim"):
+        ctl_dir = controlsmod.data_dir()
+    else:
+        ctl_dir = os.path.join(runs_dir, "controls") if runs_dir else None
+    controls = controlsmod.Controls(is_operator=_exp_state("is_operator"),
+                                    token=_exp_state("controls_token") or "",
+                                    log_dir=ctl_dir)
+    if _exp_state("bench") is not None:
+        _exp_state("bench").controls_gate = controls.ai_gate
+    controls_app = controlsmod.create_app(controls)
+
+    # Instrument On/Off: accounts, the AI's tick boxes, status emails, the
+    # signed grant slow control reads (instrument.py, Lucas 2026-12-20).
+    inst = accounts = inst_app = None
+    if inst_folder:
+        inst, accounts, inst_app = _instrument(inst_folder, slow, runs_dir, exp_app,
+                                               controls, slow_link)
+        inst_box["instrument"] = inst
+
+    # The SRS RGA200 (srs-rga): its interlock reads vac_ghs through the slow link
+    # above; an override names the signed-in person (accounts, when Instrument
+    # On/Off is here). ``rga`` defaults to "off" like the other serial
+    # instruments: "auto" would take the real head on COM10.
+    rga_app, rga_ctl = _rga_app(rga, slow_link, _rga_person({"accounts": accounts}))
+
+    # Record all: every camera and the scope into <day>\<base>\<N> (acquire.py).
+    from . import acquire
+
+    def _acq_conditions():
+        rig = _exp_state("rig")
+        return rig.conditions() if rig is not None else {"error": "no experiment surface"}
+
+    def _acq_laser():
+        lp = getattr(getattr(wfg_app, "state", None), "laser", None)
+        return lp.state() if lp is not None else {"error": "no laser view"}
+
+    acquirer = acquire.Acquirer(
+        getattr(cam_app.state, "all_cameras", None), sessions,
+        scope_ctrl if getattr(scope_ctrl, "daq", None) is not None else None,
+        conditions=_acq_conditions, laser=_acq_laser,
+        tiptilt=tt.snapshot if tt is not None else None,
+        waveplate=lpower.snapshot,
+        lens=lens_ctl.snapshot if lens_ctl is not None else None,
+        awg=awg.snapshot if awg is not None else None)
+    acq_app = acquire.create_app(acquirer)
 
     @asynccontextmanager
     async def lifespan(app):
+        controls.start()                      # the controls lock's idle clock
+        if inst is not None:
+            inst.start()                      # the 12-hourly status emails
         webapp.start_all(sessions)            # bring the rig up
         # Every camera at 1 Hz onto D:, for as long as the panel runs.
         _archive_start(cam_app)
@@ -1107,9 +1729,15 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
         _chopper_connect(chopper_ctrl)
         clink.start()                         # chopper snapshot + CH2 watch
         _kcube_connect(kcubes)                # KPA101s: reads only
+        _tiptilt_connect(tt, tt_xy)           # MDT693A + X/Y DG822: reads only
+        _laserpower_connect(wp_cube)          # KDC101 waveplate: reads only
+        _lens_connect(lens_ctl)               # the lens Mega: no reset, nothing moves
+        _rga_connect(rga_ctl)                 # the RGA200: reads only
         exp_start()                           # conditions history + run executor
         # The dashboard cards' last-hour record of slow-control readings.
         getattr(slow_app.state, "start", lambda: None)()
+        # The thermal model kept beside the rig (/thermal): one read every 5 s.
+        getattr(thermal_app.state, "start", lambda: None)()
         try:
             yield
         finally:
@@ -1117,7 +1745,11 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
             # executor switches the nebulizer off as it stops, and must not be
             # left driving instruments that are being torn down under it.
             exp_stop()
+            # A named acquisition still recording: its manifest says the panel
+            # ended it (the camera files and the scope are finalized below).
+            acquirer.close()
             getattr(slow_app.state, "stop", lambda: None)()
+            getattr(thermal_app.state, "stop", lambda: None)()
             # Outputs off first: it is the only step here that clears a physical
             # hazard, so it must not queue behind another subsystem's teardown.
             _rigol_safe_stop(rig_session)
@@ -1125,6 +1757,9 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
             # treatment: ramped dark, then released with its output still
             # driving, because a stopped output is the front-panel current.
             _laser_safe_stop(laser_session, laser)
+            # The tip-tilt: modulation off on X, Y and Z (each piezo stays at
+            # its DC level), BEFORE the DG1022Z goes, since Z is its CH2.
+            _tiptilt_safe_stop(tt, tt_xy)
             # The DG1022Z the same way: its laser channel is parked dark with
             # the output still driving, the other channel switched off.
             _wfg_safe_stop(wfg_app, wfg_session)
@@ -1139,6 +1774,13 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
             _chopper_safe_stop(chopper_ctrl)
             # The K-Cubes are only let go: each keeps running its loop as it is.
             _kcube_release(kcubes)
+            # The waveplate's K-Cube too: never stopped or moved on the way out.
+            _laserpower_release(wp_cube)
+            # The lens Mega is only let go too: a move in progress finishes.
+            _lens_release(lens_ctl)
+            # The RGA: its activity stopped and MR0 sent, then the port let go;
+            # the filament is left as it is (the head protects it).
+            _rga_safe_stop(rga_ctl)
             # Starlette does not run a mounted sub-app's lifespan, so the
             # panel runs droplab's cleanup itself (releases open video files).
             for hook in getattr(ana_app.state, "shutdown_hooks", []):
@@ -1148,6 +1790,9 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
                     pass
             _archive_stop(cam_app)            # writes what is queued, before the cameras go
             webapp.stop_all(sessions)
+            controls.stop()
+            if inst is not None:
+                inst.stop()
 
     app = FastAPI(lifespan=lifespan, title="xsphere-daq fast control")
 
@@ -1183,6 +1828,12 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
             raise HTTPException(404)
         return _page(path)
 
+    @app.get("/streamports")
+    def stream_ports():
+        """The extra ports that serve this same app (see serve()), for camera
+        streams viewed from another machine; [] when there are none."""
+        return {"ports": list(getattr(app.state, "stream_ports", []))}
+
     @app.get("/favicon.ico")
     def favicon():
         path = os.path.join(_DOCK_STATIC, "xsphere.ico")
@@ -1201,7 +1852,8 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
         browser must not sit on an open request for it.
 
         NOTE: like every other mutating endpoint here, this is unauthenticated.
-        With --host 0.0.0.0 anyone who can reach the port can stop the rig.
+        With --host 0.0.0.0 anyone who can reach the port can stop the rig
+        (and the stream ports, which serve this same app: see serve()).
         """
         server = getattr(app.state, "server", None)
         if server is None:                    # imported/mounted, not run by serve()
@@ -1231,17 +1883,113 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
     app.mount("/laser", laser_app)
     app.mount("/wfg", wfg_app)
     app.mount("/kcube", kcube_app)
+    app.mount("/acquire", acq_app)
+    app.mount("/tiptilt", tiptilt_app)
+    app.mount("/piezo", piezo_app)
+    app.mount("/rigol2", rigol2_app)
+    app.mount("/laserpower", laserpower_app)
+    app.mount("/lens", lens_app)
+    app.mount("/awgnoise", awgnoise_app)
+    app.mount("/controls", controls_app)
     app.mount("/gasnet", gas_app)
+    app.mount("/thermal", thermal_app)
+    app.mount("/rga", rga_app)
+    # Every covered write passes the lock first; reads and streams go straight by.
+    app.add_middleware(controlsmod.ControlsMiddleware, controls=controls)
+    if inst is not None:
+        from . import instrument as instrumentmod
+        app.mount("/instrument", inst_app)
+        # Added after the lock, so it runs before it: a signed-in browser is
+        # made the operator first (AccountMiddleware, outermost), then an AI
+        # write needs Instrument On and its tick box, then the controls lock.
+        app.add_middleware(instrumentmod.InstrumentMiddleware, instrument=inst,
+                           who=controls.who, controls_cookie=controlsmod.COOKIE)
+        app.add_middleware(instrumentmod.AccountMiddleware, accounts=accounts,
+                           secret=session_secret)
+    app.state.instrument = inst
+    app.state.controls = controls
+    app.state.acquirer = acquirer
+    app.state.laserpower = lpower
+    app.state.tiptilt = tt
+    app.state.lens = lens_ctl
+    app.state.awgnoise = awg
     app.state.chopper_link = clink
     app.state.kcubes = kcubes
+    app.state.rga = rga_ctl
     return app
+
+
+STREAM_PORTS_AUTO = 8     # extra ports under 'auto': one per camera, with room
+
+
+def _is_loopback(host: str) -> bool:
+    import ipaddress
+    if host.strip().lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
+def stream_port_list(spec: str, host: str, port: int) -> list:
+    """Which extra ports serve the panel for camera streams.
+
+    A browser keeps at most six connections per host AND port, and every MJPEG
+    camera stream holds one for as long as it runs: six cameras starve every
+    poll and page load behind them (2026-11-18, "the web app is quite slow").
+    On the rig PC the pages give each stream a <camera>.localhost name instead;
+    from another machine they spread the streams over these ports.
+
+    'auto' gives port+1 .. port+8 when the panel listens beyond this PC (a
+    --host other than loopback; nobody else could reach them otherwise), 'off'
+    none, and 'A-B' that range. Another panel's port is never in it: sim
+    panels listen on 127.0.0.1, where 'auto' adds none.
+    """
+    spec = (spec or "auto").strip().lower()
+    if spec in ("off", "none", "0", ""):
+        return []
+    if spec == "auto":
+        if _is_loopback(host):
+            return []
+        return list(range(port + 1, port + 1 + STREAM_PORTS_AUTO))
+    try:
+        lo, dash, hi = spec.partition("-")
+        lo = int(lo)
+        hi = int(hi) if dash else lo
+    except ValueError:
+        raise SystemExit(f"--stream-ports: '{spec}' is not auto, off or a range "
+                         "like 8001-8008") from None
+    if not (0 < lo <= hi < 65536) or hi - lo > 63:
+        raise SystemExit(f"--stream-ports: {spec} is not a usable range")
+    return [p for p in range(lo, hi + 1) if p != port]
+
+
+def _listen_socket(host: str, port: int):
+    """A bound socket for uvicorn, as asyncio would bind it: no SO_REUSEADDR on
+    Windows, where it would let a second panel quietly share the port."""
+    import socket
+    family, kind, proto, _, addr = socket.getaddrinfo(
+        host, port, type=socket.SOCK_STREAM)[0]
+    sock = socket.socket(family, kind, proto)
+    try:
+        if os.name != "nt":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(addr)
+    except OSError:
+        sock.close()
+        raise
+    return sock
 
 
 def serve(camera_names, host: str = "127.0.0.1", port: int = 8000,
           rigol: str = "auto", scope: str = "auto", slow: str = "auto",
           roles: str = "", roster: str = "", chopper: str = "auto",
-          laser: str = "off", wfg: str = "off", kcube: str = "auto") -> None:
+          laser: str = "off", wfg: str = "off", kcube: str = "auto",
+          tiptilt: str = "auto", stream_ports: str = "auto", waveplate: str = "auto",
+          lens: str = "auto", instrument: str = "auto", rga: str = "auto") -> None:
     import uvicorn
+    extra_ports = stream_port_list(stream_ports, host, port)
     if roster:
         roster = os.path.abspath(roster)
     tokens = roster_tokens(camera_names, roster)
@@ -1261,11 +2009,35 @@ def serve(camera_names, host: str = "127.0.0.1", port: int = 8000,
     # exit (server.should_exit) — os.kill(SIGINT) is not reliable on Windows.
     app = create_panel(sessions, rigol=rigol, scope=scope, slow=slow, roles=roles,
                        roster_file=roster, chopper=chopper, laser=laser,
-                       wfg=wfg, kcube=kcube)
+                       wfg=wfg, kcube=kcube, tiptilt=tiptilt, waveplate=waveplate,
+                       lens=lens, instrument=instrument, rga=rga)
     config = uvicorn.Config(app, host=host, port=port, timeout_graceful_shutdown=5)
     server = uvicorn.Server(config)
     app.state.server = server
-    server.run()
+    if not extra_ports:
+        app.state.stream_ports = []
+        server.run()
+        return
+    # One server, one app, one lifespan, several listening sockets: the extra
+    # ports are the same panel, there only to give camera streams connection
+    # pools of their own (stream_port_list). A busy extra port is skipped; a
+    # busy main port is fatal, as before.
+    try:
+        sockets = [_listen_socket(host, port)]
+    except OSError as exc:
+        raise SystemExit(f"cannot listen on {host}:{port}: {exc}") from None
+    bound = []
+    for p in extra_ports:
+        try:
+            sockets.append(_listen_socket(host, p))
+            bound.append(p)
+        except OSError as exc:
+            print(f"[panel] stream port {p} not used: {exc}", flush=True)
+    app.state.stream_ports = bound
+    print(f"[panel] listening on http://{host}:{port}"
+          + (f"; camera streams also on ports {bound[0]}-{bound[-1]}" if bound else ""),
+          flush=True)
+    server.run(sockets=sockets)
 
 
 def main() -> None:
@@ -1353,6 +2125,43 @@ def main() -> None:
                              "cubes, which keep running their loops. A cube "
                              "open in Kinesis shows as in use: its USB handle "
                              "is exclusive.")
+    parser.add_argument("--tiptilt", default="auto", metavar="SPEC",
+                        help="the tip-tilt mirror at /tiptilt: the MDT693A piezo "
+                             "controller's DC levels over its serial port, DG822 "
+                             f"{TIPTILT_GEN_SERIAL} CH1/CH2 on its X/Y modulation "
+                             "inputs, the DG1022Z's CH2 on Z (needs --wfg), and "
+                             "K-Cube 69254645 as the pickoff QPD. 'auto' finds "
+                             "the MDT693A by its USB adapter (default), a COM "
+                             "port names it, 'sim' simulates the MDT693A and "
+                             "the DG822, 'off' leaves it out. Coming up only "
+                             "READS; shutting down switches the X/Y/Z "
+                             "modulation off, so each piezo stays at its DC level.")
+    parser.add_argument("--waveplate", default="auto", metavar="SPEC",
+                        help="the IR waveplate on the Laser power tab (/laserpower): "
+                             "a PRM1-Z8 rotation mount on a KDC101 K-Cube. 'auto' "
+                             "(default) takes KDC101 27006288 (or the only KDC101 on "
+                             "USB), a serial names one, 'sim' simulates it, 'off' "
+                             "leaves it out. Connecting only READS; nothing turns "
+                             "the waveplate except a command (never on connect, "
+                             "reconnect or shutdown). A cube open in Kinesis shows "
+                             "as in use.")
+    parser.add_argument("--lens", default="auto", metavar="SPEC",
+                        help="the lens Z stage (steppers on an Arduino Mega running "
+                             "lens_z; controls on the Tip-tilt tab, API at /lens). "
+                             "'auto' (default) finds the Mega by its USB ID, a COM "
+                             "port names it, 'sim' simulates the firmware, 'off' "
+                             "leaves it out. Connecting never resets the board and "
+                             "moves nothing; shutting down only releases the port.")
+    parser.add_argument("--rga", default="auto", metavar="SPEC",
+                        help="the SRS RGA200 residual gas analyzer at /rga: 'auto' "
+                             "(default) asks ID? on the USB serial ports that are "
+                             "not FTDI or Arduino (COM10 on the rig), a COM port "
+                             "names it, 'sim' simulates the head, 'off' leaves it "
+                             "out. Connecting only READS; the page's Release button "
+                             "hands the port to RGASoft. The filament, degas and "
+                             "multiplier are interlocked on vac_ghs (slow control). "
+                             "Shutting down stops a scan and releases the port; the "
+                             "filament is left as it is.")
     parser.add_argument("--slow", default="auto", metavar="SPEC",
                         help="the slow-control web app the Experiment tab reads "
                              "conditions from (pressure, cube temperatures, "
@@ -1368,10 +2177,26 @@ def main() -> None:
                         help="point experiment roles at other cameras than "
                              "experiment.json says, e.g. "
                              "'wide=sim,scatter=sim-2' for a simulated panel.")
+    parser.add_argument("--stream-ports", default="auto", metavar="SPEC",
+                        help="extra ports serving the same panel, so a browser "
+                             "on another machine can give each camera stream "
+                             "its own connections (a browser allows six per "
+                             "host and port; six streams would block the rest "
+                             "of the page). 'auto' (default): --port+1 to "
+                             "--port+8 when --host is not loopback, none "
+                             "otherwise; 'off'; or a range such as 8001-8008.")
+    parser.add_argument("--instrument", default="auto", metavar="SPEC",
+                        help="Instrument On/Off with accounts (the AI's tick boxes, "
+                             "12-hourly status emails): 'auto' (default) keeps "
+                             "accounts and state in ~/.xsphere (a --slow sim panel: "
+                             "beside its runs), a folder keeps them there, 'off' "
+                             "uses the older AI-access arm instead.")
     args = parser.parse_args()
     serve(args.cameras, host=args.host, port=args.port, rigol=args.rigol,
           scope=args.scope, slow=args.slow, roles=args.roles, roster=args.roster,
-          chopper=args.chopper, laser=args.laser, wfg=args.wfg, kcube=args.kcube)
+          chopper=args.chopper, laser=args.laser, wfg=args.wfg, kcube=args.kcube,
+          tiptilt=args.tiptilt, stream_ports=args.stream_ports, waveplate=args.waveplate,
+          lens=args.lens, instrument=args.instrument, rga=args.rga)
 
 
 if __name__ == "__main__":

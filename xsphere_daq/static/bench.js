@@ -23,13 +23,20 @@ const hhmmss = iso => (iso || "").slice(11, 19);
 // ------------------------------------------------------------------ arming --
 function paintBench(b) {
   const armed = !!b.armed;
+  const inst = b.mode === "instrument";      // Instrument On/Off (instrument.py) sets the arm
   $("c-arm").classList.toggle("armed", armed);
-  $("arm-state").textContent = armed
+  $("arm-state").textContent = inst
+    ? (armed
+      ? `ARMED while the instrument is on (by ${b.by || "?"}) · up to ${b.max_burst_s} s each · `
+        + `${b.budget_left_s} of ${b.budget_s} s left in any 24 h · ${b.bursts} burst(s) in 24 h`
+      : `Not armed: ${b.why_not || "the instrument does not allow AI bursts"}. `
+        + "Set it on the Instrument page (/instrument/).")
+    : armed
     ? `ARMED for ${b.minutes_left} min more · up to ${b.max_burst_s} s each · `
       + `${b.budget_left_s} of ${b.budget_s} s left · ${b.bursts} burst(s) so far`
     : "Not armed: the AI cannot nebulize. It can still watch, and read your bursts.";
-  $("arm-form").hidden = armed;
-  $("arm-off").hidden = !armed;
+  $("arm-form").hidden = armed || inst;
+  $("arm-off").hidden = !armed || inst;
   if (!armFilled && b.defaults) {
     $("arm-min").value = b.defaults.minutes;
     $("arm-max").value = b.defaults.max_burst_s;

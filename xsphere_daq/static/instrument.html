@@ -1,0 +1,162 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instrument — xsphere-daq</title>
+<link rel="icon" type="image/x-icon" href="../favicon.ico">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #111; color: #ddd; font: 13px system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #262626; }
+  header h1 { font-size: 15px; margin: 0 6px 0 0; font-weight: 600; }
+  .spacer { flex: 1; }
+  .pill { font-weight: 700; padding: 4px 14px; border-radius: 999px; border: 1px solid #444; letter-spacing: .02em; }
+  .pill.on { background: #1f5f2f; border-color: #3a8a4a; color: #fff; }
+  .pill.off { background: #2a2a2a; color: #bbb; }
+  .k { color: #999; }
+  a { color: #8bd; }
+  button { background: #2a2a2a; color: #ddd; border: 1px solid #444; border-radius: 4px; padding: 5px 12px; cursor: pointer; font: inherit; }
+  button:hover:not(:disabled) { background: #333; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.go { border-color: #3a8a4a; color: #9e9; }
+  button.big { font-size: 14px; padding: 7px 18px; font-weight: 600; }
+  button.warn { border-color: #7a3a3a; color: #f99; }
+  button.tiny { padding: 1px 7px; font-size: 12px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; padding: 14px; max-width: 1200px; }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+  section { background: #161616; border: 1px solid #262626; border-radius: 6px; padding: 10px 14px; min-width: 0; }
+  section.wide { grid-column: 1 / -1; }
+  section h2 { font-size: 13px; margin: 0 0 8px; font-weight: 600; }
+  section h2 .sub { color: #888; font-weight: 400; font-size: 12px; margin-left: 6px; }
+  .row { display: flex; gap: 8px; align-items: center; margin: 7px 0; flex-wrap: wrap; }
+  label.f { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 8px; align-items: center; margin: 6px 0; color: #aaa; }
+  input[type=text], input[type=email], input[type=tel], input[type=password] { background: #0e0e0e; color: #eee; border: 1px solid #3a3a3a; border-radius: 3px; padding: 5px 7px; font: inherit; min-width: 0; }
+  .note { color: #888; font-size: 12px; line-height: 1.5; }
+  .warnbox { color: #e9a250; font-size: 12px; margin: 6px 0; line-height: 1.45; }
+  .msg { min-height: 1.3em; color: #e99; font-size: 12px; margin-top: 6px; white-space: pre-wrap; }
+  .msg.ok { color: #9d9; }
+  .ticks { display: grid; gap: 4px; }
+  .tick { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 6px; align-items: start; padding: 5px 6px; border-radius: 4px; }
+  .tick:hover { background: #1c1c1c; }
+  .tick input { margin-top: 2px; width: 16px; height: 16px; }
+  .tick .l { font-weight: 600; }
+  .tick .w { color: #888; font-size: 12px; line-height: 1.4; }
+  .tick .live { font-size: 11px; margin-left: 6px; padding: 0 6px; border-radius: 8px; }
+  .tick .live.yes { background: #1f4f2a; color: #bfb; }
+  .tick .live.no { background: #2a2a2a; color: #999; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  td, th { text-align: left; padding: 4px 6px; border-bottom: 1px solid #222; vertical-align: top; }
+  th { color: #888; font-weight: 500; }
+  pre { white-space: pre-wrap; font: 12px ui-monospace, Consolas, monospace; color: #bbb; background: #0d0d0d; border: 1px solid #222; border-radius: 4px; padding: 8px; max-height: 420px; overflow: auto; }
+  .hidden { display: none !important; }
+  details summary { cursor: pointer; color: #aaa; margin: 4px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Instrument</h1>
+  <span id="pill" class="pill off">…</span>
+  <span id="since" class="k"></span>
+  <span class="spacer"></span>
+  <span id="who" class="k"></span>
+  <button id="signout" class="hidden">Sign out</button>
+</header>
+
+<main>
+  <!-- not signed in -->
+  <section id="signin-box" class="hidden">
+    <h2>Sign in <span class="sub">to turn the instrument on, change what the AI may do, or drive by hand</span></h2>
+    <form id="signin-form" autocomplete="on">
+      <label class="f">Email <input type="email" id="si-email" autocomplete="username" required></label>
+      <label class="f">Password <input type="password" id="si-password" autocomplete="current-password" required></label>
+      <div class="row"><button class="go" type="submit">Sign in</button></div>
+      <div id="si-msg" class="msg"></div>
+    </form>
+    <p class="note">Sign in in your own browser, not in an AI's browser pane: a signed-in
+      browser can do everything the operator can. A sign-in lasts until you sign out.</p>
+  </section>
+
+  <section id="signup-box" class="hidden">
+    <h2>Make an account <span class="sub">takes the operator key</span></h2>
+    <form id="signup-form" autocomplete="on">
+      <label class="f">Name <input type="text" id="su-name" autocomplete="name" required></label>
+      <label class="f">Email <input type="email" id="su-email" autocomplete="email" required></label>
+      <label class="f">Phone <input type="tel" id="su-phone" autocomplete="tel" required></label>
+      <label class="f">Password <input type="password" id="su-password" autocomplete="new-password" minlength="8" required></label>
+      <label class="f">Password again <input type="password" id="su-password2" autocomplete="new-password" minlength="8" required></label>
+      <label class="f">Operator key <input type="password" id="su-key" autocomplete="off" required></label>
+      <div class="row"><button class="go" type="submit">Make the account and sign in</button></div>
+      <div id="su-msg" class="msg"></div>
+    </form>
+    <p class="note">The operator key is in <code>%USERPROFILE%\.xsphere\operator.key</code> on the DAQ PC.
+      Status emails go to your email; the phone number is kept for texts later.</p>
+  </section>
+
+  <!-- signed in: on / off -->
+  <section id="power-box" class="wide hidden">
+    <h2>Instrument On / Off</h2>
+    <div class="row">
+      <button id="btn-on" class="go big">Turn the instrument ON</button>
+      <button id="btn-off" class="warn big">Turn the instrument OFF</button>
+      <span id="power-msg" class="msg"></span>
+    </div>
+    <p class="note" id="power-note"></p>
+    <div id="email-warn" class="warnbox hidden"></div>
+  </section>
+
+  <section id="daq-box" class="hidden">
+    <h2>What the AI may use on the DAQ <span class="sub" id="daq-sub"></span></h2>
+    <div id="daq-ticks" class="ticks"></div>
+    <p class="note">Each still has its own limits (bench limits for bursts, the laser's rails),
+      and the controls lock still lets a person take the controls. Stops and offs always pass.</p>
+  </section>
+
+  <section id="slow-box" class="hidden">
+    <h2>What the AI may use on slow control <span class="sub" id="slow-sub"></span></h2>
+    <div id="slow-ticks" class="ticks"></div>
+    <div id="pi-view" class="note"></div>
+  </section>
+
+  <section id="people-box" class="hidden">
+    <h2>Signed in <span class="sub">each gets the status emails while the instrument is on</span></h2>
+    <table><thead><tr><th>Who</th><th>Since</th><th>From</th><th></th></tr></thead><tbody id="sessions"></tbody></table>
+    <p class="note">When the last person signs out, the instrument turns off.</p>
+    <details><summary>Accounts</summary>
+      <table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Made</th></tr></thead><tbody id="people"></tbody></table>
+    </details>
+  </section>
+
+  <section id="me-box" class="hidden">
+    <h2>Your account</h2>
+    <form id="me-form">
+      <label class="f">Name <input type="text" id="me-name"></label>
+      <label class="f">Email <input type="email" id="me-email"></label>
+      <label class="f">Phone <input type="tel" id="me-phone"></label>
+      <label class="f">New password <input type="password" id="me-password" autocomplete="new-password" placeholder="leave empty to keep"></label>
+      <label class="f">Status emails <span><input type="checkbox" id="me-mail"> send them to me</span></label>
+      <div class="row"><button type="submit">Save</button> <button type="button" id="btn-test">Send me a test email</button></div>
+      <div id="me-msg" class="msg"></div>
+    </form>
+  </section>
+
+  <section id="status-box" class="wide hidden">
+    <h2>The status email <span class="sub" id="status-sub"></span></h2>
+    <div class="row"><button id="btn-preview">Show what it says now</button> <button id="btn-send">Send it to everyone signed in now</button></div>
+    <pre id="status-text" class="hidden"></pre>
+  </section>
+
+  <section class="wide">
+    <h2>What this page does</h2>
+    <p class="note">Instrument ON gives the AI the boxes ticked here, on both machines, with no time limit,
+      and every signed-in person a status email when it turns on, every 12 h while it stays on, and when it
+      turns off. Instrument OFF gives the AI nothing (it can still stop things). Turning it off moves no
+      hardware. Signed-in people drive by hand either way; a browser that is not signed in can only look.
+      Ticks can be set ahead of time, with the instrument off. The AI sessions are told of every change
+      (<code>python -m xsphere_daq.instrument watch</code>).</p>
+  </section>
+</main>
+
+<script src="static/instrument.js"></script>
+</body>
+</html>

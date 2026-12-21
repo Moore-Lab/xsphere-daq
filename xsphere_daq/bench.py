@@ -52,12 +52,29 @@ import os
 import threading
 import time
 from datetime import datetime
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 from . import shot as shotmod
 
-MAX_ARM_MIN = 12 * 60
+MAX_ARM_MIN = 24 * 60   # Lucas 11-26: arms last 24 h (aicontrol rails arm_hours 24)
+NEB_WINDOW_S = 24 * 3600.0   # with Instrument On: the budget is a share of any 24 h
 MAX_WATCH_S = 120.0
+
+
+def default_budget_s(bench_cfg: dict, minutes: Optional[float] = None) -> float:
+    """The nebulizing budget for an arm of ``minutes`` (default: the config's own
+    arm time), from experiment.json "bench". ``budget_fraction`` is a share of
+    the arm time (Lucas 2026-11-26: 10 %, so 24 h allows 144 min of nebulizing);
+    a fixed ``budget_s`` is the older form and wins when given."""
+    cfg = bench_cfg or {}
+    if "budget_s" in cfg:
+        return float(cfg["budget_s"])
+    if minutes is None:
+        minutes = float(cfg.get("arm_minutes", 60))
+    frac = cfg.get("budget_fraction")
+    if frac is None:
+        return 30.0
+    return round(float(frac) * float(minutes) * 60.0, 1)
 # A burst ends this long after every camera has gone quiet (post_s is only the
 # most it runs): as soon as the event is over, the way a person watching would.
 QUIET_S = 3.0
@@ -102,19 +119,57 @@ class Bench:
         self._mon_live: dict = {}
         self._mon_last: Optional[dict] = None
         defaults = (rig.config.get("bench") or {})
+        self._bench_cfg = dict(defaults)
         self.defaults = {
             "minutes": float(defaults.get("arm_minutes", 60)),
             "max_burst_s": float(defaults.get("max_burst_s", 3)),
-            "budget_s": float(defaults.get("budget_s", 30)),
+            "budget_s": default_budget_s(defaults),
             "min_gap_s": float(defaults.get("min_gap_s", 15)),
         }
+        if "budget_s" not in defaults and defaults.get("budget_fraction") is not None:
+            self.defaults["budget_fraction"] = float(defaults["budget_fraction"])
         self.arm_state = {"until": 0.0, "max_burst_s": 0.0, "budget_s": 0.0,
                           "min_gap_s": 0.0, "used_s": 0.0, "bursts": 0, "by": "",
                           "vouch": False}
         self.last_burst_end = 0.0
+        # Instrument On/Off (instrument.py, Lucas 2026-12-20): when the panel
+        # sets this to a callable returning (allowed, why, by), the arm IS the
+        # instrument's nebulizer tick, with no expiry, and the budget is
+        # budget_fraction of any 24 h (the AI's spending is kept here).
+        self.instrument_gate: Optional[Callable[[], tuple]] = None
+        self._ai_spent: List[tuple] = []              # (time, seconds), last 24 h
 
     # ---------------------------------------------------------------- arming --
+    def _spend(self, seconds: float) -> None:
+        self.arm_state["used_s"] += float(seconds)
+        self.arm_state["bursts"] += 1
+        now = time.time()
+        self._ai_spent = [(t, s) for t, s in self._ai_spent if now - t < NEB_WINDOW_S]
+        self._ai_spent.append((now, float(seconds)))
+
+    def _instrument_arming(self) -> dict:
+        try:
+            ok, why, by = self.instrument_gate()
+        except Exception as exc:                      # never open up on an error
+            ok, why, by = False, f"could not read the instrument: {exc}", ""
+        now = time.time()
+        recent = [(t, s) for t, s in self._ai_spent if now - t < NEB_WINDOW_S]
+        used = round(sum(s for _, s in recent), 2)
+        budget = default_budget_s(self._bench_cfg, NEB_WINDOW_S / 60.0)
+        gap_s = self.defaults["min_gap_s"]
+        gap = self.last_burst_end + gap_s - now
+        return {"mode": "instrument", "until": None, "indefinite": True,
+                "armed": bool(ok), "on": bool(ok), "why_not": "" if ok else why,
+                "minutes_left": None, "max_burst_s": self.defaults["max_burst_s"],
+                "budget_s": budget, "budget_window_h": NEB_WINDOW_S / 3600.0,
+                "used_s": used, "bursts": len(recent),
+                "budget_left_s": round(max(0.0, budget - used), 2),
+                "min_gap_s": gap_s, "next_burst_in_s": round(max(0.0, gap), 1),
+                "by": by or "", "vouch": bool(ok), "defaults": dict(self.defaults)}
+
     def arming(self) -> dict:
+        if self.instrument_gate is not None:
+            return self._instrument_arming()
         a = dict(self.arm_state)
         left = a["until"] - time.time()
         a["armed"] = left > 0
@@ -126,6 +181,10 @@ class Bench:
         a["defaults"] = dict(self.defaults)
         return a
 
+    def budget_for(self, minutes: float) -> float:
+        """The default nebulizing budget for an arm of this many minutes."""
+        return default_budget_s(self._bench_cfg, min(float(minutes), MAX_ARM_MIN))
+
     def arm(self, minutes: float, max_burst_s: float, budget_s: float,
             min_gap_s: float, by: str = "operator", vouch: bool = True) -> dict:
         minutes, max_burst_s = float(minutes), float(max_burst_s)
@@ -135,8 +194,9 @@ class Bench:
         cap = self.rig.neb_max_s
         if not 0 < max_burst_s <= cap:
             raise ValueError(f"max_burst_s must be within 0-{cap:g} s (experiment.json)")
-        if not max_burst_s <= budget_s <= 3600:
-            raise ValueError("budget_s must be at least max_burst_s and at most 3600 s")
+        if not max_burst_s <= budget_s <= MAX_ARM_MIN * 60:
+            raise ValueError(f"budget_s must be at least max_burst_s and at most "
+                             f"{MAX_ARM_MIN * 60:g} s")
         if not 0 <= min_gap_s <= 3600:
             raise ValueError("min_gap_s must be within 0-3600 s")
         self.arm_state = {"until": time.time() + min(minutes, MAX_ARM_MIN) * 60.0,
@@ -179,6 +239,8 @@ class Bench:
                        + (" failing" if ready.get("failing") else "")}
 
     def disarm(self, by: str = "operator") -> dict:
+        if self.instrument_gate is not None:          # nothing to disarm: see instrument.py
+            return self.arming()
         was = self.arming()
         self.arm_state["until"] = 0.0
         if was["armed"]:
@@ -191,11 +253,24 @@ class Bench:
         shot step from an AI-submitted run (runs.py), so run lists draw on the
         same budget as bursts. The caller holds rig.action_lock."""
         self._check_ai_burst(seconds)
-        self.arm_state["used_s"] += float(seconds)
-        self.arm_state["bursts"] += 1
+        self._spend(seconds)
+
+    def _check_controls(self) -> None:
+        """The controls lock (controls.py): while the operator holds the
+        controls, or has returned them and the AI has not yet re-checked, the
+        AI does not nebulize or record, by HTTP or from a run list."""
+        gate = getattr(self, "controls_gate", None)
+        if gate is None:
+            return
+        ok, why = gate()
+        if not ok:
+            raise NotArmed(why)
 
     def _check_ai_burst(self, seconds: float) -> None:
+        self._check_controls()
         a = self.arming()
+        if not a["armed"] and a.get("mode") == "instrument":
+            raise NotArmed(a.get("why_not") or "the instrument does not allow AI bursts")
         if not a["armed"]:
             raise NotArmed("AI bursts are not armed: AI access is off. Ask the operator "
                            "to turn on AI access (the button on the dashboard, or arm "
@@ -204,6 +279,9 @@ class Bench:
             raise NotArmed(f"{seconds:g} s is longer than the armed maximum of "
                            f"{a['max_burst_s']:g} s per burst")
         if seconds > a["budget_left_s"] + 1e-9:
+            if a.get("mode") == "instrument":
+                raise NotArmed(f"only {a['budget_left_s']:g} s of the {a['budget_s']:g} s "
+                               f"the AI may nebulize in any 24 h is left")
             raise NotArmed(f"only {a['budget_left_s']:g} s of the {a['budget_s']:g} s "
                            f"nebulizing budget is left; ask the operator to re-arm")
         if a["next_burst_in_s"] > 0:
@@ -238,8 +316,7 @@ class Bench:
                 if not self.ai_may_fire(ready):
                     raise NotReady(ready)
                 if spend:
-                    self.arm_state["used_s"] += nebulize_s
-                    self.arm_state["bursts"] += 1
+                    self._spend(nebulize_s)
             elif not ready["ready"] and not override:
                 raise NotReady(ready)
             if spend:
@@ -263,6 +340,8 @@ class Bench:
         seconds = float(seconds)
         if not 2.0 <= seconds <= MAX_WATCH_S:
             raise ValueError(f"watch for 2-{MAX_WATCH_S:g} s")
+        if not operator and record:
+            self._check_controls()            # recording is a control (controls.py)
         return self._capture("watch", 0.0, by="operator" if operator else "ai",
                              pre_s=1.0, post_s=seconds - 1.0, cameras=cameras,
                              record=record, note=note, wait=wait,

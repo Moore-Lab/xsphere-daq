@@ -23,7 +23,7 @@
 
   "saturation": {
     "gas": "xenon",
-    "pressure": "p_xe_cube",
+    "pressure": "p_chamber_setra4",
     "walls": {
       "top": "t_cube_top_cal",
       "bottom": "t_cube_bottom_cal",
@@ -32,6 +32,7 @@
   },
 
   "signals": [
+    {"id": "p_chamber_setra4", "group": "pressure"},
     {"id": "p_xe_cube", "group": "pressure"},
     {"id": "t_cube_top_cal", "group": "cube"},
     {"id": "t_cube_bottom_cal", "group": "cube"},
@@ -103,11 +104,11 @@
   },
 
   "bench": {
-    "_why": "Defaults offered when the operator arms AI bursts (bench.py). Nebulizing long enough puts xenon on the walls, so the total budget is the limit that matters; the operator can change all four when arming. budget_s is also the most a single run list may nebulize in total.",
-    "arm_minutes": 60,
-    "max_burst_s": 3,
-    "budget_s": 30,
-    "min_gap_s": 15
+    "_why": "Defaults offered when the operator arms AI bursts (bench.py). Nebulizing long enough puts xenon on the walls, so the total budget is the limit that matters; the operator can change all of them when arming. The budget is budget_fraction of the arm time (Lucas 2026-11-26: 24 h since 12:15, matching the aicontrol arms; 15 s bursts 3 s apart, 10 % of the arm time nebulizing = 144 min); a fixed budget_s instead of budget_fraction still works. The default budget is also the most a single run list may nebulize in total.",
+    "arm_minutes": 1440,
+    "max_burst_s": 15,
+    "budget_fraction": 0.10,
+    "min_gap_s": 3
   },
 
   "readiness": {

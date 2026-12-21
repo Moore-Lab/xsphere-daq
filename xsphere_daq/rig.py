@@ -247,6 +247,14 @@ class Rig:
                 with self.rigol.lock:
                     _, out = self.rigol.require()
                     on = out.get_state(self.neb_channel)
+                    # No reply is how a dead session (the generator re-arrived
+                    # on USB) shows when no /rigol page is polling: let the
+                    # session check, and close itself if the link is gone, so
+                    # every view stops reporting a connected generator.
+                    if on is None and hasattr(self.rigol, "check_link") and not \
+                            self.rigol.check_link(f"the panel's read of CH{self.neb_channel}'s "
+                                                  f"output got no reply"):
+                        d["error"] = self.rigol.error
             except Exception as exc:
                 on, d["error"] = None, f"could not read CH{self.neb_channel}: {exc}"
             if on is None:

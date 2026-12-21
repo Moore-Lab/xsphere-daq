@@ -1,0 +1,632 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AWG noise — xsphere-daq</title>
+<link rel="icon" type="image/x-icon" href="../favicon.ico">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #111; color: #ddd; font: 13px system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #262626; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; }
+  .chip { padding: 2px 8px; border-radius: 10px; background: #1d1d1d; border: 1px solid #333; color: #aaa; font-size: 12px; white-space: nowrap; }
+  .chip.ok { border-color: #2f5f2f; color: #9d9; } .chip.bad { border-color: #6a3030; color: #e99; }
+  .chip.lit { border-color: #7a5a20; color: #fc8; }
+  .spacer { flex: 1; }
+  a { color: #8bd; }
+  button { background: #2a2a2a; color: #ddd; border: 1px solid #444; border-radius: 4px; padding: 4px 10px; cursor: pointer; font: inherit; }
+  button.tiny { padding: 2px 8px; font-size: 12px; }
+  button:hover:not(:disabled) { background: #333; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.go { border-color: #2f6f8f; color: #9cf; }
+  button.warn { border-color: #7a3a3a; color: #f99; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; padding: 14px; }
+  @media (max-width: 980px) { main { grid-template-columns: minmax(0, 1fr); } }
+  section { background: #161616; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; min-width: 0; }
+  section.wide { grid-column: 1 / -1; }
+  section h2 { font-size: 13px; margin: 0 0 8px; font-weight: 600; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  section h2 .sub { color: #888; font-weight: 400; font-size: 12px; }
+  .row { display: flex; gap: 6px; align-items: center; margin: 6px 0; flex-wrap: wrap; }
+  .row label, .k { color: #999; }
+  input, select { background: #0e0e0e; color: #eee; border: 1px solid #3a3a3a; border-radius: 3px; padding: 3px 5px; font: inherit; }
+  input { width: 76px; }
+  input.wide { width: 110px; }
+  input.bad { border-color: #a44; }
+  select { max-width: 100%; }
+  .u { color: #888; font-size: 12px; }
+  .note { color: #888; font-size: 12px; line-height: 1.5; }
+  .warnbox { color: #e9a250; font-size: 12px; margin: 6px 0; line-height: 1.45; }
+  .msg { min-height: 1.3em; color: #999; font-size: 12px; margin-top: 6px; white-space: pre-wrap; }
+  .msg.err { color: #e88; } .msg.ok { color: #9d9; }
+  table { border-collapse: collapse; font-size: 12px; } td { padding: 1px 14px 1px 0; vertical-align: top; } td.k { color: #888; }
+  td.v { font-variant-numeric: tabular-nums; color: #ddd; }
+  ul.checks { list-style: none; padding: 0; margin: 6px 0; font-size: 12px; }
+  ul.checks li { padding: 1px 0; } ul.checks li.pass::before { content: "✓ "; color: #7c7; }
+  ul.checks li.fail { color: #e99; } ul.checks li.fail::before { content: "✗ "; }
+  .plots { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px; }
+  @media (max-width: 980px) { .plots { grid-template-columns: minmax(0, 1fr); } }
+  .plot { min-width: 0; } .plot .cap { color: #888; font-size: 12px; margin: 2px 0; }
+  canvas { width: 100%; height: 190px; display: block; background: #0c0c0c; border: 1px solid #222; border-radius: 3px; }
+  details summary { cursor: pointer; color: #999; font-size: 12px; margin: 6px 0; }
+  .big { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .radio { display: inline-flex; gap: 4px; align-items: center; margin-right: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AWG noise</h1>
+  <span class="chip" id="c-dg1022z">DG1022Z</span>
+  <span class="chip" id="c-dg822">DG822 #2</span>
+  <span class="chip" id="c-rec">record</span>
+  <span class="spacer"></span>
+  <a href="../wfg/" target="_blank" rel="noopener">DG1022Z page &#8599;</a>
+  <a href="../rigol2/" target="_blank" rel="noopener">DG822 #2 page &#8599;</a>
+  <a href="../tiptilt/" target="_blank" rel="noopener">tip-tilt &#8599;</a>
+</header>
+<main>
+  <section>
+    <h2>1 · Band <span class="sub">a flat line spectrum, one period of it in the buffer</span></h2>
+    <div class="row"><label for="target">channel</label><select id="target"></select></div>
+    <div class="row">
+      <label for="flo">from</label><input id="flo" inputmode="decimal" value="100">
+      <label for="fhi">to</label><input id="fhi" inputmode="decimal" value="200"><span class="u">Hz</span>
+    </div>
+    <div class="row">
+      <span class="radio"><input type="radio" name="phases" id="ph-opt" value="optimized" checked style="width:auto"><label for="ph-opt">phases optimized: max RMS</label></span>
+      <span class="radio"><input type="radio" name="phases" id="ph-rnd" value="random" style="width:auto"><label for="ph-rnd">random: Gaussian-like</label></span>
+    </div>
+    <details id="more">
+      <summary>points, line spacing, seed</summary>
+      <div class="row">
+        <label for="pts">points</label><input id="pts" inputmode="numeric" placeholder="8192">
+        <label for="line">line spacing</label><input id="line" inputmode="decimal" placeholder="auto"><span class="u">Hz</span>
+        <label for="over">or oversample</label><input id="over" inputmode="decimal" placeholder="10"><span class="u">× top</span>
+      </div>
+      <div class="row"><label for="seed">seed</label><input id="seed" class="wide" inputmode="numeric" placeholder="new each build">
+        <span class="u">the same seed and settings rebuild the same buffer</span></div>
+    </details>
+    <div class="row"><button id="build" class="go">Build</button><span class="u" id="buildinfo"></span></div>
+    <div class="msg" id="bmsg"></div>
+    <table id="plan"></table>
+    <div class="warnbox" id="notes"></div>
+  </section>
+
+  <section>
+    <h2>2 · Level and upload <span class="sub" id="tlabel"></span></h2>
+    <div class="row"><span class="k">now on the channel:</span><span id="chstate" class="u">—</span><span class="chip" id="c-out">output —</span></div>
+    <div class="row"><span class="k">allowed:</span><span id="win" class="u">—</span></div>
+    <div class="note" id="why"></div>
+    <div class="row">
+      <label for="off">offset</label><input id="off" inputmode="decimal"><span class="u">V</span>
+      <button class="tiny" id="offdef" title="the middle of the allowed window (piezo) or the channel's present level (laser)">default</button>
+      <label for="rms">RMS</label><input id="rms" inputmode="decimal"><span class="u">V</span>
+      <button class="tiny" id="rmsmax" title="the largest RMS this buffer can have at this offset inside the window">max</button>
+      <span class="u" id="maxtxt"></span>
+    </div>
+    <table id="lv"></table>
+    <ul class="checks" id="checks"></ul>
+    <div class="row">
+      <button id="upload" class="go" disabled>Upload (output stays off)</button>
+      <span class="spacer"></span>
+      <button id="on" disabled title="switch this channel's output on, after checking it still holds this page's upload">Output on</button>
+      <button id="offbtn" class="warn" disabled>Output off</button>
+      <button id="lplay" class="go" hidden disabled title="walk this noise in about the laser's present level: a 0.01 Vpp sine, then the buffer, the amplitude stepped up at most 50 mA a write">Play on the laser</button>
+      <button id="lstop" class="warn" hidden disabled title="walk the noise back down to the steady level (never needs the laser enabled)">Stop the noise</button>
+    </div>
+    <div class="note" id="outnote"></div>
+    <div class="msg" id="umsg"></div>
+  </section>
+
+  <section class="wide">
+    <div class="plots">
+      <div class="plot"><div class="cap" id="cap-trace">one period</div><canvas id="cv-trace"></canvas></div>
+      <div class="plot"><div class="cap">amplitude distribution <span class="u">(grey: a Gaussian of the same RMS)</span></div><canvas id="cv-hist"></canvas></div>
+      <div class="plot"><div class="cap" id="cap-zoom">close up</div><canvas id="cv-zoom"></canvas></div>
+      <div class="plot"><div class="cap">spectrum of the buffer <span class="u">(dB re one line)</span></div><canvas id="cv-spec"></canvas></div>
+    </div>
+  </section>
+
+  <section class="wide note">
+    The buffer is one period: every line from the band's bottom to its top, spaced by the repeat rate, at one
+    amplitude, nothing outside the band. So the wrap is as smooth as the inside (C1, C2 and beyond: the
+    <i>seam</i> ratios are ~1 when the join looks like anywhere else). A generator's limit is a peak, so the RMS
+    that fits is that peak over the crest factor: optimized phases (clip-and-restore from Schroeder's) reach
+    a crest of ~1.2-1.8 where random phases give ~3-4.5, with the spectrum exactly as flat.
+    <br>Uploading never switches an output on, and goes only to a channel that is off. CH1 of the DG1022Z is
+    the laser's MOD IN: the laser keeps it driving, so nothing is uploaded there and its output is never
+    switched. Noise is <i>played</i> on it instead, through the laser card: about the level the laser holds,
+    in through a 0.01 Vpp sine, the amplitude stepped up at most 50 mA a write; Stop, laser off and the
+    panel's shutdown walk it back down first. It needs the laser card enabled and the band within MOD IN's
+    5 kHz. Each upload or play is saved (buffer, phases, levels) under <code>awg\waveforms\&lt;day&gt;</code>
+    on the data drive, and logged in <code>awg\&lt;day&gt;.jsonl</code>.
+    <br>Scope taps as of 12-03: DG1022Z CH1 on input D, DG822 #2 CH1 (X) on input E.
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const POLL_MS = 3000;
+let S = null;          // last /api/state
+let B = null;          // last build (summary + preview)
+let busy = false;
+let offsetTouched = false, rmsTouched = false, lastTarget = null;
+
+async function api(path, body) {
+  try {
+    const r = await fetch(path, body === undefined ? {} : {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    let j = null;
+    try { j = await r.json(); } catch (e) { j = null; }
+    return { ok: r.ok, status: r.status, j };
+  } catch (e) { return { ok: false, status: 0, j: { detail: "no reply from the panel" } }; }
+}
+const errOf = r => (r.j && r.j.detail) ? String(r.j.detail) : `error ${r.status}`;
+function num(id) {
+  const s = $(id).value.trim();
+  if (s === "") return null;
+  const v = Number(s);
+  return Number.isFinite(v) ? v : NaN;
+}
+function fmt(v, d = 3) {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+  const a = Math.abs(v);
+  if (a !== 0 && (a < 1e-3 || a >= 1e6)) return v.toExponential(2);
+  return v.toFixed(d);
+}
+function hz(v) {
+  if (!Number.isFinite(v)) return "—";
+  if (v >= 1e6) return (v / 1e6).toPrecision(4) + " MHz";
+  if (v >= 1e3) return (v / 1e3).toPrecision(4) + " kHz";
+  return v.toPrecision(4) + " Hz";
+}
+function sig(v, n = 3) { return Number.isFinite(v) ? Number(v.toPrecision(n)).toString() : "—"; }
+function msg(id, text, kind) { const m = $(id); m.textContent = text || ""; m.className = "msg" + (kind ? " " + kind : ""); }
+
+function target() { return S ? S.targets.find(t => t.id === $("target").value) : null; }
+function gen(t) { return S && t ? S.generators[t.gen] : null; }
+
+// ------------------------------------------------------------------ state --
+async function poll() {
+  const r = await api("api/state");
+  if (!r.ok) { msg("umsg", errOf(r), "err"); return; }
+  S = r.j;
+  paintState();
+}
+function chip(id, text, cls) { const c = $(id); c.textContent = text; c.className = "chip" + (cls ? " " + cls : ""); }
+function paintState() {
+  const g = S.generators;
+  chip("c-dg1022z", "DG1022Z" + (g.dg1022z.connected ? "" : " · " + (g.dg1022z.error || "off")), g.dg1022z.connected ? "ok" : "bad");
+  chip("c-dg822", "DG822 #2" + (g.dg822.connected ? "" : " · " + (g.dg822.error || "off")), g.dg822.connected ? "ok" : "bad");
+  chip("c-rec", S.record_dir ? "saved to " + S.record_dir : "not recorded (no data drive, or a sim panel)", S.record_dir ? "" : "lit");
+  const sel = $("target");
+  if (!sel.options.length) {
+    for (const t of S.targets) {
+      const o = document.createElement("option");
+      o.value = t.id; o.textContent = t.label + (t.scope ? `  (scope ${t.scope})` : "");
+      sel.appendChild(o);
+    }
+    sel.value = S.targets.some(t => t.id === "dg822:1") ? "dg822:1" : S.targets[0].id;
+  }
+  paintTarget();
+}
+function paintTarget() {
+  const t = target();
+  if (!t) return;
+  $("tlabel").textContent = t.label;
+  const c = t.channel_state;
+  if (!t.connected) {
+    $("chstate").textContent = t.error || "not connected";
+    chip("c-out", "output —", "");
+  } else if (c) {
+    const what = c.function === "dc" ? `DC ${fmt(c.offset, 3)} V`
+      : `${c.function || "?"} ${fmt(c.vpp, 3)} Vpp on ${fmt(c.offset, 3)} V`
+        + (c.function === "arbitrary" && c.points ? ` · ${c.points} pts` : "");
+    $("chstate").textContent = what + (c.high_z ? " · High-Z" : " · load not High-Z (set on upload)")
+      + (c.reservation ? ` · reserved by ${c.reservation.owner}` : "");
+    chip("c-out", c.on ? "output ON" : "output off", c.on ? "lit" : "ok");
+  }
+  const w = t.window;
+  $("win").textContent = w.error ? w.error
+    : `${fmt(w.lo_v, 3)} … ${fmt(w.hi_v, 3)} V, at most ±${fmt(w.max_half_v, 2)} V about the offset`
+      + (w.max_hz ? `, band ≤ ${sig(w.max_hz)} Hz` : "");
+  $("win").style.color = w.error ? "#e99" : "";
+  $("why").textContent = (w.why || []).join(" · ");
+  if (t.id !== lastTarget) {
+    lastTarget = t.id;
+    offsetTouched = false; rmsTouched = false;
+    if (B && B.grid.gen !== t.gen) build();      // the other generator: other limits
+  }
+  const isLaser = t.role === "laser";
+  // On the laser the offset is not a choice: the noise plays about its level.
+  $("off").readOnly = isLaser;
+  $("offdef").disabled = isLaser;
+  if (!offsetTouched || isLaser) $("off").value = sig(w.default_offset_v, 4);
+  const lo = t.loaded;
+  if (isLaser) {
+    const L = t.laser || {};
+    const m = L.modulation || {}, nz = m.noise || null;
+    let now = typeof L.current_a === "number" ? `the laser is at ${fmt(L.current_a, 3)} A` : "the laser's level is unknown";
+    if (m.kind === "noise" && nz) {
+      now += ` playing noise ±${sig(nz.peak_a * 1e3, 3)} mA`
+        + (nz.rms_a ? ` (${sig(nz.rms_a * 1e3, 3)} mA rms)` : "")
+        + (nz.band_hz ? ` over ${sig(nz.band_hz[0], 5)}–${sig(nz.band_hz[1], 5)} Hz` : "")
+        + (Math.abs((nz.target_peak_a || 0) - (nz.peak_a || 0)) > 1e-6 ? ` → ±${sig(nz.target_peak_a * 1e3, 3)} mA` : "");
+    } else if (m.kind === "sine") {
+      now += ` with a sine ±${sig(m.amplitude_a * 1e3, 3)} mA at ${m.frequency_hz} Hz (stop it on the laser card first)`;
+    } else if (nz && nz.target_peak_a > 0) {
+      now += ", noise starting…";
+    }
+    now += L.ramping ? " · walking" : "";
+    now += L.enabled ? " · laser control ENABLED" : " · laser control locked (enable it on the laser card to play)";
+    if (t.laser_blocked !== null) now += " · BLOCKED: " + String(t.laser_blocked || "this panel predates the 12-04 block").replace(/\.$/, "");
+    $("outnote").textContent = (t.laser_control === false
+      ? "This panel's laser cannot play noise (CH1 released, or the panel needs a restart onto the new code). "
+      : "Noise on the laser is PLAYED through the laser card about its present level. It goes in and out "
+        + "at 0 V on MOD IN (the dial current), where the generator's 43 ms blank is no step, so the laser "
+        + "walks to the dial current and back on every start and stop. ") + now + "."
+      + (L.error ? ` · ${L.error}` : "");
+  } else {
+    $("outnote").textContent = lo
+      ? `loaded from this page ${lo.uploaded_at}: ${sig(lo.band_hz[0])}–${sig(lo.band_hz[1])} Hz, `
+        + `${fmt(lo.rms_v, 3)} V rms on ${fmt(lo.offset_v, 3)} V (${fmt(lo.vpp, 3)} Vpp)`
+        + (lo.file ? ` · ${lo.file}` : "")
+      : "nothing uploaded to this channel from this page yet";
+  }
+  if (!gen(t).rate_verified) {
+    $("outnote").textContent += " · The DG822's playback rate has not been checked on a scope: confirm the "
+      + "line spacing on input E before trusting the band edges.";
+  }
+  paintLevels();
+}
+
+// ------------------------------------------------------------------ build --
+function payload() {
+  const t = target();
+  const p = { target: t ? t.id : undefined, f_lo: num("flo"), f_hi: num("fhi"),
+              phases: document.querySelector('input[name="phases"]:checked').value };
+  const pts = num("pts"), line = num("line"), over = num("over"), seed = num("seed");
+  if (pts !== null) p.points = pts;
+  if (line !== null) p.line_hz = line;
+  if (over !== null) p.oversample = over;
+  if (seed !== null) p.seed = seed;
+  return p;
+}
+async function build() {
+  if (busy) return;
+  busy = true; $("build").disabled = true;
+  msg("bmsg", "building…");
+  const r = await api("api/build", payload());
+  busy = false; $("build").disabled = false;
+  if (!r.ok) { msg("bmsg", errOf(r), "err"); return; }
+  B = r.j;
+  msg("bmsg", "");
+  rmsTouched = false;
+  paintBuild();
+  paintLevels();
+}
+function paintBuild() {
+  const g = B.grid;
+  $("buildinfo").textContent = `id ${B.id} · seed ${B.seed}`;
+  const rows = [
+    ["band", `${sig(g.band_hz[0], 6)} – ${sig(g.band_hz[1], 6)} Hz  (${g.lines} lines)`],
+    ["line spacing", `${sig(g.line_hz, 5)} Hz  · repeats every ${sig(g.period_s, 4)} s`],
+    ["buffer", `${g.points} points at ${hz(g.sample_rate_hz)}  · ${sig(g.oversample, 3)}× the top`],
+    ["crest factor", `${fmt(B.crest, 3)}  (random phases ${fmt(B.crest_random, 2)}: ×${fmt(B.rms_gain_vs_random, 2)} the RMS)`],
+    ["DAC hold", `droop ${fmt(g.droop_db, 2)} dB at the top · image ${fmt(g.image_db, 0)} dB at ${hz(g.image_hz)}`],
+    ["seam", Object.entries(B.seam || {}).map(([k, v]) => `${k} ${fmt(v, 2)}`).join("  ") + "  (≈1 = seamless)"],
+    ["built", `${B.phases}${B.start ? ", from " + B.start + " phases" : ""} in ${fmt(B.build_s, 2)} s`],
+  ];
+  $("plan").innerHTML = rows.map(([k, v]) => `<tr><td class="k">${k}</td><td class="v">${v}</td></tr>`).join("");
+  $("notes").textContent = (g.notes || []).join(" · ");
+  draw();
+}
+
+// ----------------------------------------------------------------- levels --
+// The same arithmetic the panel re-checks on upload (awgnoise.levels/_check).
+function levels() {
+  const t = target();
+  if (!B || !t) return null;
+  const off = num("off"), rms = num("rms");
+  const w = t.window;
+  const half = (Number.isFinite(rms) && rms > 0) ? rms / B.rms : null;
+  // On the laser a held sample may not step it more than the card ever does.
+  const stepHalf = (w.max_step_v && B.slew_per_s > 0)
+    ? w.max_step_v * B.grid.sample_rate_hz / B.slew_per_s : Infinity;
+  const maxRms = Number.isFinite(off) && off !== null
+    ? Math.max(0, Math.min(off - w.lo_v, w.hi_v - off, w.max_half_v, stepHalf)) * B.rms : null;
+  return { t, w, off, rms, half, maxRms,
+           vpp: half !== null ? 2 * half : null,
+           env: half !== null && Number.isFinite(off) ? [off - half, off + half] : null,
+           swing: half !== null && Number.isFinite(off) ? [off + half * B.min, off + half * B.max] : null };
+}
+function paintLevels() {
+  const L = levels();
+  const t = target();
+  if (!L) {
+    $("lv").innerHTML = ""; $("checks").innerHTML = ""; $("maxtxt").textContent = "";
+    $("upload").disabled = true; paintOutputButtons(); return;
+  }
+  if (!rmsTouched && L.maxRms !== null) {
+    // Default: the most RMS that fits, rounded DOWN so it still fits.
+    const m = L.maxRms;
+    const p = Math.pow(10, Math.floor(Math.log10(m || 1)) - 2);
+    $("rms").value = m > 0 ? String(Number((Math.floor(m / p) * p).toPrecision(3))) : "";
+  }
+  const L2 = levels();
+  $("maxtxt").textContent = L2.maxRms !== null ? `max ${fmt(L2.maxRms, 4)} V rms here` : "";
+  const g = gen(t), grid = B.grid, s = L2.w.scale;
+  const rows = [];
+  if (L2.vpp !== null && Number.isFinite(L2.off)) {
+    rows.push(["generator", `${fmt(L2.vpp, 4)} Vpp on ${fmt(L2.off, 4)} V · full scale ${fmt(L2.env[0], 3)} … ${fmt(L2.env[1], 3)} V`]);
+    const lineAmp = L2.rms * Math.sqrt(2 / grid.lines);
+    const asd = L2.rms / Math.sqrt(grid.bandwidth_hz);
+    const slew = B.slew_per_s * L2.half;                 // V/s at the generator
+    rows.push(["per line", `${sig(lineAmp * 1e3, 3)} mV amplitude · ≈ ${sig(asd * 1e3, 3)} mV/√Hz over ${sig(grid.bandwidth_hz)} Hz`]);
+    if (s && s.unit === "piezo V") {
+      rows.push(["at the piezo", `${sig(L2.rms * s.per_v, 3)} V rms · output ${fmt(s.dc + s.per_v * L2.env[0], 2)} … ${fmt(s.dc + s.per_v * L2.env[1], 2)} V of 0–${sig(s.range_v)}`]);
+      rows.push(["fastest slew", `${sig(slew * s.per_v / 1e3, 3)} V/ms at the piezo (${sig(slew / 1e3, 3)} V/ms from the generator): `
+        + `the MDT693A's current limit has to keep up with this`]);
+    } else if (s && s.unit === "A") {
+      rows.push(["laser current", `${sig(L2.rms * s.per_v * 1e3, 3)} mA rms · ±${sig(L2.half * s.per_v * 1e3, 3)} mA full scale · ${s.note}`]);
+      rows.push(["fastest slew", `${sig(slew * s.per_v, 3)} mA/ms (${sig(slew / 1e3, 3)} V/ms on MOD IN) · `
+        + `largest step between held samples ${sig(slew / grid.sample_rate_hz * s.per_v * 1e3, 3)} mA`]);
+      const img = grid.image_hz;
+      if (Number.isFinite(img) && L2.w.max_hz && img < L2.w.max_hz) {
+        rows.push(["DAC images", `the first image, at ${hz(img)} (${fmt(grid.image_db, 0)} dB), is inside MOD IN's `
+          + `${sig(L2.w.max_hz)} Hz, so the laser follows it: a higher oversample moves it out`]);
+      }
+    }
+  }
+  $("lv").innerHTML = rows.map(([k, v]) => `<tr><td class="k">${k}</td><td class="v">${v}</td></tr>`).join("");
+
+  const c = t.channel_state;
+  const checks = [];
+  const add = (ok, text, level) => checks.push({ ok, text, level: !!level });
+  add(t.connected, t.connected ? `${g.label} connected` : `${g.label}: ${t.error || "not connected"}`);
+  add(!L2.w.error, L2.w.error ? L2.w.error : "the channel's limits are known");
+  const isLaser = t.role === "laser";
+  if (isLaser) {
+    const Ls = t.laser || {}, m = Ls.modulation || {};
+    add(!!t.laser_control, t.laser_control ? "the laser card can play noise, walked in from its level"
+      : "the laser card cannot play noise here (CH1 released, or a restart onto the new code is needed)");
+    // Played only when the panel says, explicitly, that nothing blocks it: a
+    // panel that predates the block (12-04 scope check) does not say.
+    add(t.laser_blocked === null, t.laser_blocked === null ? "the live-noise switch is cleared"
+      : (t.laser_blocked || "noise on the laser is switched off: the 12-04 scope check found the DG1022Z "
+         + "blanking CH1 to 0 V (the dial current) for 43 ms at each switch into and out of the arbitrary waveform"));
+    add(!!Ls.enabled, Ls.enabled ? "laser control enabled" : "laser control is locked: enable it on the laser card");
+    add(m.kind !== "sine", m.kind === "sine" ? "a sine is running on the laser: stop it first" : "no sine running");
+    add(Ls.range_held === true, Ls.range_held === true
+      ? "the output range is held (no auto-range blanks)"
+      : "the output range is not held: auto-ranging blanks the laser ~40 ms at about ±2 V on MOD IN "
+        + "(it is held the first time the laser passes ±2.5 V)");
+    const atZero = m.switch_at_zero !== false;
+    const dial = (t.window.scale || {}).dial_a;
+    if (atZero) add(t.window.switch_inside_rails !== false, t.window.switch_inside_rails !== false
+      ? `it goes in and out at 0 V on MOD IN (the dial${dial ? ", " + fmt(dial, 3) + " A" : ""}), inside the rails`
+      : `0 V on MOD IN (the dial${dial ? ", " + fmt(dial, 3) + " A" : ""}) is outside the laser card's rails, and the noise goes in and out there`);
+  } else {
+    add(c ? !c.on : false, c ? (c.on ? "the output is ON: upload only to a channel that is off" : "the output is off") : "channel state unknown");
+  }
+  const ptsOk = grid.points >= g.min_points && grid.points <= g.max_points;
+  const rateOk = grid.sample_rate_hz >= g.srate_min * (1 - 1e-9) && grid.sample_rate_hz <= g.srate_max * (1 + 1e-9);
+  add(ptsOk && rateOk && grid.gen === t.gen, grid.gen !== t.gen ? "built for the other generator: Build again"
+      : `${grid.points} points at ${hz(grid.sample_rate_hz)} fit the ${g.label}`);
+  if (L2.w.max_hz) add(grid.band_hz[1] <= L2.w.max_hz + 1e-9, `band top ${sig(grid.band_hz[1])} Hz ≤ ${sig(L2.w.max_hz)} Hz`);
+  const lvOk = L2.vpp !== null && Number.isFinite(L2.off);
+  add(lvOk, lvOk ? "an RMS and an offset are set" : "set an RMS (> 0) and an offset");
+  if (lvOk) {
+    add(L2.vpp <= g.vpp_max + 1e-9, `${fmt(L2.vpp, 3)} Vpp ≤ ${g.vpp_max} Vpp`, true);
+    add(L2.half <= L2.w.max_half_v + 1e-9, `±${fmt(L2.half, 3)} V ≤ ±${fmt(L2.w.max_half_v, 2)} V about the offset`, true);
+    if (L2.w.max_step_v) {
+      const st = L2.half * B.slew_per_s / grid.sample_rate_hz;
+      add(st <= L2.w.max_step_v + 1e-9, `largest sample step ${fmt(st, 3)} V ≤ ${fmt(L2.w.max_step_v, 2)} V`
+        + ` (${sig(L2.w.max_step_v * 100, 2)} mA): at ${hz(grid.sample_rate_hz)}`
+        + (st > L2.w.max_step_v ? ", raise the oversample or lower the RMS" : ""), true);
+    }
+    add(L2.env[0] >= L2.w.lo_v - 1e-6 && L2.env[1] <= L2.w.hi_v + 1e-6,
+        `full scale ${fmt(L2.env[0], 3)} … ${fmt(L2.env[1], 3)} V inside ${fmt(L2.w.lo_v, 3)} … ${fmt(L2.w.hi_v, 3)} V`, true);
+  }
+  $("checks").innerHTML = checks.map(k => `<li class="${k.ok ? "pass" : "fail"}">${k.text}</li>`).join("");
+  const levelBad = checks.some(k => k.level && !k.ok);
+  $("rms").classList.toggle("bad", levelBad);
+  $("off").classList.toggle("bad", levelBad);
+  $("upload").disabled = busy || isLaser || checks.some(k => !k.ok);
+  $("lplay").disabled = busy || !isLaser || checks.some(k => !k.ok);
+  paintOutputButtons();
+}
+function paintOutputButtons() {
+  const t = target();
+  const c = t && t.channel_state;
+  const isLaser = !!t && t.role === "laser";
+  for (const id of ["upload", "on", "offbtn"]) $(id).hidden = isLaser;
+  for (const id of ["lplay", "lstop"]) $(id).hidden = !isLaser;
+  const ctl = t && t.output_control && t.connected && c;
+  $("on").disabled = !(ctl && !c.on && t.loaded);
+  $("offbtn").disabled = !(ctl && c.on);
+  const m = (isLaser && t.laser && t.laser.modulation) || {};
+  $("lstop").disabled = !(isLaser && t.laser_control && (m.kind === "noise" || (m.noise && m.noise.target_peak_a > 0)));
+  if (isLaser && !B) $("lplay").disabled = true;
+}
+
+async function upload() {
+  const L = levels();
+  if (!L || !B) return;
+  const t = L.t;
+  if (!confirm(`Upload to ${t.label}?\n\n${sig(B.grid.band_hz[0], 6)}–${sig(B.grid.band_hz[1], 6)} Hz, `
+      + `${fmt(L.rms, 4)} V rms on ${fmt(L.off, 4)} V (${fmt(L.vpp, 4)} Vpp).\nThe output stays OFF.`)) return;
+  busy = true; $("upload").disabled = true; msg("umsg", "uploading…");
+  const r = await api("api/upload", { id: B.id, target: t.id, rms_v: L.rms, offset_v: L.off });
+  busy = false;
+  if (!r.ok) { msg("umsg", errOf(r), "err"); await poll(); return; }
+  const f = r.j.files || {};
+  msg("umsg", `uploaded to ${t.label}; output off.` + (f.npz ? ` Saved ${f.npz}` : (f.error ? ` Not saved: ${f.error}` : " Not recorded.")), "ok");
+  await poll();
+}
+async function output(on) {
+  const t = target();
+  if (!t) return;
+  if (on) {
+    const lo = t.loaded;
+    if (!confirm(`Switch ${t.label} ON?\n\nIt plays ${sig(lo.band_hz[0], 6)}–${sig(lo.band_hz[1], 6)} Hz at `
+        + `${fmt(lo.rms_v, 4)} V rms on ${fmt(lo.offset_v, 4)} V into the device on that input.`)) return;
+  }
+  msg("umsg", on ? "switching on…" : "switching off…");
+  const r = await api("api/output", { target: t.id, on });
+  if (!r.ok) { msg("umsg", errOf(r), "err"); } else { msg("umsg", `${t.label}: output ${r.j.channel.on ? "ON" : "off"}`, "ok"); }
+  await poll();
+}
+async function laserPlay() {
+  const L = levels();
+  if (!L || !B) return;
+  const s = L.w.scale || { per_v: 0.1 };
+  const Ls = L.t.laser || {};
+  if (!confirm(`Play this noise on the LASER?\n\n${sig(B.grid.band_hz[0], 6)}–${sig(B.grid.band_hz[1], 6)} Hz, `
+      + `${sig(L.rms * s.per_v * 1e3, 3)} mA rms (±${sig(L.half * s.per_v * 1e3, 3)} mA full scale) about `
+      + `${typeof Ls.current_a === "number" ? fmt(Ls.current_a, 3) + " A" : "its present level"}.\n\n`
+      + `The generator blanks to 0 V for 43 ms at the switch into and out of the buffer, so it switches `
+      + `at 0 V on MOD IN: the laser is ramped to the dial current (${fmt((s.dial_a ?? 1), 3)} A) first, `
+      + `switched there (a 0.01 Vpp sine, then the buffer), walked back to its level, then the amplitude `
+      + `is stepped up at most 50 mA a write. Stopping walks the same way back. The output never stops.`)) return;
+  busy = true; $("lplay").disabled = true; msg("umsg", "starting the noise on the laser…");
+  const r = await api("api/laser", { on: true, id: B.id, rms_v: L.rms });
+  busy = false;
+  if (!r.ok) { msg("umsg", errOf(r), "err"); await poll(); return; }
+  const f = r.j.files || {};
+  msg("umsg", "the noise is walking in on the laser." + (f.npz ? ` Saved ${f.npz}` : (f.error ? ` Not saved: ${f.error}` : " Not recorded.")), "ok");
+  await poll();
+}
+async function laserStop() {
+  msg("umsg", "walking the noise down…");
+  const r = await api("api/laser", { on: false });
+  if (!r.ok) { msg("umsg", errOf(r), "err"); } else { msg("umsg", "the noise is walking down to the steady level", "ok"); }
+  await poll();
+}
+
+// ------------------------------------------------------------------ plots --
+function canvas(id) {
+  const cv = $(id), dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.font = "10px system-ui, sans-serif";
+  return { ctx, w, h };
+}
+function ticks(a, b, n = 5) {
+  if (!(b > a)) return [a];
+  const raw = (b - a) / n, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 5, 10].map(m => m * p).find(s => s >= raw) || raw;
+  const out = [];
+  for (let v = Math.ceil(a / step) * step; v <= b + step * 1e-9; v += step) out.push(Math.abs(v) < step * 1e-9 ? 0 : v);
+  return out;
+}
+function frame(P, x0, x1, y0, y1, xl, yl) {
+  const { ctx, w, h } = P, L = 44, R = 8, T = 8, Bm = 22;
+  const X = v => L + (v - x0) / (x1 - x0 || 1) * (w - L - R);
+  const Y = v => h - Bm - (v - y0) / (y1 - y0 || 1) * (h - T - Bm);
+  ctx.strokeStyle = "#262626"; ctx.fillStyle = "#888"; ctx.lineWidth = 1;
+  for (const v of ticks(y0, y1, 4)) { ctx.beginPath(); ctx.moveTo(L, Y(v)); ctx.lineTo(w - R, Y(v)); ctx.stroke(); ctx.fillText(sig(v, 3), 2, Y(v) + 3); }
+  for (const v of ticks(x0, x1, 6)) { ctx.beginPath(); ctx.moveTo(X(v), T); ctx.lineTo(X(v), h - Bm); ctx.stroke(); ctx.fillText(sig(v, 3), X(v) - 8, h - 8); }
+  ctx.fillText(xl, w - R - ctx.measureText(xl).width, h - 8 - 10);
+  ctx.fillText(yl, L + 4, T + 10);
+  return { X, Y, L, R, T, Bm };
+}
+function hline(P, F, y, color, x0, x1) {
+  const { ctx } = P;
+  ctx.save(); ctx.strokeStyle = color; ctx.setLineDash([4, 3]);
+  ctx.beginPath(); ctx.moveTo(F.X(x0), F.Y(y)); ctx.lineTo(F.X(x1), F.Y(y)); ctx.stroke(); ctx.restore();
+}
+function draw() {
+  if (!B) return;
+  const L = levels();
+  const toV = (L && L.half !== null && Number.isFinite(L.off)) ? (v => L.off + L.half * v) : (v => v);
+  const unit = (L && L.half !== null && Number.isFinite(L.off)) ? "V" : "×full scale";
+  const pv = B.preview;
+  // one period, min/max envelope
+  {
+    const P = canvas("cv-trace"), tr = pv.trace;
+    const t1 = B.grid.period_s;
+    let ys = tr.lo.map(toV).concat(tr.hi.map(toV));
+    const lims = [];
+    if (L && L.w && !L.w.error && unit === "V") lims.push(L.w.lo_v, L.w.hi_v);
+    let y0 = Math.min(...ys, ...lims), y1 = Math.max(...ys, ...lims);
+    const pad = (y1 - y0) * 0.06 || 0.1; y0 -= pad; y1 += pad;
+    const F = frame(P, 0, t1, y0, y1, "s", unit);
+    P.ctx.strokeStyle = "#5aa0d8";
+    for (let i = 0; i < tr.t.length; i++) {
+      const x = F.X(tr.t[i]);
+      P.ctx.beginPath(); P.ctx.moveTo(x, F.Y(toV(tr.lo[i]))); P.ctx.lineTo(x, F.Y(toV(tr.hi[i])) - 0.5); P.ctx.stroke();
+    }
+    if (lims.length) { hline(P, F, lims[0], "#c55", 0, t1); hline(P, F, lims[1], "#c55", 0, t1); }
+    $("cap-trace").textContent = `one period, ${sig(t1, 4)} s` + (lims.length ? " (red: the channel's allowed window)" : "");
+  }
+  // close up
+  {
+    const P = canvas("cv-zoom"), z = pv.zoom;
+    const ys = z.y.map(toV), tms = z.y.map((_, i) => i * z.dt * 1e3);
+    let y0 = Math.min(...ys), y1 = Math.max(...ys); const pad = (y1 - y0) * 0.08 || 0.1; y0 -= pad; y1 += pad;
+    const F = frame(P, 0, tms[tms.length - 1], y0, y1, "ms", unit);
+    P.ctx.strokeStyle = "#5aa0d8"; P.ctx.beginPath();
+    // A zero-order hold: each sample held for one sample period.
+    ys.forEach((y, i) => { const x = F.X(tms[i]); if (i === 0) P.ctx.moveTo(x, F.Y(y)); else { P.ctx.lineTo(x, F.Y(ys[i - 1])); P.ctx.lineTo(x, F.Y(y)); } });
+    P.ctx.stroke();
+    $("cap-zoom").textContent = `close up: the first ${z.y.length} samples, as the DAC holds them`;
+  }
+  // histogram
+  {
+    const P = canvas("cv-hist"), h = pv.hist;
+    const n = h.counts.reduce((a, b) => a + b, 0) || 1, bw = h.edges[1] - h.edges[0];
+    const dens = h.counts.map(c => c / n / bw);
+    const sd = B.rms, gauss = x => Math.exp(-0.5 * (x / sd) ** 2) / (sd * Math.sqrt(2 * Math.PI));
+    const ymax = Math.max(...dens, gauss(0)) * 1.08;
+    const F = frame(P, -1, 1, 0, ymax, "×full scale", "density");
+    P.ctx.fillStyle = "#3b6f94";
+    dens.forEach((d, i) => { const xa = F.X(h.edges[i]), xb = F.X(h.edges[i + 1]); P.ctx.fillRect(xa + 0.5, F.Y(d), Math.max(1, xb - xa - 1), F.Y(0) - F.Y(d)); });
+    P.ctx.strokeStyle = "#999"; P.ctx.beginPath();
+    for (let i = 0; i <= 120; i++) { const x = -1 + 2 * i / 120; const px = F.X(x), py = F.Y(gauss(x)); if (i) P.ctx.lineTo(px, py); else P.ctx.moveTo(px, py); }
+    P.ctx.stroke();
+  }
+  // spectrum
+  {
+    const P = canvas("cv-spec"), sp = pv.spectrum;
+    const fmax = sp.f[sp.f.length - 1] || 1;
+    const F = frame(P, 0, fmax, -170, 10, "Hz", "dB");
+    const g = B.grid;
+    P.ctx.fillStyle = "rgba(90,160,216,0.12)";
+    P.ctx.fillRect(F.X(g.band_hz[0]), F.Y(10), Math.max(1, F.X(g.band_hz[1]) - F.X(g.band_hz[0])), F.Y(-170) - F.Y(10));
+    P.ctx.strokeStyle = "#5aa0d8"; P.ctx.beginPath();
+    sp.f.forEach((f, i) => { const x = F.X(f), y = F.Y(Math.max(-170, sp.db[i])); if (i) P.ctx.lineTo(x, y); else P.ctx.moveTo(x, y); });
+    P.ctx.stroke();
+  }
+}
+
+// ----------------------------------------------------------------- wiring --
+$("build").addEventListener("click", build);
+for (const id of ["flo", "fhi", "pts", "line", "over", "seed"]) {
+  $(id).addEventListener("keydown", e => { if (e.key === "Enter") build(); });
+}
+document.querySelectorAll('input[name="phases"]').forEach(r => r.addEventListener("change", build));
+$("target").addEventListener("change", () => { paintTarget(); draw(); });
+$("off").addEventListener("input", () => { offsetTouched = true; paintLevels(); draw(); });
+$("rms").addEventListener("input", () => { rmsTouched = true; paintLevels(); draw(); });
+$("offdef").addEventListener("click", () => { offsetTouched = false; rmsTouched = false; paintTarget(); draw(); });
+$("rmsmax").addEventListener("click", () => { rmsTouched = false; paintLevels(); draw(); });
+$("upload").addEventListener("click", upload);
+$("on").addEventListener("click", () => output(true));
+$("offbtn").addEventListener("click", () => output(false));
+$("lplay").addEventListener("click", laserPlay);
+$("lstop").addEventListener("click", laserStop);
+window.addEventListener("resize", draw);
+
+(async () => {
+  await poll();
+  await build();
+  setInterval(poll, POLL_MS);
+})();
+</script>
+</body>
+</html>

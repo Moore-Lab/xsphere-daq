@@ -73,9 +73,14 @@ Each H4 toggle opens with its picture, then one bold verdict line, then the deta
 - `old_str` must match the stored text exactly, escapes included. A miss gives a `no_match` warning, so check the result.
 - Anchor on nearby text that has no underscores or time ranges, or write the escaped form. In JSON, `\:` is written `\\:`.
 - You can insert whole toggles this way. On 10/26 a new H3 topic went in by anchoring on the end of the previous topic, including its two `</toggle>` lines, plus the next topic's opening lines.
+- A warning "Content was automatically corrected ... to match the page" means the old_str matched fuzzily. Re-fetch and look at where the text landed. On 11/25 an old_str ending in `\n` matched a sentence in the middle of a bullet. The new bullet split the old one, and its tail rode along to the end of the next bullet added after it. Anchor list items on the start of the next item (`\n- <b>Cycle 7`), not on a trailing newline.
+- `insert_content` with `after_content` puts the new list one level below the anchor line. On 12/01 three At a glance bullets each anchored on the previous bullet's last sub-bullet, and each landed one level deeper (a staircase). To add a top-level bullet after one with sub-bullets, use `update_content`: replace the last sub-bullet line with itself plus `\n- <b>New bullet</b>...`. Re-fetch afterwards and check the indentation.
 
 **Limits on images and videos.**
-- `update_content` can't match image or video blocks, so it can't move, delete or re-caption them.
+- Swapping a picture in place works (12/15, 50 figures on the Xenon page): `old_str` = the whole stored `<image source="notion-file-block://...&name=X.png">` line, alone or with the start of its caption; `new_str` = `<image source="file-upload://ID">` plus the new start of the caption. The rest of the caption stays. Take the source line from a fresh fetch. Up to 17 in one call.
+  Earlier notes here said an image tag can't be matched; that was true when tried in November. Not tried for videos, or for moving or deleting.
+- It can edit the caption text (11/17): use an old_str made of caption words only, without the tag or `</image>`.
+  To correct a plot, keep the old picture, re-caption it "First version", and insert the redone one beside it.
 - You can still insert new ones next to text: swap a placeholder line, or prepend the image to a verdict line.
 
 **Whole-page rewrites: `replace_content`.** Send the entire page as `new_str`.
@@ -86,6 +91,8 @@ Each H4 toggle opens with its picture, then one bold verdict line, then the deta
 **Formatting rules.**
 - Put an image on its own line, with blank lines around it. Inside a paragraph it renders as literal text.
 - Write file and script names as inline code (`` `runs/ln2_pulse.py` ``). Otherwise Notion turns names like `pulse.py` into fake web links.
+- Captions too: on 11/25 a bare `runs/xy_20261125/one_sphere.py` in an image caption became a fake link. Leave `.py` names out of captions and put them in the h4 below.
+- Quoted log lines too: a `.py` name inside "..." becomes a fake link; put the command in inline code. Text like `F/<F>` is read as a tag and stored escaped (`F/\<F>`); it shows as written, but the update returns a warning.
 
 ## Uploading pictures and videos
 

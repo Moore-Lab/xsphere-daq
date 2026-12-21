@@ -111,6 +111,44 @@ def test_an_output_the_generator_cannot_report_is_unknown_not_the_cache():
     assert gen.queries == 2                         # nothing to ask once let go
 
 
+class _DeadVisaSession:
+    """The generator's VISA resource after it re-arrived on USB: every call
+    fails, as pyvisa's do with VI_ERROR_CONN_LOST."""
+
+    timeout, read_termination, write_termination = 5000, "\n", "\n"
+
+    def _gone(self, *a):
+        raise OSError("VI_ERROR_CONN_LOST (-1073807194)")
+
+    write = write_raw = query = clear = close = _gone
+
+
+def test_a_lost_link_closes_the_session_and_a_reconnect_brings_it_back():
+    """11-12: the DG822 re-arrived on USB; with no /rigol page polling, the
+    panel kept reporting it connected. The nebulizer check now lets the
+    session find the dead link and close itself, and connect recovers it."""
+    from rigol_dg822.sim import reset_simulated_instrument
+    from rigol_dg822.webapp import DG822Session, start, stop
+
+    reset_simulated_instrument()
+    s = DG822Session(simulate=True)
+    start(s)
+    assert s.ok, s.error
+    rig = _rig(s)
+    try:
+        s.controller.connection._instrument = _DeadVisaSession()     # pulled
+        neb = rig.conditions()["nebulizer"]
+        assert neb["available"] is False and neb["output"] is None
+        assert "lost the DG822" in neb["error"] and "press connect" in neb["error"]
+        assert not s.ok and s.state(refresh=False)["connected"] is False
+        assert "lost the DG822" in _generator_item(rig.conditions())["msg"]
+        s.connect(simulate=True)                                     # the page's connect
+        neb = rig.conditions()["nebulizer"]
+        assert neb["available"] is True and neb["output"] is False
+    finally:
+        stop(s)
+
+
 def _generator_item(cond):
     return next(i for i in cond["readiness"]["items"] if i["id"] == "generator")
 

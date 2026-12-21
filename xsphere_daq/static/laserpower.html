@@ -1,0 +1,302 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>laser power — xsphere-daq</title>
+<link rel="icon" type="image/x-icon" href="../favicon.ico">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #111; color: #ddd; font: 13px system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #262626; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; }
+  .chip { padding: 2px 8px; border-radius: 10px; background: #1d1d1d; border: 1px solid #333; color: #aaa; font-size: 12px; white-space: nowrap; }
+  .chip.ok { border-color: #2f5f2f; color: #9d9; } .chip.bad { border-color: #6a3030; color: #e99; }
+  .chip.lit { border-color: #7a5a20; color: #fc8; }
+  .spacer { flex: 1; }
+  a { color: #8bd; }
+  button { background: #2a2a2a; color: #ddd; border: 1px solid #444; border-radius: 4px; padding: 4px 10px; cursor: pointer; font: inherit; }
+  button.tiny { padding: 2px 8px; font-size: 12px; }
+  button.ghost { background: transparent; }
+  button:hover:not(:disabled) { background: #333; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.warn { border-color: #7a3a3a; color: #f99; }
+  button.on { border-color: #a07020; color: #fc8; }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 14px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background: #161616; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; }
+  section.wide { grid-column: 1 / -1; }
+  section h2 { font-size: 13px; margin: 0 0 8px; font-weight: 600; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  section h2 .sub { color: #888; font-weight: 400; font-size: 12px; }
+  section h3 { font-size: 12px; margin: 14px 0 4px; color: #bbb; font-weight: 600; }
+  .row { display: flex; gap: 6px; align-items: center; margin: 6px 0; flex-wrap: wrap; }
+  .row label { color: #999; }
+  input { background: #0e0e0e; color: #eee; border: 1px solid #3a3a3a; border-radius: 3px; padding: 3px 5px; font: inherit; width: 70px; }
+  input.dirty { border-color: #a80; }
+  .u { color: #888; font-size: 12px; }
+  .big { font-size: 28px; font-variant-numeric: tabular-nums; }
+  .big.dim { color: #777; }
+  .bar { height: 6px; background: #0b0b0b; border: 1px solid #333; border-radius: 3px; margin: 6px 0; }
+  .bar > div { height: 100%; background: #b07a2a; border-radius: 3px; width: 0; }
+  .note { color: #888; font-size: 12px; line-height: 1.5; }
+  .warnbox { color: #e9a250; font-size: 12px; margin: 6px 0; }
+  .msg { min-height: 1.3em; color: #999; font-size: 12px; }
+  .msg.err { color: #e88; }
+  table { border-collapse: collapse; font-size: 12px; } td { padding: 1px 12px 1px 0; vertical-align: top; } td.k { color: #888; }
+  svg text { fill: #888; font-size: 10px; }
+  .sum { display: flex; gap: 18px; flex-wrap: wrap; align-items: baseline; }
+  .sum b { font-size: 16px; font-variant-numeric: tabular-nums; color: #eee; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Laser power</h1>
+  <span class="chip" id="c-laser">laser · DG1022Z</span>
+  <span class="chip" id="c-wp">waveplate · KDC101</span>
+  <span class="spacer"></span>
+  <a href="../wfg/" target="_blank" rel="noopener">waveform page &#8599;</a>
+  <a href="waveplate/" target="_blank" rel="noopener">KDC101 front panel &#8599;</a>
+</header>
+<main>
+  <section class="wide">
+    <div class="sum">
+      <span>green and IR, set by the laser current: <b id="s-amps">—</b> A</span>
+      <span>IR alone, set by the waveplate: <b id="s-ir">—</b></span>
+    </div>
+    <div class="note">The laser current (DG1022Z CH1 on the Mephisto's MOD IN) changes the green and the IR together.
+      The half-wave plate before the PBS changes only the IR that reaches the trap: through the PBS it goes as
+      cos²(2(θ − θ<sub>max</sub>)), with a period of 90°. So turn the current for both beams, and the waveplate
+      to move the IR on its own.</div>
+  </section>
+
+  <section>
+    <h2>Laser current <span class="sub">DG1022Z CH1 → MOD IN · green + IR</span></h2>
+    <div class="row"><span class="big" id="l-amps">—</span><span class="u">A</span><span class="u" id="l-volts"></span></div>
+    <div class="bar"><div id="l-fill"></div></div>
+    <div class="row">
+      <button id="l-lock" class="tiny">enable</button><span class="u" id="l-locktxt"></span>
+      <span class="spacer"></span><button id="l-off" class="warn tiny">laser OFF</button>
+    </div>
+    <div class="row"><label>current</label><input id="l-in" inputmode="decimal" title="amps; Enter to ramp there">
+      <span class="u">A</span><button id="l-go" class="tiny">go</button></div>
+    <div class="row"><label>sine ±</label><input id="l-mamp" inputmode="decimal" placeholder="0.10"
+        title="amplitude in amps, peak"><span class="u">A</span>
+      <input id="l-mhz" inputmode="decimal" placeholder="100" title="frequency, up to 5 kHz"><span class="u">Hz</span>
+      <button id="l-mgo" class="tiny">sine</button><button id="l-mstop" class="tiny">stop</button></div>
+    <div class="note" id="l-rails"></div>
+    <div class="warnbox" id="l-warn" hidden></div>
+    <div class="msg" id="l-msg"></div>
+  </section>
+
+  <section>
+    <h2>IR waveplate <span class="sub" id="w-sub">PRM1-Z8 on KDC101 · IR only</span></h2>
+    <div id="wp"></div>
+    <svg id="curve" viewBox="0 0 360 90" width="100%" height="80" preserveAspectRatio="none"></svg>
+    <h3>Calibration: the angle of most IR</h3>
+    <div class="row">
+      <label>θ<sub>max</sub></label><input id="c-max" inputmode="decimal"><span class="u">°</span>
+      <button id="c-set" class="tiny">set</button>
+      <button id="c-here" class="tiny" title="the present angle is where the IR is brightest">this angle is the most</button>
+    </div>
+    <div class="row">
+      <label>darkest</label><input id="c-min" inputmode="decimal" title="IR left at the darkest angle, % of the most"><span class="u">% of the most</span>
+      <button id="c-mset" class="tiny">set</button>
+    </div>
+    <div class="note" id="c-note"></div>
+    <div class="msg" id="c-msg"></div>
+    <h3>The cube</h3>
+    <table id="w-tbl"></table>
+    <div class="row">
+      <button id="w-en" class="tiny">disable</button><button id="w-ident" class="tiny">identify</button>
+      <button id="w-conn" class="tiny">connect</button><button id="w-rel" class="tiny" title="let go of the USB handle so Kinesis can open the cube">release (for Kinesis)</button>
+    </div>
+    <div class="msg" id="w-msg"></div>
+  </section>
+</main>
+<script src="../static/waveplate.js"></script>
+<script>
+"use strict";
+const BASE = location.pathname.replace(/\/+$/, "");
+const API = BASE + "/api";
+const WP_API = BASE + "/waveplate/api";
+const ROOT = BASE.replace(/\/laserpower$/, "");
+const LASER_API = ROOT + "/wfg/api/laser";
+const $ = id => document.getElementById(id);
+let S = null;
+
+async function req(url, body) {
+  try {
+    const r = await fetch(url, body === undefined ? {} : {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    let j = {};
+    try { j = await r.json(); } catch (e) { }
+    return { ok: r.ok, status: r.status, j: j || {} };
+  } catch (e) { return { ok: false, status: 0, j: { detail: "no reply from the panel" } }; }
+}
+const errOf = r => (r.j && r.j.detail) ? String(r.j.detail) : `error ${r.status}`;
+function say(id, text, err) { const m = $(id); m.textContent = text || ""; m.classList.toggle("err", !!err); }
+for (const id of ["l-in", "l-mamp", "l-mhz", "c-max", "c-min"]) $(id).addEventListener("input", () => $(id).classList.add("dirty"));
+const editing = x => x.classList.contains("dirty") || document.activeElement === x;
+
+// ---- the laser: the same /wfg/api/laser routes as the dashboard's Laser power card ----
+async function laser(path, body, what) {
+  say("l-msg", `${what}…`);
+  const r = await req(`${LASER_API}/${path}`, body || {});
+  say("l-msg", r.ok ? `sent: ${what}` : `${what}: ${errOf(r)}`, !r.ok);
+  setTimeout(poll, 300);
+}
+$("l-off").onclick = () => laser("off", {}, "laser off");
+$("l-lock").onclick = () => { const on = S && S.laser && S.laser.enabled; laser(on ? "disable" : "enable", {}, on ? "lock" : "enable"); };
+const goAmps = () => {
+  const a = Number($("l-in").value.trim());
+  if (!Number.isFinite(a)) return say("l-msg", "current must be a number", true);
+  $("l-in").classList.remove("dirty");
+  laser("current", { amps: a }, `set ${a} A`);
+};
+$("l-go").onclick = goAmps;
+$("l-in").onkeydown = e => { if (e.key === "Enter") goAmps(); };
+const sine = () => {
+  const m = (S && S.laser && S.laser.modulation) || {};
+  const a = $("l-mamp").value.trim() ? Number($("l-mamp").value) : (m.target_amplitude_a || 0.1);
+  const f = $("l-mhz").value.trim() ? Number($("l-mhz").value) : (m.target_frequency_hz || 100);
+  if (!(a > 0) || !(f > 0)) return say("l-msg", "amplitude and frequency must be positive numbers", true);
+  laser("modulate", { amps: a, hz: f }, `sine ±${a} A at ${f} Hz`);
+};
+$("l-mgo").onclick = sine;
+$("l-mstop").onclick = () => laser("unmodulate", {}, "stop the modulation (sine or noise)");
+
+function paintLaser(s) {
+  const released = !!s.released, avail = s.available !== false && !released;
+  const a = s.current_a, v = s.volts, on = !!s.enabled, m = s.modulation || {};
+  const modOn = !!m.on, modWanted = (m.target_amplitude_a || 0) > 0;
+  const isOff = typeof a === "number" && a <= 1e-6;
+  const chip = $("c-laser");
+  chip.className = "chip " + (avail ? (isOff ? "ok" : "lit") : "bad");
+  chip.textContent = avail ? `laser ${typeof a === "number" ? a.toFixed(3) + " A" : ""}` : "laser unavailable";
+  $("l-amps").textContent = typeof a === "number" ? a.toFixed(3) : "—";
+  $("l-amps").classList.toggle("dim", !avail || isOff);
+  $("s-amps").textContent = typeof a === "number" ? a.toFixed(3) : "—";
+  $("l-volts").textContent = typeof v === "number"
+    ? (modOn ? (m.kind === "noise" ? `noise ±${(m.amplitude_a * 1000).toFixed(1)} mA` + (m.noise && m.noise.rms_a ? ` (${(m.noise.rms_a * 1000).toFixed(1)} rms)` : "") + " · " : `±${(m.amplitude_a * 1000).toFixed(1)} mA · ${m.frequency_hz} Hz · `) : "")
+      + `${v >= 0 ? "+" : ""}${v.toFixed(2)} V on MOD IN` + (s.ramping ? " →" : "") : "";
+  const lo = s.limit_min_a ?? 0, hi = s.limit_max_a ?? 2;
+  $("l-fill").style.width = typeof a === "number" ? (Math.max(0, Math.min(1, (a - lo) / Math.max(1e-9, hi - lo))) * 100).toFixed(1) + "%" : "0";
+  $("l-locktxt").textContent = avail ? (on ? "⚠ laser control ENABLED" : "locked: levels cannot be commanded")
+    : released ? "CH1 released to the waveform page" : (s.reason || "unavailable");
+  $("l-lock").textContent = on ? "lock" : "enable";
+  $("l-lock").classList.toggle("on", on);
+  $("l-lock").disabled = !avail;
+  $("l-off").disabled = !avail;
+  $("l-go").disabled = $("l-in").disabled = !avail || !on || modOn || modWanted;
+  if (!editing($("l-in"))) $("l-in").placeholder = typeof a === "number" ? a.toFixed(2) : "1.00";
+  $("l-mgo").disabled = $("l-mamp").disabled = $("l-mhz").disabled = !avail || !on;
+  $("l-mstop").disabled = !avail || !(modOn || modWanted);
+  $("l-mgo").classList.toggle("on", modOn);
+  $("l-rails").textContent = avail
+    ? `rails ${lo.toFixed(2)}–${hi.toFixed(2)} A · ${(s.slew_a_per_s ?? 2).toFixed(1)} A/s · dial ${(s.front_panel_a ?? 1).toFixed(3)} A`
+      + (s.ramping ? ` · ramping to ${(s.target_current_a ?? 0).toFixed(3)} A` : "")
+      + (modOn ? ` · ${m.kind === "noise" ? "noise" : "sine"} ${(m.trough_a ?? 0).toFixed(3)}–${(m.peak_a ?? 0).toFixed(3)} A` : "")
+    : "";
+  const w = $("l-warn");
+  if (avail && s.output_on === false) {
+    w.hidden = false;
+    w.textContent = `CH1's output is OFF, so MOD IN sits at 0 V: that is the front-panel current (${(s.front_panel_a ?? 1).toFixed(3)} A), not laser off.`;
+  } else w.hidden = true;
+}
+
+// ---- the waveplate ----
+const wp = window.makeWaveplate($("wp"), { api: API, title: "", onState: st => { S = st; paintRest(st); } });
+async function cal(body, what) {
+  const r = await req(`${API}/calibration`, body);
+  say("c-msg", r.ok ? `saved: ${what}` : errOf(r), !r.ok);
+  if (r.ok) { $("c-max").classList.remove("dirty"); $("c-min").classList.remove("dirty"); paint(r.j); }
+}
+$("c-set").onclick = () => {
+  const t = $("c-max").value.trim();
+  if (t === "") return cal({ max_deg: null }, "θmax cleared");
+  const v = Number(t);
+  if (!Number.isFinite(v)) return say("c-msg", "θmax must be a number", true);
+  cal({ max_deg: v }, `θmax = ${v}°`);
+};
+$("c-max").onkeydown = e => { if (e.key === "Enter") $("c-set").click(); };
+$("c-here").onclick = () => cal({ here: true }, "θmax = the present angle");
+$("c-mset").onclick = () => {
+  const v = Number($("c-min").value.trim());
+  if (!Number.isFinite(v)) return say("c-msg", "darkest must be a number (percent)", true);
+  cal({ min_fraction: v / 100 }, `darkest = ${v}%`);
+};
+$("c-min").onkeydown = e => { if (e.key === "Enter") $("c-mset").click(); };
+async function cube(path, what) {
+  const r = await req(`${WP_API}/${path}`, {});
+  say("w-msg", r.ok ? `sent: ${what}` : errOf(r), !r.ok);
+  setTimeout(poll, 200);
+}
+$("w-en").onclick = () => { const w = (S && S.waveplate) || {}; cube(w.enabled ? "disable" : "enable", w.enabled ? "disable the channel" : "enable the channel"); };
+$("w-ident").onclick = () => cube("identify", "identify");
+$("w-conn").onclick = () => cube("connect", "connect");
+$("w-rel").onclick = () => cube("release", "release");
+
+function curve(w, c) {
+  const svg = $("curve"), W = 360, H = 90;
+  if (c.max_deg == null) {
+    svg.innerHTML = `<text x="180" y="48" text-anchor="middle">set θmax to see the IR against the angle</text>`;
+    return;
+  }
+  const mn = c.min_fraction || 0, T = d => mn + (1 - mn) * Math.cos(2 * (d - c.max_deg) * Math.PI / 180) ** 2;
+  let p = "";
+  for (let d = 0; d <= 360; d += 2) p += `${d ? "L" : "M"}${d},${(H - 6 - T(d) * (H - 14)).toFixed(1)}`;
+  let marks = "";
+  for (let d = 0; d <= 360; d += 90) marks += `<line x1="${d}" x2="${d}" y1="0" y2="${H}" stroke="#2a2a2a"/>`
+    + `<text x="${Math.min(d + 2, 340)}" y="10">${d}°</text>`;
+  const x = w.position;
+  const dot = (x != null && w.homed) ? `<line x1="${x}" x2="${x}" y1="0" y2="${H}" stroke="#fc8" stroke-width="1.5"/>`
+    + `<circle cx="${x}" cy="${(H - 6 - T(x) * (H - 14)).toFixed(1)}" r="3.5" fill="#fc8"/>` : "";
+  svg.innerHTML = marks + `<path d="${p}" fill="none" stroke="#6aa0c8" stroke-width="1.5" vector-effect="non-scaling-stroke"/>` + dot;
+}
+
+function paintRest(s) {
+  paintLaser(s.laser || {});
+  const w = s.waveplate || {}, c = s.calibration || {};
+  const chip = $("c-wp");
+  chip.className = "chip " + (w.connected ? (w.homed ? "ok" : "") : "bad");
+  chip.textContent = w.connected ? `waveplate ${w.position != null ? Number(w.position).toFixed(2) + "°" : ""}${w.homed ? "" : " · not homed"}`
+    : "waveplate " + (w.available === false ? "not in this panel" : "not connected");
+  $("w-sub").textContent = `PRM1-Z8 on KDC101 ${w.serial || ""}${w.simulated ? " (simulated)" : ""} · IR only`;
+  $("s-ir").textContent = w.ir_fraction != null ? `${(w.ir_fraction * 100).toFixed(1)}% of its most`
+    : !w.connected ? "—" : !w.homed ? "home the waveplate" : "set θmax below";
+  if (!editing($("c-max"))) $("c-max").value = c.max_deg == null ? "" : String(c.max_deg);
+  if (!editing($("c-min"))) $("c-min").value = ((c.min_fraction || 0) * 100).toFixed(1);
+  $("c-here").disabled = !w.connected || !w.homed;
+  $("c-note").textContent = c.max_deg == null
+    ? "Not calibrated. Turn the waveplate to where the IR is brightest (on the IR camera, a power meter or the pick-off), then press \"this angle is the most\". Angles need the stage homed."
+    : `θmax ${c.max_deg}°, darkest ${((c.min_fraction || 0) * 100).toFixed(1)}% · set ${c.set || "?"}`;
+  curve(w, c);
+  const st = w.settings || {}, info = w.info || {};
+  const rows = w.available === false ? [["", w.error || "no waveplate in this panel"]] : [
+    ["model", info.model ? `${info.model} fw ${info.firmware} · serial ${w.serial}` : (w.serial || "—")],
+    ["status", `${w.status || "—"} ${(w.status_bits || []).join(", ")}`],
+    ["motion", st.max_vel != null ? `${st.max_vel}°/s, ${st.accel}°/s² · backlash ${st.backlash}°` : "—"],
+    ["home", st.home_vel != null ? `CCW to the switch at ${st.home_vel}°/s, then ${st.home_offset}° off it = 0` : "—"],
+    ["vs PRM1-Z8", (w.mismatch || []).length ? w.mismatch.join("; ") : (st.max_vel != null ? "as Kinesis's PRM1-Z8 settings" : "—")],
+    ["error", w.error || "none"]];
+  $("w-tbl").innerHTML = rows.map(([k, v]) => `<tr><td class="k">${k}</td><td>${String(v).replace(/</g, "&lt;")}</td></tr>`).join("");
+  $("w-en").textContent = w.enabled === false ? "enable" : "disable";
+  $("w-en").disabled = $("w-ident").disabled = !w.connected;
+  $("w-conn").disabled = !!w.connected || w.available === false;
+  $("w-rel").disabled = !w.connected;
+}
+function paint(s) { S = s; wp.paint(s); paintRest(s); }
+
+let timer = null;
+async function poll() {
+  clearTimeout(timer);
+  const r = await req(API + "/state");
+  if (r.ok) paint(r.j);
+  else say("w-msg", `state: ${errOf(r)}`, true);
+  const w = (S && S.waveplate) || {};
+  timer = setTimeout(poll, w.moving ? 300 : 800);
+}
+poll();
+</script>
+</body>
+</html>
