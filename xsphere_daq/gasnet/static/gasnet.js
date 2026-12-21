@@ -821,7 +821,10 @@ async function loadScale(result) {
     const u = st.tare_unit || "kg";
     h += `<div class="row">tare <input type="number" id="tarev" min="0" step="0.1" value="${st.tare_value ?? ""}" style="width:6em"> <select id="tareu"><option value="kg"${u === "kg" ? " selected" : ""}>kg</option><option value="lb"${u === "lb" ? " selected" : ""}>lb</option></select> ${btn("Set tare", "tare:" + d.ref)}</div>
       <div class="note">The dewar's tare as printed on it, in its unit. LN2 = gross − tare, from the next minute's median. Signed in as ${esc(d.you)}; logged.</div>`;
-  } else h += `<div class="note">${esc(d.why_not)}</div>`;
+  } else {
+    h += `<div class="note">${esc(d.why_not)}</div>`;
+    if (/sign in/.test(d.why_not || "")) h += `<div class="row">${btn("Sign in", "signin:")}<span class="note">then click the dewar again</span></div>`;
+  }
   if (result) h += `<div class="${result.ok ? "ok" : "bad"}" style="margin-top:4px">${esc(result.text)}</div>`;
   box.innerHTML = h;
   clampPop();
@@ -839,6 +842,14 @@ async function popAction(fn, b) {
   const msg = $("#popmsg");
   try {
     if (what === "close") return closePop();
+    if (what === "signin") {
+      // Inside the panel's shell: switch it to the Instrument tab; on its own: open that page.
+      let inShell = false;
+      try { inShell = window.top !== window && !!window.top.location.href; } catch (e) { inShell = false; }
+      if (inShell) window.top.location.hash = "instrument";
+      else window.open("/instrument/", "_blank");
+      return;
+    }
     if (what === "tare") {
       const v = ($("#tarev") || {}).value;
       if (msg) msg.textContent = "";

@@ -23,6 +23,16 @@ See the [README](../README.md) for project vision.
 
 ---
 
+## 2026-12-21 12:40 — Gas page: a Sign in button for the dewar's tare
+
+Lucas clicked the dewar and could not set the tare. Nobody was signed in on the panel (`/instrument/api/state`:
+one account, `signed_in` empty), so the popover showed only the "sign in on the Instrument page" note. The note
+now has a **Sign in** button. Inside the panel's shell it switches to the Instrument tab; on its own it opens
+/instrument/. After signing in, clicking the dewar again shows the tare form, with no reload. Checked on the live
+panel's Gas handling tab (page file only, no restart).
+
+---
+
 ## 2026-12-21 12:16 — Panel restarted for the dewar scale on the gas page
 
 At Lucas' word in chat, "Restart it now", I followed the panel-restart checklist.
