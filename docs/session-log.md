@@ -21,6 +21,35 @@ See the [README](../README.md) for project vision.
 
 ---
 
+## 2026-12-21 00:08 — gasnet for the AI: read the netlist, predict, check on the demo
+
+Lucas: "The important thing about this program is that the AI control session understands it. It should be
+able to use the netlist to predict what will happen, and test its understanding using the demo."
+
+- **`gasnet/teach.py`:**
+  - the model's rules, ten short ones;
+  - `netlist_doc`, the netlist as the model sees it: lines (merged fittings, with volumes), the parts between
+    them, how each part's state is known, their parameters, what LN2 cools, and what heats what;
+  - `check`, which scores an AI's `expect` against a run.
+- **Web:** `GET /gasnet/api/netlist[?part=&hops=]`, and `POST /gasnet/api/demo/run`. That runs a self-contained
+  case from a preset, `blank` or `live`, with an optional scenario `initial`, timed actions and `expect`.
+  `api/forecast` takes `expect` too. A mistyped key is refused before the run.
+- **MCP:** new tools `gas_netlist` and `gas_demo`, and `expect` on `gas_forecast`. A shared formatter puts
+  "YOUR PREDICTIONS: n of m right" first, each PASS/FAIL beside what happened. A GAS HANDLING paragraph in the
+  server's instructions says to use them before anything on the gas side moves, and to say whether a FAIL was
+  its own misunderstanding or a limit of the model.
+- **Dry run as the AI** (against :8020):
+  - bottle + SV-1: 5 of 5 right (77.3 K, 2.2e-3 mbar, 96.6 mmol frozen in XB-1);
+  - OVC safe pump-down: 4 of 4 right;
+  - a blank rig with its own set-up: 2 of 2 right;
+  - from the live rig, "SV-1 opens, so PI-1 falls" FAILS, because hand valve XV-1 is assumed shut. That is the
+    lesson the loop is there to teach.
+- Tests: 49 gas tests pass (3 new), and the MCP tests.
+- The panel serves these endpoints only after a restart. The AI sessions get the new tools when their MCP
+  server restarts.
+
+---
+
 ## 2026-12-20 23:37 — Panel restarted for turbo damage and the outer vacuum
 
 At Lucas' word in chat, "Restart it now", I followed the panel-restart checklist.

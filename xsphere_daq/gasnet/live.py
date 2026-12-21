@@ -636,12 +636,14 @@ class LiveModel:
 
     # ------------------------------------------------------------------ what if
     def forecast(self, actions: List[dict], horizon_s: float = 1800.0,
-                 points: int = 150, dt: Optional[float] = None) -> dict:
+                 points: int = 150, dt: Optional[float] = None,
+                 expect: Optional[dict] = None) -> dict:
         """Run the model forward from the live state with `actions` [{ref, value, t_s}] applied at
         their times (default 0). Returns the series, the events, the end state and every
-        assumption made. Nothing is sent to the rig."""
+        assumption made; with `expect`, how those predictions fared (teach.check). Nothing is
+        sent to the rig."""
         sim, info = self.build()
-        return run_forecast(sim, actions, horizon_s, points, dt, info)
+        return run_forecast(sim, actions, horizon_s, points, dt, info, expect=expect)
 
 
 # --------------------------------------------------------------------------- running a what-if
@@ -772,7 +774,8 @@ def summarize(rows: List[Dict[str, float]]) -> List[str]:
 
 
 def run_forecast(sim: GasNet, actions: List[dict], horizon_s: float = 1800.0, points: int = 150,
-                 dt: Optional[float] = None, info: Optional[dict] = None) -> dict:
+                 dt: Optional[float] = None, info: Optional[dict] = None,
+                 expect: Optional[dict] = None) -> dict:
     horizon_s = float(max(10.0, min(horizon_s, 48 * 3600.0)))
     acts = []
     for a in actions or []:
@@ -781,6 +784,9 @@ def run_forecast(sim: GasNet, actions: List[dict], horizon_s: float = 1800.0, po
         t = float(a.get("t_s", 60.0 * float(a.get("at_min", 0.0))))
         acts.append((max(0.0, t), a["ref"], a.get("value")))
     acts.sort(key=lambda x: x[0])
+    if expect:                       # a mistyped key fails now, not after the run
+        from .teach import check
+        check(sim, [record(sim)], [], expect)
     chambers = _chamber_refs(sim)
     dt = float(dt or max(0.5, min(10.0, horizon_s / 1500.0)))
     every = horizon_s / max(10, points)
@@ -819,7 +825,10 @@ def run_forecast(sim: GasNet, actions: List[dict], horizon_s: float = 1800.0, po
     changes = summarize(rows)
     events = [{"t_s": t, "kind": k, "text": s} for t, k, s in sim.events]
     warm = sim.warm_check()
+    from .teach import check
+    prediction = check(sim, rows, events, expect) if expect else None
     return {"horizon_s": horizon_s, "dt_s": dt, "actions": done, "series": rows,
+            "prediction": prediction,
             "changes": changes, "events": events, "warm_check": warm,
             "damaged": [{"pump": r, **d.damage} for r, d in sim.devices.items()
                         if isinstance(d, Pump) and d.damage],

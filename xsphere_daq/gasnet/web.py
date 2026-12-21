@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional
 
-from . import RIGS, rig_paths
+from . import RIGS, rig_paths, teach
 from .live import (HandStates, LiveModel, apply_action, parse_hand, record, run_forecast,
                    _utc)
 from .model import (BurstDisk, ChamberBody, CooledBody, GasNet, MFC, Needle, Pump, Regulator,
@@ -441,9 +441,61 @@ def create_app(registers: Callable[[], dict], hand_path: Optional[str] = None,
         actions = body.get("actions") or []
         horizon = float(body.get("horizon_s") or 60.0 * float(body.get("horizon_min", 30)))
         try:
-            res = live.forecast(actions, horizon)
+            res = live.forecast(actions, horizon, expect=body.get("expect"))
         except (ValueError, KeyError) as exc:
             raise HTTPException(400, str(exc))
+        return ok(res)
+
+    @app.get("/api/netlist")
+    def netlist(part: Optional[str] = None, hops: int = 2):
+        """The netlist as the model sees it, its rules, and the demo presets: for an AI to read
+        before it predicts (teach.py)."""
+        try:
+            doc = teach.netlist_doc(live.new_sim(), part, max(0, min(int(hops), 10)))
+        except KeyError as exc:
+            raise HTTPException(404, str(exc))
+        doc["presets"] = [{"id": k, "title": v.get("title", k), "about": v.get("about", "")}
+                          for k, v in load_presets(rig).items()]
+        doc["key_help"] = teach.KEY_HELP
+        return ok(teach.finite(doc))
+
+    @app.post("/api/demo/run")
+    def demo_run(body: dict = Body(...)):
+        """One self-contained case, for testing a prediction: start from a preset, "live" (the
+        rig as it reads now) or "blank" (every valve shut, pumps off, nothing inside); apply
+        `initial` (scenario keys: valves/others/set/ln2/add_gas/add_air/pressure/pressure_air/
+        temperature/settle); then `actions` at their times; run `horizon_min`; score `expect`.
+        Nothing is kept and nothing reaches the rig."""
+        pid = str(body.get("preset") or "blank")
+        try:
+            info = None
+            if pid == "live":
+                sim, info = live.build()
+                title = "the rig as it reads now"
+            elif pid == "blank":
+                sim = live.new_sim()
+                title = "blank: every valve shut, pumps off, nothing inside"
+            else:
+                p = load_presets(rig).get(pid)
+                if p is None:
+                    raise HTTPException(404, f"no preset {pid!r}; presets: blank, live, "
+                                             + ", ".join(load_presets(rig)))
+                sim = live.new_sim()
+                for act in ([p.get("initial", {})] + list(p.get("then", []))):
+                    apply_scenario(sim, act, out=lambda s: None)
+                title = p.get("title", pid)
+            if body.get("initial"):
+                apply_scenario(sim, dict(body["initial"]), out=lambda s: None)
+            sim.settle_pumps()
+            sim.events.clear()
+            sim.warnings.clear()
+            guards = sim.turbo_guards()
+            horizon = float(body.get("horizon_s") or 60.0 * float(body.get("horizon_min", 30)))
+            res = run_forecast(sim, body.get("actions") or [], horizon, info=info,
+                               expect=body.get("expect"))
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(400, str(exc))
+        res["start"] = {"preset": pid, "title": title, "guards_at_start": guards}
         return ok(res)
 
     @app.get("/api/presets")

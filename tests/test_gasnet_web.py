@@ -304,6 +304,73 @@ def test_the_film_demo_holds_liquid_in_the_cube_at_the_coldest_setpoint(client):
     assert v["comps"]["SC-1"]["cond_mmol"] > 5
 
 
+# ------------------------------------------------------------------ for the AI (teach.py)
+def test_the_netlist_for_the_ai_has_lines_parts_rules_and_presets(client):
+    c, _ = client
+    d = c.get("/api/netlist").json()
+    parts, lines = d["parts"], d["lines"]
+    assert len(d["rules"]) >= 8 and {p["id"] for p in d["presets"]} >= {"film", "ovc"}
+    # the fittings are merged into lines; VP-2's inlet line is XV-8's "a" side
+    assert "CF-4" not in parts and parts["XV-8"]["ports"]["a"] == parts["VP-2"]["ports"]["in"]
+    assert "CF-4" in lines[parts["VP-2"]["ports"]["in"]]["fittings"]
+    assert parts["AV-2"]["known"] == "read: register pneumatic_pump"
+    assert parts["XV-8"]["known"].startswith("nobody reads it")
+    assert parts["VP-4"]["params"]["damage_inlet_mbar"] == 1.0
+    assert "JK-1 (LN2) cools XB-1" in d["links"]
+    f = c.get("/api/netlist?part=XV-12&hops=1").json()
+    assert set(f["parts"]) == {"OVC-1", "PI-5", "XV-12", "VP-4", "VP-3"}
+    assert c.get("/api/netlist?part=NOPE-1").status_code == 404
+
+
+def test_a_demo_case_scores_the_ais_predictions(client):
+    c, _ = client
+    r = c.post("/api/demo/run", json={
+        "preset": "ovc", "horizon_min": 5,
+        "actions": [{"ref": "XV-12", "value": "open", "at_min": 1}],
+        "expect": {"damaged:VP-4": True, "event:damage": True, "max:PI-5": [500, None],
+                   "P:OVC-1": [None, 1.0]}}).json()
+    assert r["start"]["guards_at_start"][0]["valve"] == "XV-12"
+    got = {x["key"]: x["pass"] for x in r["prediction"]["results"]}
+    assert got == {"damaged:VP-4": True, "event:damage": True, "max:PI-5": True, "P:OVC-1": False}
+    assert r["prediction"]["right"] == 3 and r["prediction"]["of"] == 4
+    # a set-up of its own on a blank rig
+    r = c.post("/api/demo/run", json={
+        "preset": "blank", "horizon_min": 1,
+        "initial": {"valves": {"XV-1": "open", "XV-2": "open"}, "pressure": {"XB-1": 2000}},
+        "actions": [{"ref": "AV-3", "value": "open"}],
+        "expect": {"PI-1": [1900, 2000], "P:XV-6": [None, 1.0]}}).json()
+    assert r["prediction"]["right"] == 2
+    # a mistyped key fails before the run, with the list of keys; an unknown preset too
+    bad = c.post("/api/demo/run", json={"preset": "ovc", "expect": {"PI-9": [0, 1]}})
+    assert bad.status_code == 400 and "Expectation keys" in bad.json()["detail"]
+    assert c.post("/api/demo/run", json={"preset": "nope"}).status_code == 404
+    # the live forecast takes predictions too
+    f = c.post("/api/forecast", json={"actions": [{"ref": "SV-1", "value": "open"}],
+                                      "horizon_min": 10, "expect": {"liquid:JK-1": True}}).json()
+    assert f["prediction"]["right"] == 1
+
+
+def test_the_ais_gas_tools_read_as_text(client, monkeypatch):
+    from xsphere_daq import agent_mcp as m
+    c, _ = client
+
+    def gas(method, path, body=None, timeout=None):
+        r = c.request(method, "/api/" + path, json=body)
+        if r.status_code >= 400:
+            raise m.ToolError(r.json()["detail"])
+        return r.json()
+    monkeypatch.setattr(m, "_gas", gas)
+    t = m.t_gas_netlist({"part": "AV-2", "hops": 1})[0]["text"]
+    assert "RULES OF THE MODEL" in t and "AV-2 pneumatic_valve: a L" in t and "DEMO PRESETS" in t
+    t = m.t_gas_demo({"preset": "bottle", "horizon_min": 30,
+                      "actions": [{"ref": "SV-1", "value": "open"}],
+                      "expect": {"PI-1": [1e-3, 1e-2], "liquid:JK-1": True}})[0]["text"]
+    assert "YOUR PREDICTIONS: 2 of 2 right" in t and "PASS PI-1 = 2.2e-03 mbar" in t
+    assert {"gas_netlist", "gas_demo"} <= set(m.TOOLS)
+    assert "expect" in m.TOOLS["gas_forecast"][2]["properties"]
+    assert "GAS HANDLING HAS A MODEL" in m.INSTRUCTIONS
+
+
 # ------------------------------------------------------------------ the panel
 def test_the_panel_mounts_it_and_nothing_gates_it(tmp_path):
     from xsphere_daq.panel import create_panel

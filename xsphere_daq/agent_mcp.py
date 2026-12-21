@@ -150,6 +150,25 @@ Operator-only actions (turning AI access on, arming with other limits,
 approving, hand-over, the operator's own burst) need the operator's key. You have no tool for them and must not obtain the key
 by any other means: ask the operator.
 
+GAS HANDLING HAS A MODEL (gasnet, on the R3 P&ID netlist): which volumes join
+when a valve opens, where xenon condenses as things cool, what LN2 does, what
+bursts, what damages a turbo. Use it before anything on the gas side moves (a
+pneumatic AV-*, an LN2 solenoid SV-*, a heater setpoint, a hand valve the
+operator turns) and whenever someone asks "what happens if":
+1. gas_netlist once per session (part= for one corner): its lines, the parts
+   between them, the model's rules, and how each part's state is known.
+2. gas_state: the rig now, through the model; what it ASSUMED (hand valves
+   nobody has set count as shut), its checks, and DON'T OPEN: valves whose
+   opening would put more than 1 mbar on a running turbo, which damages it.
+3. Predict first, then run: put your prediction in expect, and run it with
+   gas_forecast (from the live state) or gas_demo (from a preset, a blank rig
+   or your own setup, to learn how the model behaves). Every FAIL is your
+   misunderstanding or a limit of the model: find out which before you rely on
+   either, and say which it was.
+The model is not the rig: its tag-to-register map is inferred and the hand
+valves are assumptions. Say so when your answer depends on them. Never open, or
+suggest opening, a DON'T OPEN valve.
+
 Physics anchors (order of magnitude, xenon near 165 K and 1 bar):
 - rig_status gives the dew point T_sat(P) and each wall's superheat
   (T_wall - T_sat). Positive means droplets evaporate there. A closed cell is
@@ -818,10 +837,10 @@ def _gas(method: str, path: str, body=None, timeout: float = TIMEOUT):
             detail = json.loads(exc.read().decode("utf-8")).get("detail")
         except Exception:
             detail = exc.reason
-        if exc.code == 404 and path in ("live", "forecast"):
-            raise ToolError(f"the gas page is not at {GAS}: a panel started before 2026-12-20 "
-                            f"has none until it restarts (or run python -m xsphere_daq.gasnet "
-                            f"serve --port 8020 and set XSPHERE_GASNET_URL)")
+        if exc.code == 404 and path.split("?")[0] in ("live", "forecast", "netlist", "demo/run"):
+            raise ToolError(f"the gas page at {GAS} has no api/{path.split('?')[0]}: the panel "
+                            f"predates it and needs a restart (or run python -m "
+                            f"xsphere_daq.gasnet serve --port 8020 and set XSPHERE_GASNET_URL)")
         raise ToolError(f"gas page: HTTP {exc.code}: {detail}")
     except urllib.error.URLError as exc:
         raise ToolError(f"cannot reach the gas page at {GAS} ({exc.reason})")
@@ -905,9 +924,23 @@ def t_gas_state(args):
 def t_gas_forecast(args):
     acts = args.get("actions") or []
     body = {"actions": acts, "horizon_min": float(args.get("horizon_min") or 60)}
+    if args.get("expect"):
+        body["expect"] = args["expect"]
     r = _gas("POST", "forecast", body, timeout=max(TIMEOUT, 120))
-    L = [f"Forecast over {r['horizon_s'] / 60:.0f} min from the live state (the gas model; nothing "
-         f"was sent to the rig)."]
+    lead = (f"Forecast over {r['horizon_s'] / 60:.0f} min from the live state (the gas model; "
+            f"nothing was sent to the rig).")
+    return [_text(_gas_run_text(r, lead, live=True))]
+
+
+def _gas_run_text(r: dict, lead: str, live: bool) -> str:
+    """A forecast or demo run as text: predictions first, then what happened."""
+    L = [lead]
+    pr = r.get("prediction")
+    if pr:
+        L.append(f"YOUR PREDICTIONS: {pr['right']} of {pr['of']} right")
+        for x in pr["results"]:
+            L.append(f"  {'PASS' if x['pass'] else 'FAIL'} {x['key']} = {x['got_text']} "
+                     f"(you said {x['said']})")
     for a in r.get("actions") or []:
         L.append(f"  at {a['t_s'] / 60:.1f} min: {a['text']}")
     L.append("WHAT CHANGES: " + ("; ".join(r["changes"]) if r.get("changes") else "nothing"))
@@ -923,8 +956,10 @@ def t_gas_forecast(args):
            and w["warm_mbar"] > 1.05 * w["now_mbar"] + 5]
     for w in bad:
         L.append(f"IF IT THEN ALL WARMED: {w['zone']} -> {_p(w['warm_mbar'])}: {w['verdict']}")
-    for c in r.get("checks") or []:
+    for c in (r.get("checks") or []) if live else []:
         L.append(f"CHECK (the live state itself): {c['text']}")
+    for gd in r.get("guards_at_end") or []:
+        L.append(f"DON'T OPEN at the end: {gd['text']}")
     rows = r.get("series") or []
     if rows:
         keys = [k for k in rows[0] if (k.startswith(("PI-", "P:", "cond:", "TI-", "LI-", "T:"))
@@ -941,6 +976,59 @@ def t_gas_forecast(args):
     if r.get("assumed"):
         L.append(f"ASSUMED ({len(r['assumed'])}): " + "; ".join(r["assumed"]))
     L.append("LEAVES OUT: " + " ".join(r.get("notes") or []))
+    return "\n".join(L)
+
+
+def t_gas_demo(args):
+    body = {k: args[k] for k in ("preset", "initial", "actions", "expect") if args.get(k)}
+    body["horizon_min"] = float(args.get("horizon_min") or 30)
+    r = _gas("POST", "demo/run", body, timeout=max(TIMEOUT, 120))
+    st = r.get("start") or {}
+    lead = (f"Demo case over {r['horizon_s'] / 60:.0f} min from {st.get('preset')}: "
+            f"{st.get('title')} (the gas model on its own; nothing is kept, nothing reaches the "
+            f"rig).")
+    if body.get("initial"):
+        lead += " Your initial block was applied on top."
+    for gd in st.get("guards_at_start") or []:
+        lead += f"\nDON'T OPEN at the start: {gd['text']}"
+    return [_text(_gas_run_text(r, lead, live=st.get("preset") == "live"))]
+
+
+def t_gas_netlist(args):
+    q = []
+    if args.get("part"):
+        q.append("part=" + urllib.parse.quote(str(args["part"])))
+        q.append(f"hops={int(args.get('hops', 2))}")
+    d = _gas("GET", "netlist" + ("?" + "&".join(q) if q else ""))
+    focus = d.get("focus")
+    L = [f"GAS NETLIST (R3, as the gas model sees it; working gas {d['gas']}, room "
+         f"{d['room_k']:.0f} K)" + (f", around {focus['part']} within {focus['hops']} parts"
+                                    if focus else ", whole rig")]
+    L.append("RULES OF THE MODEL")
+    L += [f"  {i}. {r}" for i, r in enumerate(d["rules"], 1)]
+    L.append("LINES (fittings and tubes that always share one pressure; volume; the parts on "
+             "them by port)")
+    for lid in sorted(d["lines"], key=lambda s: int(s[1:])):
+        ln = d["lines"][lid]
+        fit = f" [{', '.join(ln['fittings'])}]" if ln["fittings"] else ""
+        L.append(f"  {lid} {ln['name']}{' (the room)' if ln['atmosphere'] else ''}, "
+                 f"{ln['volume_l']:.3g} L: {', '.join(ln['ports'])}{fit}")
+    L.append("PARTS (tag type \"label\": port line, ...; how its state is known; parameters)")
+    skip = {"why", "register", "register_prefix"} if not focus else {"register", "register_prefix"}
+    for ref in sorted(d["parts"], key=lambda s: (s.split("-")[0], int(s.split("-")[-1])
+                                                 if s.split("-")[-1].isdigit() else 0)):
+        p = d["parts"][ref]
+        ports = ", ".join(f"{k} {v}" for k, v in p["ports"].items()) or ("LN2 circuit" if p["ln2"]
+                                                                         else "no gas port")
+        prm = "; ".join(f"{k} {v}" for k, v in p["params"].items() if k not in skip)
+        L.append(f"  {ref} {p['type']}" + (f" \"{p['label']}\"" if p["label"] else "")
+                 + ": " + "; ".join(x for x in (ports, p["known"], prm) if x))
+    L.append("LN2: " + "; ".join(d["ln2"]))
+    L.append("LINKS: " + "; ".join(d["links"]))
+    if d.get("presets"):
+        L.append("DEMO PRESETS (gas_demo preset=; also blank and live): " + "; ".join(
+            f"{p['id']}: {p['title']}" for p in d["presets"]))
+    L.append("PREDICTIONS (expect=): " + d.get("key_help", ""))
     return [_text("\n".join(L))]
 
 
@@ -971,6 +1059,22 @@ _ROLES = {"type": "array", "items": {"type": "string"},
 _SHOW = {"type": "array", "items": {"type": "string"},
          "description": "cameras whose contact sheets to return as images "
                         "(default topdown, wide, closeup); metrics come for all"}
+
+_GAS_ACTIONS = {"type": "array", "description": "changes at their times: a tag and its new "
+                "value (valves open/closed/toggle, pumps on/off, heater K or null, needle 0-1, "
+                "regulator mbar, a flask's LN2 litres), or power_fail, add_gas:<tag> / "
+                "add_air:<tag> (mmol), pressure:<tag> (mbar)",
+                "items": {"type": "object", "properties": {
+                    "ref": {"type": "string"}, "value": {},
+                    "at_min": {"type": "number", "description": "when, minutes from the start "
+                                                                "(default 0)"}},
+                    "required": ["ref"]}}
+_GAS_EXPECT = {"type": "object", "description": "your prediction, scored at the end of the run: "
+               "{key: [low, high] (null = open-ended) | true/false | a number (within 10 %)}. "
+               "Keys: PI-n, TI-n, LI-n, P:<tag> (its zone's pressure), T:<bottle|chamber>, "
+               "cond:<tag> (mmol condensed there), lost, LN2:<dewar>, max:<key> / min:<key> over "
+               "the run, damaged:<pump>, ruptured:<disk>, on:<pump>, open:<valve>, "
+               "liquid:<flask>, event:<burst|damage|relief|ln2|power|warning>"}
 
 TOOLS = {
     "system_model": (
@@ -1007,13 +1111,40 @@ TOOLS = {
         "XB-1 / XB-2 / the cryostat), AV-1/2/3 (pneumatics), VP-2 (gas-handling turbo), VP-4 (OVC "
         "turbo; XV-12 its gate valve, OVC-1 the outer vacuum), HTR-1/2/3 "
         "(heater setpoints in K, null = off), XV-n (hand valves a person turns), PV-1/2 "
-        "(needles, 0-1), or power_fail.",
+        "(needles, 0-1), or power_fail. Put your prediction in expect and it is scored PASS/FAIL "
+        "(gas_netlist lists the keys).",
         {"type": "object", "properties": {
-            "actions": {"type": "array", "items": {"type": "object", "properties": {
-                "ref": {"type": "string"}, "value": {},
-                "at_min": {"type": "number", "description": "when, minutes from now (default 0)"}},
-                "required": ["ref"]}},
-            "horizon_min": {"type": "number", "description": "how far ahead (default 60, max 2880)"}}}),
+            "actions": _GAS_ACTIONS,
+            "horizon_min": {"type": "number", "description": "how far ahead (default 60, max 2880)"},
+            "expect": _GAS_EXPECT}}),
+    "gas_netlist": (
+        t_gas_netlist, "Read this before predicting anything on the gas side. The R3 netlist as "
+        "the gas model sees it: the model's rules; LINES (fittings that always share one "
+        "pressure, with their volumes); every part with the line on each port, how its state is "
+        "known (a register, set by hand, or assumed) and its parameters (volumes, NO/NC, burst "
+        "ratings, pump speeds, the turbo's 1 mbar limit); what LN2 cools and what heats what; "
+        "the demo presets; and the keys expect= takes. part= with hops= gives one corner, with "
+        "the reasons behind each parameter.",
+        {"type": "object", "properties": {
+            "part": {"type": "string", "description": "a tag, e.g. AV-2 or XB-1 (default: all)"},
+            "hops": {"type": "integer", "description": "how many parts out from it (default 2)"}}}),
+    "gas_demo": (
+        t_gas_demo, "Test your understanding of the gas model on a case of your own, with "
+        "nothing kept and nothing sent to the rig: start from a preset (film, bottle, empty, "
+        "ovc), 'blank' (every valve shut, pumps off, nothing inside) or 'live' (the rig as it "
+        "reads now); optionally set it up further with initial (scenario keys: valves + "
+        "others ('open'/'closed' for every valve not named), set {tag: value}, ln2 {tag: "
+        "litres}, add_gas / add_air {tag: mmol}, pressure / pressure_air {tag: mbar}, "
+        "temperature {tag: K}, settle: true); then actions at their times; run horizon_min. "
+        "Write your prediction in expect FIRST: each key comes back PASS or FAIL beside what "
+        "happened, the events, the series and the warm-up check.",
+        {"type": "object", "properties": {
+            "preset": {"type": "string", "description": "film, bottle, empty, ovc, blank or live "
+                                                        "(default blank)"},
+            "initial": {"type": "object", "description": "scenario keys applied after the preset"},
+            "actions": _GAS_ACTIONS,
+            "horizon_min": {"type": "number", "description": "how long to run (default 30, max 2880)"},
+            "expect": _GAS_EXPECT}}),
     "rig_status": (t_rig_status, "Call first. READINESS to nebulize (with reasons), "
                    "implausible readings, vapour saturation (whether liquid is possible; dew "
                    "point, per-wall superheat), gradients, LN2, nebulizer, cameras, whether AI "

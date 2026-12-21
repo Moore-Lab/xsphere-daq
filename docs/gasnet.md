@@ -252,16 +252,40 @@ memory and end after an hour idle.
 API (JSON, under /gasnet): `GET api/layout`, `api/live`, `api/presets`, `api/demo/{sid}`; `POST api/hand`
 `{key, value}` (`value: null` forgets), `api/forecast` `{actions: [{ref, value, at_min}], horizon_min}`,
 `api/demo` `{preset, speed}`, `api/demo/{sid}/act` `{ref, value}`, `api/demo/{sid}/clock`
-`{speed, running, step_s}`. An action's `ref` is a tag, `power_fail`, or `add_gas:<tag>` / `add_air:<tag>` /
-`pressure:<tag>`.
+`{speed, running, step_s}`, `api/forecast` and `api/demo/run` with `expect` (below). For the AI: `GET api/netlist`
+`[?part=<tag>&hops=n]` and `POST api/demo/run` `{preset, initial, actions, horizon_min, expect}`. An action's
+`ref` is a tag, `power_fail`, or `add_gas:<tag>` / `add_air:<tag>` / `pressure:<tag>`.
 
 ## The AI's tools
 
-`agent_mcp.py` has two, after `registers`:
+Lucas, 2026-12-20: what matters is that the AI control session understands the model: it should use the
+netlist to predict what will happen, and test its understanding on the demo. `teach.py` serves that, and
+`agent_mcp.py` has four tools after `registers`. The server's instructions tell the AI to use them before
+anything on the gas side moves, and whenever someone asks "what happens if".
 
-- **gas_state**: every valve, pump, disk and heater with its state and where it came from (register, hand,
-  assumed), the live sensors, where the model puts the xenon, the checks, and what would burst if it warmed.
-- **gas_forecast** `{actions, horizon_min}`: the what-if above, as text with a sampled series of what changed.
+- **gas_netlist** `{part?, hops?}`: the netlist as the model sees it. The model's rules (ten, short). LINES,
+  the fittings and tubes that always share one pressure, with their volumes and the parts on them by port.
+  Every part with its lines, how its state is known (a register; nobody reads it, so set by hand or
+  assumed), and its parameters. What LN2 cools and what heats what. The demo presets, and the keys `expect`
+  takes. `part=` with `hops=` gives one corner, with the reason behind each parameter.
+- **gas_state**: the rig now, through the model: every valve, pump, disk and heater with its state and
+  where it came from, the live sensors, where the xenon is, the checks, DON'T OPEN, what would burst if it
+  warmed, and everything assumed.
+- **gas_forecast** `{actions, horizon_min, expect?}`: the what-if from the live state.
+- **gas_demo** `{preset, initial?, actions, horizon_min, expect?}`: the same on a case of the AI's own,
+  kept nowhere: a preset (film, bottle, empty, ovc), `blank` (every valve shut, pumps off, nothing inside)
+  or `live`. `initial` is a scenario block applied on top (valves/others, set, ln2, add_gas, add_air,
+  pressure, pressure_air, temperature, settle).
+
+**Predictions.** `expect` is the AI's prediction, written before the run: `{key: [low, high] | true/false |
+number}`, scored at the end, each PASS or FAIL beside what happened ("YOUR PREDICTIONS: 3 of 4 right").
+Keys: any series key (PI-n, TI-n, LI-n, P:/T:/cond: of a bottle or chamber, lost, LN2:<dewar>), `max:`/`min:`
+of one over the run, `P:<any tag>` (its zone's pressure), `cond:<any tag>`, and `damaged:<pump>`,
+`ruptured:<disk>`, `on:<pump>`, `open:<valve>`, `liquid:<flask>`, `event:<kind>` as true/false. A mistyped
+key is refused before the run, with the list. A FAIL is either the AI's misunderstanding or a limit of the
+model, and the instructions ask it to say which. One example, from the live rig on 12-20: "SV-1 opens, so
+PI-1 falls" fails, because XV-1, between XB-1 and PI-1, is a hand valve nobody had set, so the model took it
+as shut.
 
 They talk to `XSPHERE_GASNET_URL` (default the panel's /gasnet, live since the 2026-12-20 14:38 restart). To
 use a standalone page instead: `XSPHERE_GASNET_URL=http://127.0.0.1:8020`.
