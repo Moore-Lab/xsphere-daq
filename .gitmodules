@@ -13,3 +13,18 @@
 [submodule "pololu-a4988"]
 	path = pololu-a4988
 	url = https://github.com/Moore-Lab/pololu-a4988.git
+[submodule "srs-rga"]
+	path = srs-rga
+	url = https://github.com/Moore-Lab/srs-rga.git
+[submodule "thorlabs-kdc101"]
+	path = thorlabs-kdc101
+	url = https://github.com/Moore-Lab/thorlabs-kdc101.git
+[submodule "thorlabs-mdt693a"]
+	path = thorlabs-mdt693a
+	url = https://github.com/Moore-Lab/thorlabs-mdt693a.git
+[submodule "thorlabs-kpa101"]
+	path = thorlabs-kpa101
+	url = https://github.com/Moore-Lab/thorlabs-kpa101.git
+[submodule "xsphere-rigol-dg1022z"]
+	path = xsphere-rigol-dg1022z
+	url = https://github.com/Moore-Lab/xsphere-rigol-dg1022z.git
