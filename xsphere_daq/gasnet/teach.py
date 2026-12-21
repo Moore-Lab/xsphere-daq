@@ -35,7 +35,8 @@ RULES = [
     "is solid at 2.2e-3 mbar; above 289.7 K it never condenses.",
     "LN2: an open solenoid feeds its flask from the dewar; once the flask holds liquid (after a "
     "cool-down allowance), whatever it cools sits at 77.3 K; a dry flask leaves it at room "
-    "temperature. The PLC's automatic LN2 fills are not modelled: a solenoid stays as set.",
+    "temperature. The PLC's automatic LN2 fills are not modelled: a solenoid stays as set. The "
+    "dewar's LN2 comes from the scale under it (kg / 0.807 kg/L) while that has a current value.",
     "Science chamber: while the cryostat holds LN2, each wall thermometer TI-n sits at its "
     "heater HTR-n's setpoint (77.3 K with the heater off); xenon condenses at the coldest TI. On "
     "the live model the TIs start pinned to their readings and follow the model once the "
@@ -73,6 +74,9 @@ def _known(sim: GasNet, ref: str) -> str:
     k = sim.kind.get(ref)
     if p("register"):
         return f"read: register {p('register')}"
+    if isinstance(p("scale"), dict):
+        return (f"read: the dewar scale, {p('scale').get('ln_kg')} (LN2 kg; litres = kg / "
+                f"{p('ln2_kg_per_l') or 0.807}); with no current value, set by hand or the params guess")
     if p("register_prefix"):
         return f"read: registers {p('register_prefix')}_*"
     if k in ("valve", "needle", "burst", "regulator", "pump", "mfc"):

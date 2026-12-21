@@ -23,6 +23,65 @@ See the [README](../README.md) for project vision.
 
 ---
 
+## 2026-12-21 12:16 — Panel restarted for the dewar scale on the gas page
+
+At Lucas' word in chat, "Restart it now", I followed the panel-restart checklist.
+
+**Before the restart:**
+- The panel was PID 39316 (started 11:32 by another restart) under launcher cmd 13916, and predated the scale
+  code (`/gasnet/api/scale` was 404).
+- Nothing was recording, acquiring, capturing on the scope or running a run list. The RGA was idle with its
+  filament off, and no driver or fill loop was running.
+- Saved state is in the session scratchpad (`restart3/`):
+  - the scope was at its defaults;
+  - the laser card was disabled at 1.0 A;
+  - Instrument was OFF and the AI held the controls.
+
+**The restart:**
+- `POST /shutdown` at 12:16:01; the panel exited in ~14 s.
+- I closed launcher 13916 by PID and relaunched at 12:16:21. It answered at 12:16:39.
+
+**After the restart:**
+- All five cameras connected, and the IDS crop came back by itself.
+- The scope, generators, K-Cubes, tip-tilt, lens, chopper, RGA, thermal and trap pages all answer.
+- The laser card is still disabled, Instrument is OFF and the AI holds the controls.
+- `/gasnet/api/scale` reads the scale (213.4 kg gross, no tare yet).
+- A tare POST without a sign-in is refused with 403, before anything is sent. The tare in force stayed unset.
+- Zelux 32943 still gives no frames.
+
+---
+
+## 2026-12-21 12:10 — Gas page: the LN2 dewar's scale, and its tare
+
+Lucas added a platform scale under the LN2 dewar to slow control (branch `claude/ln-dewar-scale`, on the Pi). He
+wants to set the tare by clicking the dewar on the P&ID, and the LN2 mass read from the registers.
+
+- **Already live:** the register matrix has a `scale` group (`scale_gross_*`, `scale_ln_*`, `scale_tare_*`,
+  `scale_live_*`, `scale_samples`, `scale_connected`, `scale_stable`). At 12:00 it read 213.4 kg gross, 60 stable
+  readings a minute, and no tare set, so no LN2 value yet.
+- **Model:** DW-1's params name those registers. The live model takes the dewar's LN2 from a fresh
+  `scale_ln_kg` (litres = kg / 0.807). Otherwise it uses what a person set, else the old 100 L guess, and says
+  which. A stale minute counts as no current value.
+- **Page:** the dewar shows "<kg> kg LN2 · <L> L" (or "scale: no tare set"). Its popover shows the scale's LN2,
+  gross and samples, the tare in force, the live reading and the last tare's result. For a signed-in person it
+  also has the tare form (value and unit as printed on the dewar).
+- **The write:** `POST /gasnet/api/scale/tare` takes a signed-in person only (the panel's accounts, via
+  `X-Xsphere-Person`; anyone else gets 403). It checks the slow control's rules, sends
+  `xsphere/commands/scale/ln_dewar/tare` through the panel's slow link, and waits up to ~8 s for the scale's
+  `last_tare` to confirm or refuse. Each tare is logged to `scale_tare.log.jsonl` beside the hand-set states.
+  - It is not added to the /slow app's SETTABLE, because that route is open to any client (the brief: keep the
+    tare behind a human control).
+  - The AI's `gas_state` reports the scale read-only, and the AI has no tare tool.
+- **Checked:**
+  - tests (scale reading and fallbacks; tare: person only, validation, accepted and refused, the log) — 51 gas
+    tests pass;
+  - the read side on the live registers through :8020, with the popover kept inside the drawing.
+  - The tare write was not tried on the real scale: that is Lucas's to do, after a panel restart.
+- An aside from the live page: with the hand valves now set, "Don't open" lists XV-2. Opening it would put
+  ~1.1 bar on VP-2 while it runs.
+
+---
+
 ## 2026-12-21 00:08 — gasnet for the AI: read the netlist, predict, check on the demo
 
 Lucas: "The important thing about this program is that the AI control session understands it. It should be

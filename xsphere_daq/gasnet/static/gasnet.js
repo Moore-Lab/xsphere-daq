@@ -564,11 +564,18 @@ function paintPart(ref, g) {
     if (src && src.source === "assumed") s = "? " + s;
     setText(ref, [s], [handCls]);
   } else if (k === "dewar") {
-    const cap = (L.info[ref] && L.info[ref].ln2_l) || 100;
-    const h = c.litres == null ? 5.2 : 5.2 * Math.min(1, c.litres / cap);
+    // Read states: the LN2 from the dewar's scale (kg, and litres at 0.807 kg/L) when it has a
+    // current value; the model's litres otherwise (and always in the demo).
+    const sc = tag && tag.kind === "scale" ? tag : null;
+    const lit = sc && sc.litres != null ? sc.litres : c.litres;
+    const info = L.info[ref] || {};
+    const cap = Math.max(info.capacity_l || info.ln2_l || 100, lit || 0);
+    const h = lit == null ? 5.2 : 5.2 * Math.min(1, lit / cap);
     const f = g.querySelector(".ln2fill");
     f.setAttribute("y", 2.6 - h); f.setAttribute("height", h);
-    setText(ref, [c.litres == null ? "unlimited" : `${c.litres.toFixed(1)} L`], [handCls]);
+    if (sc && sc.ln_kg != null) setText(ref, [`${sc.ln_kg.toFixed(1)} kg LN2 · ${sc.litres.toFixed(0)} L`], [""]);
+    else if (sc) setText(ref, [(sc.tare_kg == null ? "scale: no tare set" : "scale: no current value") + (c.litres != null ? ` · ${c.litres.toFixed(0)} L ${handCls === "hand" ? "(you)" : "(guess)"}` : "")], ["stale"]);
+    else setText(ref, [c.litres == null ? "unlimited" : `${c.litres.toFixed(1)} L`], [handCls]);
   } else if (k === "heater") {
     const sp = c ? c.setpoint : null;
     g.classList.toggle("heating", sp != null);
@@ -776,7 +783,11 @@ function readControls(ref) {
     const li = Object.values(live.tags).find(t => t.kind === "level" && t.vessel === ref);
     if (li && li.dead) h += `<div class="sec"><div class="note">Its level sensor is dead. Does the flask hold LN2?</div><div class="row">${btn("LN2 in it", "hand:" + ref + ":liquid", cur && cur.value === "liquid" ? "on" : "")}${btn("Dry", "hand:" + ref + ":dry", cur && cur.value === "dry" ? "on" : "")}${cur ? btn("Don't know", "handclear:" + ref) : ""}</div></div>`;
   }
-  if (k === "dewar") h += `<div class="sec"><div class="row">LN2 in it <input type="number" id="hv" value="${cur ? cur.value : ""}"> L ${btn("Set", "hand:" + ref + ":hv")}${cur ? btn("Forget", "handclear:" + ref) : ""}</div></div>`;
+  if (k === "dewar" && tag && tag.kind === "scale") {
+    h += `<div class="sec" id="scaleBox"><div class="note">reading the scale…</div></div>`;
+    setTimeout(() => loadScale(), 0);
+  }
+  if (k === "dewar") h += `<div class="sec">${tag && tag.kind === "scale" ? `<div class="note">Only while the scale has no current value: what is in it by eye</div>` : ""}<div class="row">LN2 in it <input type="number" id="hv" value="${cur ? cur.value : ""}"> L ${btn("Set", "hand:" + ref + ":hv")}${cur ? btn("Forget", "handclear:" + ref) : ""}</div></div>`;
   if (["bottle", "chamber"].includes(k)) h += gasControls([ref], V.comps[ref].zone);
   // what if
   const wiBtns = [];
@@ -788,11 +799,57 @@ function readControls(ref) {
   if (wiBtns.length) h += `<div class="sec"><div class="note">What if, from the rig as it reads now… (added to the list on the right; nothing moves on the rig)</div><div class="row">${wiBtns.join("")}</div></div>`;
   return h;
 }
+// The dewar's scale in the popover: what it reads, the tare in force, and (for a signed-in
+// person only) the tare as printed on the dewar. Lucas, 12-21.
+async function loadScale(result) {
+  if (!$("#scaleBox")) return;
+  let d;
+  try { d = await api("scale"); } catch (e) { if ($("#scaleBox")) $("#scaleBox").innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
+  const box = $("#scaleBox");
+  if (!box) return;                                    // the popover closed meanwhile
+  const s = d.scale || {}, st = d.status || {};
+  const kg = v => v == null ? "–" : `${v.toFixed(1)} kg`, lb = v => v == null ? "" : ` (${v.toFixed(1)} lb)`;
+  const utc = t => String(t || "").replace("T", " ").replace(/\.\d+/, "").replace("Z", " UTC");
+  let h = `<div><b>The scale</b> <span class="dim">${s.connected === false ? "not answering" : s.stable === false ? "answering, in motion" : "answering"}</span></div><div class="kv">`;
+  h += `<div>LN2</div><div>${s.ln_kg != null ? `<b>${kg(s.ln_kg)}</b>${lb(s.ln_lb)} = ${s.litres.toFixed(0)} L` : `<span class="warn">${esc(s.text || "no current value")}</span>`}</div>`;
+  h += `<div>gross</div><div>${kg(s.gross_kg)}${lb(s.gross_lb)}${s.samples != null ? `, the minute's median of ${s.samples.toFixed(0)} stable readings` : ""}</div>`;
+  h += `<div>tare</div><div>${st.tare_value != null ? `${st.tare_value} ${esc(st.tare_unit)} as entered${st.tare_set_utc ? ` <span class="dim">(${esc(utc(st.tare_set_utc))})</span>` : ""}` : (s.tare_kg != null ? kg(s.tare_kg) : "none set yet")}</div>`;
+  h += `<div>live</div><div>${kg(s.live_kg)}${lb(s.live_lb)}</div>`;
+  if (st.last_tare) h += `<div>last tare</div><div class="${st.last_tare.ok ? "ok" : "bad"}">${st.last_tare.ok ? "accepted" : "refused"}${st.last_tare.text ? ": " + esc(st.last_tare.text) : ""}</div>`;
+  h += `</div>`;
+  if (d.can_set) {
+    const u = st.tare_unit || "kg";
+    h += `<div class="row">tare <input type="number" id="tarev" min="0" step="0.1" value="${st.tare_value ?? ""}" style="width:6em"> <select id="tareu"><option value="kg"${u === "kg" ? " selected" : ""}>kg</option><option value="lb"${u === "lb" ? " selected" : ""}>lb</option></select> ${btn("Set tare", "tare:" + d.ref)}</div>
+      <div class="note">The dewar's tare as printed on it, in its unit. LN2 = gross − tare, from the next minute's median. Signed in as ${esc(d.you)}; logged.</div>`;
+  } else h += `<div class="note">${esc(d.why_not)}</div>`;
+  if (result) h += `<div class="${result.ok ? "ok" : "bad"}" style="margin-top:4px">${esc(result.text)}</div>`;
+  box.innerHTML = h;
+  clampPop();
+}
+// Keep the popover inside the drawing after it grew (the scale's part arrives late).
+function clampPop() {
+  const p = $("#pop"), r = $("#drawing").getBoundingClientRect();
+  if (!p || p.style.display === "none") return;
+  const top = parseFloat(p.style.top) || 0;
+  if (top + p.offsetHeight > r.height - 6) p.style.top = Math.max(6, r.height - p.offsetHeight - 6) + "px";
+}
+
 async function popAction(fn, b) {
   const [what, a, c] = fn.split(":");
   const msg = $("#popmsg");
   try {
     if (what === "close") return closePop();
+    if (what === "tare") {
+      const v = ($("#tarev") || {}).value;
+      if (msg) msg.textContent = "";
+      b.disabled = true; b.textContent = "setting…";
+      try {
+        const r = await api("scale/tare", { value: v === "" || v == null ? null : Number(v), unit: ($("#tareu") || {}).value });
+        await loadScale({ ok: r.confirmed, text: r.text });
+        pollLive();
+      } finally { if (b.isConnected) { b.disabled = false; b.textContent = "Set tare"; } }
+      return;
+    }
     if (mode === "demo") {
       let ref = a, value = c;
       if (what === "setnum") value = num(c);
@@ -983,7 +1040,8 @@ function tableHTML() {
   h += row("room", fmtK(live.room_k), "", "the warm volumes (GHS cart air)");
   h += `<tr class="grp"><td colspan="4">LN2</td></tr>`;
   for (const r of sorted(t => t.kind === "level")) h += row(r, esc(T[r].text || String(T[r].value)), "", `${esc(T[r].vessel)} · ` + regSrc(T[r]), T[r].dead ? "stale" : "");
-  for (const r of Object.keys(S).filter(r => ["vessel", "dewar"].includes(kindOf(r)))) h += row(r, esc(S[r].text), "", S[r].source === "hand" ? "you set it" : S[r].source, S[r].source === "assumed" ? "stale" : "");
+  for (const r of sorted(t => t.kind === "scale")) h += row(r, esc(T[r].text), "", "the dewar scale · " + regSrc(T[r]) + (T[r].gross_kg != null ? `<br>gross ${T[r].gross_kg.toFixed(1)} kg − tare ${T[r].tare_kg == null ? "(none set)" : T[r].tare_kg.toFixed(1) + " kg"}` : ""), T[r].ln_kg == null ? "stale" : "");
+  for (const r of Object.keys(S).filter(r => ["vessel", "dewar"].includes(kindOf(r)) && !(T[r] && T[r].kind === "scale" && T[r].ln_kg != null))) h += row(r, esc(S[r].text), "", S[r].source === "hand" ? "you set it" : S[r].source, S[r].source === "assumed" ? "stale" : "");
   h += `<tr class="grp"><td colspan="4">Valves the slow control reads <span class="dim" style="font-weight:400">· reads / commanded</span></td></tr>`;
   for (const r of sorted(t => /valve/.test(t.kind || ""))) {
     const t = T[r];

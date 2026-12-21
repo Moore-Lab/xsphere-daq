@@ -183,6 +183,7 @@ and `expect` (a check). The five bundled ones all pass (`tests/test_gasnet.py` r
 | XV-12 | none (hand) | the OVC turbo's manual gate valve |
 | PI-5 | `vac_outer` | PTR90 #2 on the OVC side of XV-12. Dead since 11-18 (0 V, 4.8e-12 mbar): below `dead_below_mbar` (1e-9) it is no reading, so the OVC's pressure is what you set (`gas:OVC-1`) or assumed empty |
 | OVC-1 | - | the outer vacuum: `volume` 30 L (guess), `contents: air` (the live page fills it with air) |
+| DW-1 | `scale_ln_kg` (and `scale_gross_*`, `scale_tare_*`, `scale_live_*`, `scale_samples`, `scale_connected`, `scale_stable`) | the platform scale under the LN2 dewar (slow control, 12-21): LN2 = the minute's median gross minus the tare a person enters; litres = kg / 0.807. Only a fresh `scale_ln_kg` counts: none until a tare is set, stale while someone stands on the platform. Without one, what a person set (litres), else `ln2_l` (a guess) |
 
 **Note the name clash:** the netlist's XV-1/2/3 are hand valves on the gas side. The slow control's XV1/2/3 are
 the LN2 solenoids SV-2/SV-1/SV-3.
@@ -233,6 +234,18 @@ model, is a check too: a valve set open is shut, or the turbo is in trouble.
 than 1 mbar on it, with the pressure it would see. They are outlined amber on the drawing and named in their
 tooltips; `gas_state` lists them as DON'T OPEN.
 
+**The LN2 dewar's scale** (Lucas, 12-21). The dewar on the drawing shows the scale's LN2 (kg, and litres at
+0.807 kg/L), and the model's DW-1 holds that much. Click it for the scale: LN2, gross (the minute's median and how
+many stable readings), the tare in force as entered, the live reading, and whether the last tare was accepted.
+**Setting the tare** is a person's job: the form (value and unit, as printed on the dewar) shows only to someone
+signed in on the Instrument page. `POST /gasnet/api/scale/tare` refuses anyone else with 403, so the AI and a stray
+browser can't, and the AI has no tool for it. It checks the slow control's rules first: a finite number >= 0, at
+most 1000 kg in either unit, the unit required (kg, lb or lbs). Then it sends `xsphere/commands/scale/ln_dewar/tare`
+through the panel's slow-control link. `/api/cmd`'s ok only means relayed, so the page waits up to ~8 s for the
+scale's own status (`last_tare`) to say accepted or refused, and shows which. Each tare is logged with who set it
+in `scale_tare.log.jsonl` beside the hand-set states. The standalone page (:8020) only reads. The tare is not in
+the /slow app's settable states, because that route is open to any client.
+
 **What if.** Click a part, pick "what if", give the times; the model runs from the live state (the same code as the
 AI's forecast tool) and says what changes (with lows and highs and when), the events (LN2 arriving, a dewar running
 dry, a disk rupturing, a turbo damaged), what would burst if it all warmed, the charts, and everything it assumed. A change to the
@@ -269,7 +282,7 @@ anything on the gas side moves, and whenever someone asks "what happens if".
   assumed), and its parameters. What LN2 cools and what heats what. The demo presets, and the keys `expect`
   takes. `part=` with `hops=` gives one corner, with the reason behind each parameter.
 - **gas_state**: the rig now, through the model: every valve, pump, disk and heater with its state and
-  where it came from, the live sensors, where the xenon is, the checks, DON'T OPEN, what would burst if it
+  where it came from, the live sensors (the dewar scale's LN2 among them; no tool sets its tare), where the xenon is, the checks, DON'T OPEN, what would burst if it
   warmed, and everything assumed.
 - **gas_forecast** `{actions, horizon_min, expect?}`: the what-if from the live state.
 - **gas_demo** `{preset, initial?, actions, horizon_min, expect?}`: the same on a case of the AI's own,

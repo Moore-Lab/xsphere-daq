@@ -35,6 +35,7 @@ from .netlist import Netlist
 SETRA_FLOOR = 0.005
 # A heater setpoint outside this band is an interlock placeholder (3 K / 500 K), not a setpoint.
 SETPOINT_BAND = (50.0, 400.0)
+LN2_KG_PER_L = 0.807          # liquid nitrogen at 77 K, 1 atm
 
 
 def _utc() -> str:
@@ -291,6 +292,8 @@ class LiveModel:
                 if self.p(ref, "normally"):
                     row["normally"] = self.p(ref, "normally")
                 tags[ref] = row
+            elif kind == "dewar" and isinstance(self.p(ref, "scale"), dict):
+                tags[ref] = self._scale(flat, ref)
             elif kind == "pump" and self.p(ref, "register_prefix"):
                 tags[ref] = self._turbo(flat, self.p(ref, "register_prefix"),
                                         float(self.p(ref, "on_above_hz", 600)))
@@ -311,6 +314,40 @@ class LiveModel:
                                                               f"so the heater is off"))
                 tags[ref] = row
         return tags
+
+    def _scale(self, flat, ref: str) -> dict:
+        """The dewar's scale: LN2 = the minute's median gross minus the tare a person entered.
+        Only a fresh value counts: a stale minute (someone on the platform, the scale down) is no
+        current value, and there is none until a tare is set."""
+        sc = self.p(ref, "scale") or {}
+        rho = float(self.p(ref, "ln2_kg_per_l", LN2_KG_PER_L))
+
+        def val(key):
+            r = flat.get(sc.get(key) or "")
+            return _num(r.get("value")) if usable(r) else None
+
+        def flag(key):
+            r = flat.get(sc.get(key) or "")
+            return _yes(r.get("value")) if usable(r) else None
+        ln_row = flat.get(sc.get("ln_kg") or "") or {}
+        row = {"kind": "scale", "register": sc.get("ln_kg"),
+               "freshness": ln_row.get("freshness", "missing"), "age_s": ln_row.get("age_s"),
+               **{k: val(k) for k in ("ln_kg", "ln_lb", "gross_kg", "gross_lb", "tare_kg",
+                                      "tare_lb", "live_kg", "live_lb", "samples")},
+               "connected": flag("connected"), "stable": flag("stable"), "kg_per_l": rho}
+        row["value"] = row["ln_kg"]
+        row["litres"] = None if row["ln_kg"] is None else max(0.0, row["ln_kg"]) / rho
+        if row["ln_kg"] is not None:
+            row["text"] = f"{row['ln_kg']:.1f} kg LN2 ({row['litres']:.0f} L)"
+        elif row["connected"] is False:
+            row["text"] = "the scale is not answering"
+        elif row["tare_kg"] is None:
+            row["text"] = ("no tare set" + (f": gross {row['gross_kg']:.1f} kg"
+                                           if row["gross_kg"] is not None else ""))
+        else:
+            row["text"] = ("no current value: the last minute's median is stale (someone on the "
+                           "platform, or too few stable readings)")
+        return row
 
     def _turbo(self, flat, prefix: str, on_hz: float) -> dict:
         g = lambda k: flat.get(f"{prefix}_{k}", {}).get("value")      # noqa: E731
@@ -450,12 +487,17 @@ class LiveModel:
             v.level = level
             v.coldness = 1.0 if level > 0 else 0.0
         for ref in sim.dewars:
+            t = tags.get(ref) or {}
             hv = hand.get(ref)
-            if hv is not None:
+            if t.get("litres") is not None:
+                sim.dewars[ref] = float(t["litres"])
+                note(ref, "register", f"{t['ln_kg']:.1f} kg LN2 = {t['litres']:.0f} L (the dewar scale)")
+            elif hv is not None:
                 sim.dewars[ref] = float(hv)
-                note(ref, "hand", f"{float(hv):g} L")
+                note(ref, "hand", f"{float(hv):g} L" + (f" (the scale: {t['text']})" if t else ""))
             else:
-                note(ref, "params", f"{sim.dewars[ref]:g} L (params file; nobody has said)")
+                note(ref, "params", f"{sim.dewars[ref]:g} L (params file; nobody has said"
+                                    + (f"; the scale: {t['text']}" if t else "") + ")")
 
         # The chamber's thermometers: pinned to the live readings.
         for ref, (kind, target) in sim.sensors.items():

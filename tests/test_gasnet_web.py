@@ -304,6 +304,95 @@ def test_the_film_demo_holds_liquid_in_the_cube_at_the_coldest_setpoint(client):
     assert v["comps"]["SC-1"]["cond_mmol"] > 5
 
 
+# ------------------------------------------------------------------ the LN2 dewar scale (12-21)
+SCALE = dict(scale_connected=True, scale_stable=True, scale_gross_kg=213.4, scale_gross_lb=470.47,
+             scale_tare_kg=117.5, scale_tare_lb=259.04, scale_ln_kg=95.9, scale_ln_lb=211.43,
+             scale_live_kg=213.4, scale_live_lb=470.47, scale_samples=60.0)
+TARE_TOPIC = "xsphere/commands/scale/ln_dewar/tare"
+STATUS_TOPIC = "xsphere/status/scale/ln_dewar"
+
+
+def test_the_dewar_reads_its_ln2_from_the_scale():
+    sim, info = model(**SCALE).build()
+    t = info["tags"]["DW-1"]
+    assert t["kind"] == "scale" and t["ln_kg"] == 95.9
+    assert t["litres"] == pytest.approx(95.9 / 0.807)
+    assert sim.dewars["DW-1"] == pytest.approx(118.8, abs=0.1)
+    assert info["source"]["DW-1"]["source"] == "register"
+    # no tare yet: no LN2 value; the dewar falls back to the params guess, and says why
+    sim, info = model(**{**SCALE, "scale_tare_kg": None, "scale_ln_kg": None}).build()
+    assert info["tags"]["DW-1"]["text"] == "no tare set: gross 213.4 kg"
+    assert sim.dewars["DW-1"] == 100 and info["source"]["DW-1"]["source"] == "params"
+    # a stale minute is no current value; what a person set by eye then counts
+    sim, info = model({"DW-1": 40}, **{**SCALE, "scale_ln_kg": None}).build()
+    assert info["tags"]["DW-1"]["text"].startswith("no current value")
+    assert sim.dewars["DW-1"] == 40 and info["source"]["DW-1"]["source"] == "hand"
+
+
+class FakeScaleLink:
+    """The panel's slow link, for the scale only: commands land in the status like the Pi's."""
+    def __init__(self, refuse=()):
+        self.commands, self.refuse = [], set(refuse)
+        self.status = {"connected": True, "unit": "kg", "tare_value": None, "tare_unit": "",
+                       "tare_set_utc": "", "last_tare": None}
+
+    def snapshot(self):
+        return {"ok": True, "states": {}, "raw": {STATUS_TOPIC: {"payload": dict(self.status)}}}
+
+    def command(self, topic, payload):
+        self.commands.append((topic, payload))
+        utc = f"2026-12-21T17:{len(self.commands):02d}:00Z"
+        if payload["value"] in self.refuse:
+            self.status["last_tare"] = {"ok": False, "text": "refused for the test", "utc": utc}
+        else:
+            self.status.update(tare_value=payload["value"], tare_unit=payload["unit"],
+                               tare_set_utc=utc,
+                               last_tare={"ok": True, "text": "tare set", "utc": utc})
+
+
+def test_the_tare_is_a_persons_and_the_scale_confirms_it(tmp_path):
+    link = FakeScaleLink(refuse={0.5})
+    who = lambda req: ({"id": "p1", "name": "Lucas"}                       # noqa: E731
+                       if req.headers.get("x-test-person") else None)
+    app = create_app(lambda: regs(**SCALE), str(tmp_path / "hand.json"), slow_link=link,
+                     person=who)
+    c = TestClient(app)
+    me = {"x-test-person": "1"}
+    d = c.get("/api/scale").json()
+    assert d["ref"] == "DW-1" and d["scale"]["ln_kg"] == 95.9 and not d["can_set"]
+    assert "sign in" in d["why_not"]
+    # nobody signed in (the AI, a stray browser): refused, and nothing sent
+    r = c.post("/api/scale/tare", json={"value": 117.5, "unit": "kg"})
+    assert r.status_code == 403 and link.commands == []
+    assert c.get("/api/scale", headers=me).json()["can_set"]
+    # a person: sent as entered, then confirmed from the scale's own status
+    r = c.post("/api/scale/tare", json={"value": "117.5", "unit": "KG"}, headers=me).json()
+    assert link.commands == [(TARE_TOPIC, {"value": 117.5, "unit": "kg"})]
+    assert r["confirmed"] and "took it" in r["text"] and r["status"]["tare_value"] == 117.5
+    r = c.post("/api/scale/tare", json={"value": 265, "unit": "lbs"}, headers=me).json()
+    assert link.commands[-1][1] == {"value": 265.0, "unit": "lb"} and r["confirmed"]
+    # refused by the scale: said so, the old tare stays
+    r = c.post("/api/scale/tare", json={"value": 0.5, "unit": "kg"}, headers=me).json()
+    assert not r["confirmed"] and "refused" in r["text"]
+    # the slow control's own rules, checked before anything is sent
+    n = len(link.commands)
+    for bad in ({"value": True, "unit": "kg"}, {"value": -1, "unit": "kg"},
+                {"value": "nan", "unit": "kg"}, {"value": "", "unit": "kg"},
+                {"value": None, "unit": "kg"}, {"value": 1001, "unit": "kg"},
+                {"value": 2300, "unit": "lb"}, {"value": 100, "unit": "g"},
+                {"value": 100}):
+        assert c.post("/api/scale/tare", json=bad, headers=me).status_code == 400, bad
+    assert len(link.commands) == n
+    assert c.post("/api/scale/tare", json={"value": 0, "unit": "kg"},
+                  headers=me).json()["confirmed"]                     # 0: LN2 = gross
+    log = (tmp_path / "scale_tare.log.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(log) == 4 and json.loads(log[0])["by"] == "Lucas"
+    # beside a panel (no slow link): the page only reads
+    c2 = TestClient(create_app(lambda: regs(**SCALE), None, person=who))
+    assert c2.post("/api/scale/tare", json={"value": 1, "unit": "kg"}, headers=me).status_code == 503
+    assert not c2.get("/api/scale", headers=me).json()["can_set"]
+
+
 # ------------------------------------------------------------------ for the AI (teach.py)
 def test_the_netlist_for_the_ai_has_lines_parts_rules_and_presets(client):
     c, _ = client
@@ -387,6 +476,7 @@ def test_the_panel_mounts_it_and_nothing_gates_it(tmp_path):
 def test_the_page_only_posts_to_its_own_model():
     js = open(os.path.join(STATIC, "gasnet.js"), encoding="utf-8").read()
     posts = set(re.findall(r'api\(\s*[`"]([a-z/]+)', js))
-    allowed = {"hand", "forecast", "demo", "demo/", "live", "layout", "presets"}
+    allowed = {"hand", "forecast", "demo", "demo/", "live", "layout", "presets",
+               "scale", "scale/tare"}
     assert posts <= allowed, posts - allowed
     assert "fetch(" in js and js.count("fetch(") == 1                  # all requests go through api()

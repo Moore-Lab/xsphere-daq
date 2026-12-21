@@ -926,6 +926,12 @@ def t_gas_state(args):
         elif t.get("kind") == "heater":
             L.append(f"  {r}: setpoint {t.get('commanded')}, output {t.get('output')}%, "
                      f"{t.get('power_w')} W ({t.get('where')})")
+        elif t.get("kind") == "scale":
+            L.append(f"  {r} LN2 dewar scale: {t.get('text')}"
+                     + (f"; gross {t['gross_kg']:.1f} kg, tare "
+                        + ("none set" if t.get("tare_kg") is None else f"{t['tare_kg']:.1f} kg")
+                        if t.get("gross_kg") is not None else "")
+                     + " (the tare is a person's to set, on the gas page)")
         elif t.get("kind") == "turbo":
             L.append(f"  {r} ({t.get('label') or 'turbo'}): {t.get('text')}; commanded {t.get('commanded')}"
                      + (f"; last error {t['last_error']}" if t.get("last_error") else ""))

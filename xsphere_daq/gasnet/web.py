@@ -30,8 +30,8 @@ import time
 from typing import Callable, Dict, List, Optional
 
 from . import RIGS, rig_paths, teach
-from .live import (HandStates, LiveModel, apply_action, parse_hand, record, run_forecast,
-                   _utc)
+from .live import (HandStates, LiveModel, apply_action, flatten, parse_hand, record,
+                   run_forecast, _utc)
 from .model import (BurstDisk, ChamberBody, CooledBody, GasNet, MFC, Needle, Pump, Regulator,
                     Valve, fmt_p)
 from .scenario import apply as apply_scenario
@@ -352,11 +352,47 @@ def _clean(o):
     return o
 
 
+# ------------------------------------------------------------------------------ the dewar scale
+
+TARE_MAX_KG = 1000.0          # the slow control's scale.max_tare_kg
+LB_PER_KG = 2.20462262
+
+
+def parse_tare(value, unit) -> tuple:
+    """(value, "kg"|"lb") for a tare as printed on the dewar, or ValueError. The slow control's
+    own rules: a finite number >= 0 (a numeric string too), at most 1000 kg in either unit, the
+    unit required (kg, lb or lbs, any case); booleans, null, "" and NaN/inf refused."""
+    if value is None or isinstance(value, bool):
+        raise ValueError("the tare is a number, as printed on the dewar")
+    if isinstance(value, str):
+        s = value.strip()
+        try:
+            value = float(s)
+        except ValueError:
+            raise ValueError("the tare is a number, as printed on the dewar") from None
+    if not isinstance(value, (int, float)):
+        raise ValueError("the tare is a number, as printed on the dewar")
+    v = float(value)
+    if not math.isfinite(v) or v < 0:
+        raise ValueError("the tare is a finite number, 0 or more (0 means LN2 = gross)")
+    u = {"kg": "kg", "lb": "lb", "lbs": "lb"}.get(str(unit or "").strip().lower())
+    if u is None:
+        raise ValueError("give the tare's unit as printed: kg or lb")
+    if (v if u == "kg" else v / LB_PER_KG) > TARE_MAX_KG:
+        raise ValueError(f"a tare is at most {TARE_MAX_KG:g} kg ({TARE_MAX_KG * LB_PER_KG:.1f} lb)")
+    return v, u
+
+
 def create_app(registers: Callable[[], dict], hand_path: Optional[str] = None,
-               rig: str = "R3-xenon"):
+               rig: str = "R3-xenon", slow_link=None, person=None):
     """The gas page's FastAPI app. ``registers()`` returns the register matrix (rig.registers()
     in the panel, or http_registers(...) beside one). ``hand_path``: the JSON file of hand-set
-    states (None keeps them in memory only)."""
+    states (None keeps them in memory only).
+
+    The one thing it writes to the rig is the dewar scale's tare (Lucas, 12-21), through
+    ``slow_link`` (the panel's slowlink.SlowLink) and only for a signed-in person:
+    ``person(request)`` names them (the panel's accounts), or is None. The AI has no tool for
+    it. Beside a panel (no slow_link), the page only reads."""
     from fastapi import Body, FastAPI, HTTPException, Request
     from fastapi.responses import FileResponse, JSONResponse
 
@@ -435,6 +471,110 @@ def create_app(registers: Callable[[], dict], hand_path: Optional[str] = None,
         who = body.get("by") or (request.client.host if request.client else "")
         hand.set(key, value, by=str(who))
         return ok({"key": key, "value": value})
+
+    # ---------------------------------------------------------------- the dewar scale
+    def _scale_ref() -> Optional[str]:
+        for ref, c in (live.params.get("components") or {}).items():
+            if isinstance(c, dict) and isinstance(c.get("scale"), dict):
+                return ref
+        return None
+
+    def _scale_status(ref) -> Optional[dict]:
+        """The scale's raw status (tare in force, the last tare's result, the live reading)."""
+        if slow_link is None:
+            return None
+        try:
+            snap = slow_link.snapshot()
+        except Exception:
+            return None
+        topic = live.p(ref, "scale_status_topic")
+        return ((snap.get("raw") or {}).get(topic) or {}).get("payload")
+
+    def _who(request) -> Optional[dict]:
+        if person is None:
+            return None
+        try:
+            return person(request)
+        except Exception:
+            return None
+
+    def _why_not(who) -> str:
+        if slow_link is None:
+            return ("this copy of the page runs beside the panel and only reads: set the tare on "
+                    "the panel's Gas handling tab")
+        if person is None:
+            return ("this panel has no sign-in (started with --instrument off): set the tare on "
+                    "the slow-control Control page")
+        if who is None:
+            return ("setting the tare is a person's job: sign in on the Instrument page "
+                    "(/instrument/) first, then reload this page")
+        return ""
+
+    tare_log = (os.path.join(os.path.dirname(hand_path), "scale_tare.log.jsonl")
+                if hand_path else None)
+
+    @app.get("/api/scale")
+    def scale(request: Request):
+        ref = _scale_ref()
+        if ref is None:
+            raise HTTPException(404, "this rig has no dewar scale in its params")
+        flat, status = live.registers()
+        who = _who(request)
+        why = _why_not(who)
+        return ok({"ref": ref, "scale": live._scale(flat, ref), "status": _scale_status(ref),
+                   "slow": status, "you": who["name"] if who else None,
+                   "can_set": not why, "why_not": why,
+                   "kg_per_l": float(live.p(ref, "ln2_kg_per_l", 0.807))})
+
+    @app.post("/api/scale/tare")
+    def set_tare(request: Request, body: dict = Body(...)):
+        """Set the dewar's tare: {value, unit} as printed on the dewar. A signed-in person
+        only. /api/cmd's ok means only that the command was relayed; this waits (up to ~8 s)
+        for the scale's own status to report the tare accepted or refused."""
+        ref = _scale_ref()
+        if ref is None:
+            raise HTTPException(404, "this rig has no dewar scale in its params")
+        who = _who(request)
+        why = _why_not(who)
+        if why:
+            raise HTTPException(403 if slow_link is not None else 503, why)
+        try:
+            value, unit = parse_tare(body.get("value"), body.get("unit"))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        before = (_scale_status(ref) or {}).get("last_tare")
+        topic = live.p(ref, "tare_topic")
+        try:
+            slow_link.command(topic, {"value": value, "unit": unit})
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(502, str(exc))
+        st, result = {}, None
+        end = time.monotonic() + 8.0
+        while time.monotonic() < end:
+            time.sleep(0.7)
+            st = _scale_status(ref) or {}
+            lt = st.get("last_tare")
+            if lt and lt != before:
+                result = lt
+                break
+        entry = {"utc": _utc(), "by": who.get("name"), "by_id": who.get("id"), "value": value,
+                 "unit": unit, "result": result,
+                 "in_force": {k: st.get(k) for k in ("tare_value", "tare_unit", "tare_set_utc")}}
+        if tare_log:
+            try:
+                with open(tare_log, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(entry) + "\n")
+            except OSError:
+                pass
+        if result is None:
+            text = ("relayed to slow control, but the scale has not reported it yet: check the "
+                    "tare shown here in a few seconds")
+        elif result.get("ok"):
+            text = f"the scale took it: tare {st.get('tare_value')} {st.get('tare_unit')} in force"
+        else:
+            text = f"the scale refused it, and the old tare stays: {result.get('text')}"
+        return ok({"sent": {"value": value, "unit": unit}, "confirmed": result is not None
+                   and bool(result.get("ok")), "result": result, "text": text, "status": st})
 
     @app.post("/api/forecast")
     def forecast(body: dict = Body(...)):

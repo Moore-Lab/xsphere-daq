@@ -1184,15 +1184,18 @@ def _awgnoise_app(wfg_app, wfg_session, tt, xy_session, *, real: bool):
         return awgnoise.create_app(None, reason=f"{type(exc).__name__}: {exc}"), None
 
 
-def _gasnet_app(rig_of, slow: str, runs_dir: str):
+def _gasnet_app(rig_of, slow: str, runs_dir: str, slow_link=None, person=None):
     """The /gasnet app (xsphere_daq/gasnet/web.py). Never raises.
 
     It reads the register matrix through the experiment surface's rig
-    (``rig_of()``, late-bound like the other subsystems' gates) and writes
-    nothing to the rig. What a person sets for the parts nobody reads (hand
-    valves, needles, a sealed bottle's contents) is kept on the data drive for
-    the real rig, and beside the runs for a sim or test panel, so a test never
-    changes what the rig's page and the AI's forecasts believe.
+    (``rig_of()``, late-bound like the other subsystems' gates). What a person
+    sets for the parts nobody reads (hand valves, needles, a sealed bottle's
+    contents) is kept on the data drive for the real rig, and beside the runs
+    for a sim or test panel, so a test never changes what the rig's page and
+    the AI's forecasts believe. Its one write to the rig is the LN2 dewar
+    scale's tare (Lucas 12-21), through ``slow_link``, for a signed-in person
+    only (``person(request)``, the panel's accounts): not covered by the
+    controls lock, and not a tool the AI has.
     """
     try:
         from .gasnet import web as gasweb
@@ -1207,7 +1210,7 @@ def _gasnet_app(rig_of, slow: str, runs_dir: str):
             hand = os.path.join(runs_dir, "gasnet", "hand_states.json") if runs_dir else None
         else:
             hand = gasweb.default_hand_path()
-        return gasweb.create_app(registers, hand)
+        return gasweb.create_app(registers, hand, slow_link=slow_link, person=person)
     except Exception as exc:                  # never sink the panel
         from fastapi import FastAPI
         from fastapi.responses import JSONResponse
@@ -1659,7 +1662,11 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
         chopper=clink, session_secret=session_secret)
 
     # The gas handling on its P&ID: reads the registers through exp_app's rig.
-    gas_app = _gasnet_app(lambda: _exp_state("rig"), slow, runs_dir)
+    # The dewar scale's tare is a person's: the accounts are made further down, so
+    # the lookup is late-bound through gas_box (as the RGA's override).
+    gas_box: dict = {}
+    gas_app = _gasnet_app(lambda: _exp_state("rig"), slow, runs_dir, slow_link=slow_link,
+                          person=_rga_person(gas_box))
     # The cryostat's thermal model on its CAD: reads the same registers.
     thermal_app = _thermal_app(lambda: _exp_state("rig"))
 
@@ -1686,6 +1693,7 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
         inst, accounts, inst_app = _instrument(inst_folder, slow, runs_dir, exp_app,
                                                controls, slow_link)
         inst_box["instrument"] = inst
+        gas_box["accounts"] = accounts
 
     # The SRS RGA200 (srs-rga): its interlock reads vac_ghs through the slow link
     # above; an override names the signed-in person (accounts, when Instrument
