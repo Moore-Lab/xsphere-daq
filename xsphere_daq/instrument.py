@@ -106,8 +106,9 @@ DAQ_GROUPS: List[dict] = [
     # Lucas 2026-12-20: the AI may only scan with the RGA; unticked on a fresh install.
     {"key": "rga", "label": "RGA scans", "default": False,
      "what": "the SRS RGA200 (/rga): analog and histogram scans, trends, single masses, "
-             "mass lock, zero (CA), scan range and speed (MI MF SA NF), TP? and IN0. Never "
-             "the filament, multiplier, degas, ionizer, storage, tuning or the terminal"},
+             "leak checks (with the filament already on), mass lock, zero (CA), scan "
+             "range and speed (MI MF SA NF), TP? and IN0. Never the filament, "
+             "multiplier, degas, ionizer, storage, tuning or the terminal"},
 ]
 
 # The slow-control boxes until the Pi publishes its own list
@@ -390,8 +391,8 @@ class Instrument:
         if OPERATOR_ONLY in need and path.startswith("/rga/"):
             return False, ("this RGA control is for signed-in people (the filament, "
                            "multiplier, degas, ionizer, stored parameters, tuning, the "
-                           "terminal, release); the AI may run scans with the RGA box "
-                           "ticked on the Instrument page"), need
+                           "terminal, release); the AI may run scans and leak checks with "
+                           "the RGA box ticked on the Instrument page"), need
         if OPERATOR_ONLY in need:
             return False, ("slow-control writes from the dashboard are for signed-in people; "
                            "the AI drives slow control through the Pi's aicontrol service, "

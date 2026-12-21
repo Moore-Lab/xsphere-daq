@@ -38,11 +38,11 @@ Each box opens these write routes for the AI:
 | Chopper | `/chopper/` | yes |
 | PicoScope | `/scope/` | yes |
 | Cameras and recordings | `/cameras/`, `/acquire/` | yes |
-| RGA scans | `/rga/`: scans, trends, single masses, mass lock, zero (CA), MI MF SA NF, TP?, IN0, connect. People only (any box): the filament, ionizer, multiplier, degas, IN1/IN2, CL, TP0/TP1, storage, tuning, the terminal, release | no |
+| RGA scans | `/rga/`: scans, trends, single masses, leak checks (`/rga/api/leak*`, with the filament already on), mass lock, zero (CA), MI MF SA NF, TP?, IN0, connect. People only (any box): the filament, ionizer, multiplier, degas, IN1/IN2, CL, TP0/TP1, storage, tuning, the terminal, release | no |
 
 The fresh-install ticks follow the 11-27 working agreement: bursts and the laser yes; the mirror, waveplate and lens only after asking.
 
-The RGA box (Lucas 2026-12-20) lets the AI scan, never switch the head. Its people-only routes are refused to the AI even when the box is ticked. Its stops (`/rga/api/stop`, `filament-stop`, `cdem-stop`, `degas/stop`, `masslock-stop`) always pass. Separately, the RGA's own pressure interlock on `vac_ghs` refuses the filament, a degas and the multiplier to everyone. Only a signed-in person may override it, with a written reason, which is logged.
+The RGA box (Lucas 2026-12-20) lets the AI scan, never switch the head. Its people-only routes are refused to the AI even when the box is ticked. Its stops (`/rga/api/stop`, `filament-stop`, `cdem-stop`, `degas/stop`, `masslock-stop`, `leak/stop`) always pass. A leak check never turns the filament on, so the AI can run one only after a person has. Separately, the RGA's own pressure interlock on `vac_ghs` refuses the filament, a degas and the multiplier to everyone. Only a signed-in person may override it, with a written reason, which is logged.
 
 Other rules on the DAQ side:
 
