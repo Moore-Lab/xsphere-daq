@@ -23,6 +23,22 @@ See the [README](../README.md) for project vision.
 
 ---
 
+## 2026-12-22 11:59 — Panel restarted with six cameras, each Zelux in its own process
+
+Lucas: "yes, put it live and add 39311", and "I want six cameras, not five".
+
+- Dock `3ec3041`: a Zelux that hangs is cut off within about 10 s instead of stopping the other Zeluxes and the
+  shutdown (dock `docs/DESIGN.md` 3a). `CAMERA_DOCK_ISOLATE=none` in the environment and a restart bring the old
+  behaviour back.
+- `launch_daq.bat` now lists zelux:39311, edited while the panel was down, so a restart keeps all six.
+- Before: nothing recording, no drive on, the cube warm (303 K). 11:58:56 POST /shutdown; panel 21572 exited in 19 s;
+  closed its launcher (cmd 24052, by PID); `explorer.exe launch_daq.bat`; new panel 23204 answered at 11:59:43.
+- Back: all six cameras at their rates; DG822, DG1022Z, scope (at defaults, as before), chopper, tip-tilt, lens and RGA.
+- Watched for 10 minutes: the four Zeluxes averaged 30.0 fps, IDS 4103060615 29.9 and 4103060588 13.4 (its usual rate since
+  at least 12-20), with no errors. 39311 had frozen after about 4 minutes on 11-27; not this time.
+- Not as before, for Lucas: the laser card is disabled at 1.0 A (it was enabled at 1.5 A), and the Zelux exposures are
+  5 ms (they were 117 ms on 32943, 139 ms on 29559 and 54 ms on 35969). Instrument is OFF, as before.
+
 ## 2026-12-21 14:11 — Panel restarted; the sign-in refusal no longer says "tare"
 
 At Lucas' word in chat, "Restart it now".

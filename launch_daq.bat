@@ -55,8 +55,8 @@ REM  the IDS uEye / Thorlabs DCx driver). Unknown or paused tokens still
 REM  appear in the panel, marked unavailable.
 REM  With several identical cameras attached, ALWAYS name the serial --
 REM  a bare "zelux" token is refused rather than binding an arbitrary
-REM  one. Serials on this rig: Zelux 32943, 29559, 35969; DCx 4103060588,
-REM  4103060615. The two DCx are USB 2: on one shared hub they starve each
+REM  one. Serials on this rig: Zelux 32943, 29559, 35969, 39311; DCx
+REM  4103060588, 4103060615. The two DCx are USB 2: on one shared hub they starve each
 REM  other at full frame, so give each its own port on the PC.
 REM  (This list becomes a first-run seed once cameras can be added from
 REM  the panel itself; you won't need to edit this file after that.)
@@ -74,7 +74,7 @@ REM ===================================================================
 title xsphere-daq fast control
 cd /d "%~dp0"
 
-set "CAMERAS=zelux:32943 zelux:29559 zelux:35969 ids:4103060588 ids:4103060615"
+set "CAMERAS=zelux:32943 zelux:29559 zelux:35969 zelux:39311 ids:4103060588 ids:4103060615"
 set "RIGOL=auto"
 set "SCOPE=auto"
 set "LASER=auto"
