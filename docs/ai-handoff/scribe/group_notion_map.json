@@ -1,0 +1,108 @@
+{
+ "pages": {
+  "b85f784aa31483c0915581a4dfe6876c": {
+   "to": "1a1c5d00acc280388856f2072a0044f1",
+   "title": "Xenon Microsphere Pages (was there before)"
+  },
+  "ff4f784aa314821f8b3f81b243a82052": {
+   "to": "1a1c5d00acc2803daedcca64fc247ded",
+   "title": "Analysis = Analysis Walkthrough (was there before)"
+  },
+  "5f7f784aa314829fa80a01426916df4e": {
+   "to": "22cc5d00acc2805fb503f6c80d80c212",
+   "title": "Science topics/papers (was there before)"
+  },
+  "489f784aa314820ea4c5813596520f1b": {
+   "to": "1a1c5d00acc2806b8bb6d6aa39790cf6",
+   "title": "Lab Notebooks (was there before)"
+  },
+  "55df784aa31482398cfe01d1e6480237": {
+   "to": "1a1c5d00acc280f28716df9e9bff3837",
+   "title": "Gas Handling System (was there before)"
+  },
+  "404f784aa314818daac2f5702f3cbfbb": {
+   "to": "442c5d00acc2811e8f9cebbc5caa925d",
+   "title": "AI Experimenter"
+  },
+  "43df784aa314817bb84ee0a90d89f687": {
+   "to": "442c5d00acc281d2b3d3ee4bfb18202f",
+   "title": "Mie resonance of a xenon sphere against wavelength"
+  },
+  "40ff784aa314810aae99da05c03bca3f": {
+   "to": "442c5d00acc28145b679caa4fcf2a9ee",
+   "title": "Solid xenon sphere, 11/4: trapped, cryopumped, ten hours at high vacuum, rung up and ejected (walkthrough)"
+  },
+  "410f784aa31481d6b9fed5d85b85eb9f": {
+   "to": "442c5d00acc2816c9797e703178d71d9",
+   "title": "11/6: the attempt-7 core on the camera, and the white-noise drive"
+  },
+  "41ef784aa314815aa04fdd828b09a1ee": {
+   "to": "442c5d00acc281199b9aee49f4bd281d",
+   "title": "Trap modes: where we stand (11/20)"
+  },
+  "41ef784aa31481f3ba6cc7d62785a331": {
+   "to": "442c5d00acc281e1a0bff1c8843dd0c2",
+   "title": "Krypton trapping (11/20-)"
+  },
+  "422f784aa31481d4bb9cc8a5294fc556": {
+   "to": "442c5d00acc2817c8c49f1d907d3beea",
+   "title": "Droplet pictures"
+  },
+  "422f784aa3148109ac57d5c97cb007bf": {
+   "to": "442c5d00acc2818e87e8ff9087011ff6",
+   "title": "Levitation demonstration paper draft"
+  },
+  "424f784aa31481c9a081ea77ff373111": {
+   "to": "442c5d00acc2819fb443f68390187f35",
+   "title": "Pair blasts: the IR drives a small droplet into a big one (11/25-)"
+  },
+  "428f784aa31481d5b279fc13667e8415": {
+   "to": "442c5d00acc2816da5b0d5bf87d537fe",
+   "title": "Xenon trapping (11/28-)"
+  },
+  "437f784aa31481778303d6e7e7101cbc": {
+   "to": "442c5d00acc2810aa42ffb15ecbd48cb",
+   "title": "Demonstration paper"
+  },
+  "40af784aa31481fc8d6af3680e81bf78": {
+   "to": "442c5d00acc28102b271e21c290f72de",
+   "title": "AI Design"
+  },
+  "e64f784aa31483a7ae8581d6c3ddbdb7": {
+   "to": "442c5d00acc281488fd6ed2a8cbf43ab",
+   "title": "Lucas Xenon Microsphere Lab Notebook - 2026"
+  },
+  "273f784aa31483bbb73301f028b5701a": {
+   "to": "2a9c5d00acc280499f7be130efcda504",
+   "title": "Siddhant Calculations"
+  },
+  "412f784aa3148130835cc1e70ab3b92e": {
+   "to": "442c5d00acc281058e7ac02d3e51fe03",
+   "title": "Data: what we have and where it lives"
+  },
+  "ae7f784aa31483d185cd0173fcad534d": {
+   "to": "442c5d00acc28127aa35d126543d5c6f",
+   "title": "Water Trapping"
+  },
+  "40af784aa31481c9b5a9fc579b3320a4": {
+   "to": "442c5d00acc2814398abffbd9089528a",
+   "title": "Face clamp v4"
+  },
+  "bd56700379dc4d7d9f141bc76e41947e": {
+   "to": "442c5d00acc281ca8781ea8f4c89d376",
+   "title": "Parts"
+  },
+  "410f784aa31481988adce4fac6b0b7b9": {
+   "to": "442c5d00acc281d6bff5fd2c1bdb99b4",
+   "title": "Plan: resonance sweep of the core's z mode (30-45 Hz, camera)"
+  },
+  "772f784aa31482fb9d3c818282fa236e": {
+   "to": "442c5d00acc2817cb036fbca12d90946",
+   "title": "Droplet Efficiency Derivation"
+  },
+  "544f784aa31482fd83f501b670f2d6ab": {
+   "to": "442c5d00acc281d3a6f2de92619aeed7",
+   "title": "Xenon droplet mechanisms"
+  }
+ }
+}

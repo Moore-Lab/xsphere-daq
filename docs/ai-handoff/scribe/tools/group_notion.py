@@ -2,22 +2,25 @@
 
 The pages: SIMPLE/Xenon Microsphere Pages and SIMPLE/Microsphere Pages (Lucas,
 12/21), listed as "roots" in group_notion.json. The script talks to the REST API
-as the group's integration bot (lab-notebook-publisher), which reaches only the
-pages Dave has connected to it. The lab book stays in Lucas Darroch's Space and
-is written through the Notion connector as before; finished days are copied
-from it. Setup: docs/ai-handoff/scribe/notion.md, section "Group Notion copy".
+as Lucas's own integration bot (lucas-microsphere-publisher, from 12/26), which
+reaches only those two pages and what lies under them. The lab book stays in
+Lucas Darroch's Space and is written through the Notion connector as before;
+finished days and pages are copied from it, one way.
+Setup: docs/ai-handoff/scribe/notion.md, section "Group Notion copy".
 
 SAFETY
-- The token is SHARED: it also reaches other people's notebooks. Every write
-  (append, delete) and every read is checked first: its target must be one of
-  the roots or lie under one (walked up through the parents). Anything else is
+- Other people's notebooks lie under these pages too. Every write (append, new
+  page, delete) and every read is checked first: its target must be one of the
+  roots or lie under one (walked up through the parents). Anything else is
   refused, and the run stops.
 - Other people edit these pages. The script only ADDS blocks, and it deletes
   only blocks the bot itself created (an old copy of a day under --replace).
   It never edits or deletes anyone else's block.
 - The token is read from ~/.config/notion/token.toml when a request is made and
   is never printed, logged or copied. Never put it in this repo.
-- Nothing is written without --go. Without it, post/init only show the plan.
+- Nothing is written without --go. Without it, post/page/init only show the plan.
+- After writing, post and page read the copy back and compare it with the source,
+  block by block. A difference is printed and ends the run with an error.
 
 Commands (run from the repo root; Git Bash or PowerShell):
   python -I docs/ai-handoff/scribe/tools/group_notion.py selftest
@@ -26,7 +29,8 @@ Commands (run from the repo root; Git Bash or PowerShell):
   python -I docs/ai-handoff/scribe/tools/group_notion.py pull PAGE [-o page.txt] [--ids]
   python -I docs/ai-handoff/scribe/tools/group_notion.py extract LAB.txt 12/17/2026 -o day.txt
   python -I docs/ai-handoff/scribe/tools/group_notion.py post day.txt [--media-dir DIR]... [--replace] [--go]
-  python -I docs/ai-handoff/scribe/tools/group_notion.py init [--go]
+  python -I docs/ai-handoff/scribe/tools/group_notion.py init LABBOOK.json --parent PAGE [--go]
+  python -I docs/ai-handoff/scribe/tools/group_notion.py page SAVED.json --parent PAGE [--media-dir DIR]... [--sub SUB.json]... [--stub] [--go]
 
 check prints the bot and each root's title. tree lists the sub-pages under a
 page (default: every root). pull prints a page's text, toggles opened, without
@@ -38,40 +42,95 @@ post puts the day under a month toggle of the same name on the days page
 (days_page_id in group_notion.json, which must lie under a root), creating that
 toggle if needed. A day already there is refused unless --replace, which puts
 the new copy right after the old one and then moves the old one to the trash
-(recoverable in Notion for 30 days).
+(recoverable in Notion for 30 days). Days and months are kept in date order.
+
+SAVED.json is a page as the connector's fetch returns it (the whole JSON).
+init makes the lab book's page in Moore Lab (its title, icon and opening lines)
+and sets days_page_id. page copies a whole page to a new sub-page of --parent;
+--stub only makes the empty page, so that links to it work before it is filled.
+Both record source page -> copy in group_notion_map.json. Links between my own
+pages are pointed at the copies listed there; a link to a page that is not
+copied keeps pointing to my Space. --sub names a saved sub-page or database that
+the page holds: it is made at its own place in the page (a sub-page inside a toggle
+goes just before that toggle, which keeps a link to it). The sub-page is empty until
+`page SUB.json` fills it. A database file is {id, title, description, inline, columns
+(the API's property schema), rows: [{id, title, values}]}; its rows' pages are filled
+with `page` too.
+
+Pictures: a --media-dir may hold a refs.json, {file reference -> file name}, for files
+downloaded from my own Notion. It wins over file names, which are not unique (image.png)
+and may stand for a newer drawing than the one on the page.
 """
 from __future__ import annotations
 
 import argparse
 import io
+import itertools
 import json
 import mimetypes
 import os
 import re
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]  # tools -> scribe -> ai-handoff -> docs -> repo
 CONFIG = HERE.parent / "group_notion.json"
+MAP = HERE.parent / "group_notion_map.json"  # page in my own Space -> its place in Moore Lab
 TOKEN_FILE = Path.home() / ".config" / "notion" / "token.toml"
 API = "https://api.notion.com/v1/"
 NOTION_VERSION = "2022-06-28"  # what Clarke's publisher uses; newer versions change databases
-MEDIA_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4")
-IMAGE_MAX = 500_000  # bytes; re-encode larger images (Clarke keeps them under 500 kB)
-VIDEO_MAX = 5 * 1024 * 1024
+MEDIA_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".svg")
+FILE_EXT = (".csv", ".py", ".pdf", ".md", ".txt", ".json", ".dxf", ".step")  # only for file blocks
+AS_TEXT = (".py", ".dxf", ".step")  # the API refuses these types: sent as text, named x.py.txt
+IMAGE_MAX = 5_000_000  # bytes; larger images are made smaller. Was 500 kB until 12/26: tall figures became unreadable
+VIDEO_MAX = 20_000_000  # one request carries up to 20 MB; Moore Lab's plan allows larger files in parts
 TEXT_MAX = 2000  # characters in one rich-text item
 RICH_MAX = 100  # items in one rich-text array
+MEDIA_KINDS = ("image", "video", "file", "pdf", "audio")
+WORKERS = 4  # requests in flight at once; their starts are still spaced for the rate limit
 BATCH = 50  # blocks per append request (limit 100)
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
           "September", "October", "November", "December")
+
+
+LINKS: dict[str, str] = {}  # filled from MAP: links to my own pages are pointed at their copies
+
+
+def load_links() -> dict[str, str]:
+    if MAP.is_file():
+        LINKS.update({k: v["to"] for k, v in json.loads(MAP.read_text(encoding="utf-8"))["pages"].items()})
+    return LINKS
+
+
+def record_link(source: str, to: str, title: str) -> None:
+    m = json.loads(MAP.read_text(encoding="utf-8")) if MAP.is_file() else {"pages": {}}
+    m["pages"][source] = {"to": to, "title": title}
+    MAP.write_text(json.dumps(m, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    LINKS[source] = to
+
+
+def relink(url: str | None) -> str | None:
+    """A link to one of my own Notion pages -> its copy in Moore Lab, when there is one.
+    A relative link without a copy has no use outside my Space: dropped (the text stays)."""
+    if not url:
+        return None
+    m = re.match(r"(?:https://(?:app\.notion\.com|(?:www\.)?notion\.so)(?:/p)?)?/(?:[^/?#]*-)?([0-9a-f]{32})", url)
+    if not m:
+        return url if url.startswith("http") else None
+    to = LINKS.get(m.group(1))
+    if to:
+        return f"https://www.notion.so/{to}"
+    return url if url.startswith("http") else None
 
 
 class Refused(RuntimeError):
@@ -111,8 +170,8 @@ def make_api() -> tuple["Notion", dict]:
 # Inline text: <b>, <code>, <mention url=...>, [text](url), backslash escapes
 # ---------------------------------------------------------------------------
 _TAG = re.compile(
-    r"<b>|</b>|<code>|</code>|<mention[^>]*?url=\"([^\"]*)\"[^>]*>|</mention[a-z\-]*>|<mention[^>]*/>"
-    r"|\[([^\]\n]*)\]\((https?://[^)\s]+)\)"
+    r"</?(?:b|i|s|u)>|<br ?/?>|<code>|</code>|<mention[^>]*?url=\"([^\"]*)\"[^>]*>|</mention[a-z\-]*>|<mention[^>]*/>"
+    r"|\[([^\]\n]*)\]\((https?://[^)\s]+|/[0-9a-f]{32}[^)\s]*)\)"
 )
 _ESC = re.compile(r"\\([!-/:-@\[-`{-~])")
 
@@ -128,7 +187,7 @@ def inline(raw: str) -> list[dict]:
     kept as they are: Notion stores those verbatim (D:\\xsphere-data\\_sync).
     """
     segs: list[dict] = []
-    bold = code = False
+    bold = code = italic = strike = False
     keep = False  # code span with a Windows path: no unescaping
     link = None
     pos = 0
@@ -137,8 +196,9 @@ def inline(raw: str) -> list[dict]:
         if not text:
             return
         t = text if (raw_text or keep) else unescape(text)
-        seg = {"text": t, "bold": bold, "code": code, "link": lk if lk else link}
-        if segs and all(segs[-1][k] == seg[k] for k in ("bold", "code", "link")):
+        seg = {"text": t, "bold": bold, "code": code, "italic": italic, "strike": strike,
+               "link": lk if lk else link}
+        if segs and all(segs[-1][k] == seg[k] for k in ("bold", "code", "italic", "strike", "link")):
             segs[-1]["text"] += t
         else:
             segs.append(seg)
@@ -156,6 +216,14 @@ def inline(raw: str) -> list[dict]:
             bold = True
         elif tok == "</b>":
             bold = False
+        elif tok in ("<i>", "</i>"):
+            italic = tok == "<i>"
+        elif tok in ("<s>", "</s>"):
+            strike = tok == "<s>"
+        elif tok in ("<u>", "</u>"):
+            pass
+        elif tok.startswith("<br"):
+            add("\n", raw_text=True)
         elif tok == "<code>":
             code = True
             close = raw.find("</code>", m.end())
@@ -182,8 +250,9 @@ def rich_text(segs: list[dict]) -> list[dict]:
         t = s["text"]
         for k in range(0, len(t), TEXT_MAX):
             item = {"type": "text", "text": {"content": t[k:k + TEXT_MAX]}}
-            if s.get("link"):
-                item["text"]["link"] = {"url": s["link"]}
+            url = relink(s.get("link"))
+            if url:
+                item["text"]["link"] = {"url": url}
             ann = {}
             if s.get("bold"):
                 ann["bold"] = True
@@ -191,12 +260,13 @@ def rich_text(segs: list[dict]) -> list[dict]:
                 ann["code"] = True
             if s.get("italic"):
                 ann["italic"] = True
+            if s.get("strike"):
+                ann["strikethrough"] = True
             if ann:
                 item["annotations"] = ann
             out.append(item)
-    if len(out) > RICH_MAX:  # rare: fold the tail into one plain item
-        tail = "".join(i["text"]["content"] for i in out[RICH_MAX - 1:])
-        out = out[:RICH_MAX - 1] + [{"type": "text", "text": {"content": tail[:TEXT_MAX]}}]
+    if len(out) > RICH_MAX:
+        raise ValueError(f"over {RICH_MAX} pieces of formatted text in one block: {plain(segs)[:80]!r}; split it")
     return out
 
 
@@ -220,13 +290,47 @@ class Block:
 
 _LIST = re.compile(r"^( *)(- |\d+\. )(.*)$")
 _TOGGLE = re.compile(r"^\s*<toggle(?: heading=\"h(\d)\")?>\s*$")
-_MEDIA = re.compile(r"^\s*<(image|video) source=\"([^\"]*)\"\s*(/?)>(.*)$")
+_MEDIA = re.compile(r"^\s*<(image|video|file|pdf|audio) source=\"([^\"]*)\"\s*(/?)>(.*)$")
+
+
+_HEAD = re.compile(r"^(#{1,4}) (.*)$")
+
+
+def take_until(lines, i, close):
+    """Lines after i up to the one that is `close` (nesting of the same tag counted), and the next index."""
+    tag = close[2:-1]
+    out, depth = [], 1
+    i += 1
+    while i < len(lines):
+        s = lines[i].strip()
+        if re.match(rf"<{tag}[ >]", s) and not s.endswith(close):
+            depth += 1
+        elif s == close:
+            depth -= 1
+            if depth == 0:
+                return out, i + 1
+        out.append(lines[i])
+        i += 1
+    return out, i
+
+
+def split_lead(blocks: list) -> tuple[list, list]:
+    """(text of the first paragraph, the other blocks): for callouts and list items."""
+    if blocks and blocks[0].kind == "paragraph":
+        return blocks[0].segs, blocks[1:]
+    return [], blocks
 
 
 def media_name(source: str) -> str:
     q = urllib.parse.urlparse(source).query
     name = urllib.parse.parse_qs(q).get("name", [""])[0]
     return name or Path(urllib.parse.urlparse(source).path).name
+
+
+def media_ref(source: str) -> str:
+    """The part of a file reference that is one file's own: names such as image.png are used many times."""
+    u = urllib.parse.urlparse(source)
+    return (u.netloc + u.path).strip("/")
 
 
 def split_row(line: str) -> list[str]:
@@ -266,6 +370,65 @@ def parse(lines: list[str], i: int = 0, in_toggle: bool = False, warn=None) -> t
             else:
                 out.append(Block("toggle", title, kids))
             continue
+        if re.fullmatch(r"<toggle(?: heading=\"h\d\")?>\s*</toggle>", s):
+            i += 1  # an empty toggle
+            continue
+        m = _HEAD.match(s)
+        if m:
+            out.append(Block("heading", inline(m.group(2)), level=len(m.group(1)), toggle=False))
+            i += 1
+            continue
+        if s.startswith("<callout"):
+            inner, i = take_until(lines, i, "</callout>")
+            lead, rest_blocks = split_lead(parse(inner, warn=warn)[0])
+            attr = dict(re.findall(r'(\w+)="([^"]*)"', s))
+            out.append(Block("callout", lead, rest_blocks, icon=attr.get("icon", ""), color=attr.get("color", "")))
+            continue
+        if s in ("<ul>", "<ol>"):
+            inner, i = take_until(lines, i, "</" + s[1:])
+            j = 0
+            while j < len(inner):
+                if inner[j].strip() == "<li>":
+                    item, j = take_until(inner, j, "</li>")
+                    lead, kids = split_lead(parse(item, warn=warn)[0])
+                    out.append(Block("bullet" if s == "<ul>" else "number", lead, kids))
+                else:
+                    if inner[j].strip():
+                        warn.append(f"list text outside <li>: {inner[j].strip()[:60]}")
+                    j += 1
+            continue
+        if s == "$$":
+            j = i + 1
+            while j < n and lines[j].strip() != "$$":
+                j += 1
+            out.append(Block("equation", expression="\n".join(lines[i + 1:j]).strip()))
+            i = j + 1
+            continue
+        if s.startswith("```"):
+            j = i + 1
+            while j < n and lines[j].strip() != "```":
+                j += 1
+            out.append(Block("code", [{"text": "\n".join(lines[i + 1:j]), "bold": False, "code": False, "link": None}],
+                             language=s[3:].strip()))
+            i = j + 1
+            continue
+        if s.startswith("<table"):
+            inner, i = take_until(lines, i, "</table>")
+            html = "\n".join(inner)
+            rows = [[inline(re.sub(r"\s*\n\s*", " ", c).strip()) for c in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)]
+                    for r in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S)]
+            width = max(len(r) for r in rows)
+            out.append(Block("table", rows=[r + [[]] * (width - len(r)) for r in rows], header="header-row=\"true\"" in s))
+            continue
+        if s.startswith("<page ") or s.startswith("<database "):
+            kind = "page" if s.startswith("<page ") else "database"
+            url = re.search(r'url="([^"]*)"', s)
+            inner, i = take_until(lines, i, f"</{kind}>")
+            out.append(Block("sub" + kind, inline(" ".join(x.strip() for x in inner if x.strip())), url=url.group(1) if url else ""))
+            continue
+        if re.fullmatch(r"</?columns?[^>]*>|<empty-block ?/>", s):
+            i += 1  # columns are laid out one below the other
+            continue
         m = _MEDIA.match(line)
         if m:
             kind, src, selfclose, rest = m.groups()
@@ -285,7 +448,7 @@ def parse(lines: list[str], i: int = 0, in_toggle: bool = False, warn=None) -> t
                     tail = lines[i].rstrip("\r")
             i += 1
             out.append(Block(kind, inline(" ".join(c.strip() for c in cap if c.strip())),
-                             name=media_name(src)))
+                             name=media_name(src), ref=media_ref(src)))
             continue
         if s.startswith("|"):
             rows = []
@@ -309,10 +472,10 @@ def parse(lines: list[str], i: int = 0, in_toggle: bool = False, warn=None) -> t
             pass
         elif re.fullmatch(r"-{3,}", s):
             out.append(Block("divider"))
-        elif s in ("<p>", "</p>"):
+        elif s in ("<p>", "</p>", "<p />", "<p/>"):
             pass
         else:
-            if s.startswith("<") and not re.match(r"<(b|code|mention)", s):
+            if s.startswith("<") and not re.match(r"<(b|i|s|u|code|mention)\b", s):
                 warn.append(f"line {i + 1}: unknown markup kept as text: {s[:60]}")
             out.append(Block("paragraph", inline(s)))
         i += 1
@@ -349,7 +512,7 @@ def parse_list(lines, i, warn):
             continue
         if line.startswith("  ") and stack:
             s = line.strip()
-            if s not in ("<p>", "</p>"):
+            if s not in ("<p>", "</p>", "<p />", "<p/>"):
                 level = (len(line) - len(line.lstrip(" "))) // 2
                 parent = stack[-1][1]
                 for lv, blk in reversed(stack):
@@ -393,9 +556,15 @@ def extract(text: str, day: str) -> tuple[str, list[str]]:
 # ---------------------------------------------------------------------------
 # Media: find the local file that was uploaded to the lab book
 # ---------------------------------------------------------------------------
+_INDEX: dict = {}  # the walk over runs/ takes seconds: once per run and set of folders
+
+
 def media_index(extra_dirs: list[Path]) -> dict[str, list[Path]]:
     """Name -> paths. Order of preference: --media-dir, runs/labbook_20261101, rest of runs/.
     Links and junctions are never followed (runs/obs points at the D: data drive)."""
+    key = tuple(map(str, extra_dirs))
+    if key in _INDEX:
+        return _INDEX[key]
     idx: dict[str, list[Path]] = {}
     seen: set[Path] = set()
 
@@ -410,7 +579,7 @@ def media_index(extra_dirs: list[Path]) -> dict[str, list[Path]]:
             if e.is_dir(follow_symlinks=False):
                 if e.name not in (".git", "__pycache__", "node_modules"):
                     walk(Path(e.path))
-            elif e.name.lower().endswith(MEDIA_EXT):
+            elif e.name.lower().endswith(MEDIA_EXT + FILE_EXT):
                 p = Path(e.path).resolve()
                 if p not in seen:
                     seen.add(p)
@@ -419,6 +588,7 @@ def media_index(extra_dirs: list[Path]) -> dict[str, list[Path]]:
     for d in extra_dirs + [REPO / "runs" / "labbook_20261101", REPO / "runs"]:
         if d.is_dir():
             walk(d)
+    _INDEX[key] = idx
     return idx
 
 
@@ -435,9 +605,18 @@ def prepare(path: Path, tmp: Path) -> tuple[Path | None, str, str]:
     """(file to upload, content type, note). Images are re-saved without metadata,
     and made smaller when over IMAGE_MAX."""
     ext = path.suffix.lower()
+    if ext in FILE_EXT or ext == ".svg":
+        if path.stat().st_size > VIDEO_MAX:
+            return None, "", f"over {VIDEO_MAX // 1_000_000} MB, not copied"
+        if ext in AS_TEXT:
+            out = tmp / (path.name + ".txt")
+            out.write_bytes(path.read_bytes())
+            return out, "text/plain", "as .txt"
+        return path, {".svg": "image/svg+xml", ".csv": "text/csv", ".pdf": "application/pdf",
+                      ".json": "application/json", ".md": "text/markdown"}.get(ext, "text/plain"), ""
     if ext == ".mp4":
         if path.stat().st_size > VIDEO_MAX:
-            return None, "", f"video over {VIDEO_MAX // 1048576} MiB, not copied"
+            return None, "", f"video over {VIDEO_MAX // 1_000_000} MB, not copied"
         return path, "video/mp4", ""
     if ext == ".gif":
         if path.stat().st_size > VIDEO_MAX:
@@ -456,7 +635,7 @@ def prepare(path: Path, tmp: Path) -> tuple[Path | None, str, str]:
         out = tmp / (path.stem + ".jpg")
         im = im.convert("RGB")
         w, h = im.size
-        f = min(1.0, 2000 / max(w, h))
+        f = min(1.0, 4096 / max(w, h))
         if f < 1:
             im = im.resize((round(w * f), round(h * f)), Image.LANCZOS)
             note = f"resized to {im.size[0]}x{im.size[1]}"
@@ -506,6 +685,7 @@ class Notion:
         self.mine: set[str] = set()  # blocks this run created
         self._bot = None
         self._last = 0.0
+        self._lock = threading.Lock()
         self.calls = 0
 
     def bot_id(self) -> str:
@@ -527,17 +707,18 @@ class Notion:
         if data is not None:
             headers["Content-Type"] = ctype
         for attempt in range(7):
-            wait = 0.34 - (time.time() - self._last)  # about 3 requests per second
-            if wait > 0:
-                time.sleep(wait)
-            self._last = time.time()
-            self.calls += 1
+            with self._lock:  # about 3 requests per second, over all threads
+                wait = 0.34 - (time.time() - self._last)
+                if wait > 0:
+                    time.sleep(wait)
+                self._last = time.time()
+                self.calls += 1
             req = urllib.request.Request(API + path, data=data, method=method, headers=headers)
             try:
                 with urllib.request.urlopen(req, timeout=120) as r:
                     return json.load(r)
             except urllib.error.HTTPError as e:
-                if e.code == 429 or e.code >= 500:
+                if e.code in (409, 429) or e.code >= 500:  # 409: another write to the page was being saved
                     time.sleep(float(e.headers.get("Retry-After") or 2 ** attempt))
                     continue
                 try:
@@ -577,12 +758,47 @@ class Notion:
             body["after"] = after
         res = self.request("PATCH", f"blocks/{norm(parent_id)}/children", body)
         got = res.get("results", [])
+        if after and len(got) > len(children):  # then the reply goes on with the blocks that were already there
+            got = got[:len(children)]
+            if [block_text(x) for x in got] != [block_text(c) for c in children]:
+                raise RuntimeError("append: the reply does not start with the new blocks; stopped")
         if len(got) != len(children) or any(g.get("type") != c.get("type") for g, c in zip(got, children)):
             raise RuntimeError("append: the reply does not list exactly the new blocks; stopped")
         ids = [norm(g["id"]) for g in got]
         self.under_root.update(ids)
         self.mine.update(ids)
         return ids
+
+    def create_page(self, parent_page: str, title: str, icon: str = "") -> str:
+        """An empty sub-page under a page that lies under a root."""
+        self.check_under_root(parent_page)
+        body = {"parent": {"type": "page_id", "page_id": norm(parent_page)},
+                "properties": {"title": {"title": [{"type": "text", "text": {"content": title[:TEXT_MAX]}}]}}}
+        if icon:
+            body["icon"] = {"type": "emoji", "emoji": icon}
+        pid = norm(self.request("POST", "pages", body)["id"])
+        self.under_root.add(pid)
+        self.mine.add(pid)
+        return pid
+
+    def create_database(self, parent_page: str, spec: dict) -> str:
+        """A database with the columns of a saved one ({title, description, inline, columns})."""
+        self.check_under_root(parent_page)
+        text = [{"type": "text", "text": {"content": spec["title"]}}]
+        did = norm(self.request("POST", "databases", {
+            "parent": {"type": "page_id", "page_id": norm(parent_page)}, "title": text, "is_inline": bool(spec.get("inline")),
+            "description": rich_text(inline(spec.get("description", ""))), "properties": spec["columns"]})["id"])
+        self.under_root.add(did)
+        self.mine.add(did)
+        return did
+
+    def create_row(self, database: str, props: dict) -> str:
+        self.check_under_root(database)
+        pid = norm(self.request("POST", "pages", {"parent": {"type": "database_id", "database_id": norm(database)},
+                                                  "properties": props})["id"])
+        self.under_root.add(pid)
+        self.mine.add(pid)
+        return pid
 
     def delete(self, block_id: str) -> None:
         """Only blocks the bot created: other people's work is never deleted."""
@@ -632,8 +848,10 @@ def api_block(b: Block, uploads: dict[int, str]) -> dict:
         if lv <= 3:
             t = f"heading_{lv}"
             return {"type": t, t: {"rich_text": rt, "is_toggleable": bool(b.extra.get("toggle"))}}
-        # the API has no fourth heading level: a toggle with a bold title
+        # the API has no fourth heading level: a toggle (or a paragraph) with a bold title
         bold = [dict(s, bold=True) for s in b.segs]
+        if not b.extra.get("toggle"):
+            return {"type": "paragraph", "paragraph": {"rich_text": rich_text(bold)}}
         return {"type": "toggle", "toggle": {"rich_text": rich_text(bold)}}
     if b.kind == "toggle":
         return {"type": "toggle", "toggle": {"rich_text": rt}}
@@ -645,12 +863,35 @@ def api_block(b: Block, uploads: dict[int, str]) -> dict:
         return {"type": "quote", "quote": {"rich_text": rt}}
     if b.kind == "divider":
         return {"type": "divider", "divider": {}}
+    if b.kind == "callout":
+        c = {"rich_text": rt}
+        if b.extra.get("icon"):
+            c["icon"] = {"type": "emoji", "emoji": b.extra["icon"]}
+        if b.extra.get("color"):
+            c["color"] = b.extra["color"].replace("_bg", "_background")
+        return {"type": "callout", "callout": c}
+    if b.kind == "equation":
+        if len(b.extra["expression"]) > 1000:
+            raise ValueError(f"equation over 1000 characters: {b.extra['expression'][:80]!r}")
+        return {"type": "equation", "equation": {"expression": b.extra["expression"]}}
+    if b.kind == "code":
+        return {"type": "code", "code": {"rich_text": rt, "language": b.extra["language"] or "plain text"}}
+    if b.kind in ("subpage", "subdatabase") and b.extra.get("made"):  # a real sub-page, already in its place
+        t = "child_" + b.kind[3:]
+        return {"type": t, t: {"title": b.extra["title"]}, "id": b.extra["made"]}
+    if b.kind in ("subpage", "subdatabase"):
+        to = relink(b.extra["url"]) if b.kind == "subpage" else None
+        copied = bool(to) and to.startswith("https://www.notion.so/")
+        segs = [{"text": "Sub-page: " if copied else f"[{b.kind[3:]} not copied yet: ", "italic": not copied}] + \
+               [dict(s, link=to if copied else None, italic=not copied) for s in b.segs] + \
+               ([] if copied else [{"text": "]", "italic": True}])
+        return {"type": "paragraph", "paragraph": {"rich_text": rich_text(segs)}}
     if b.kind == "table":
         rows = b.extra["rows"]
         return {"type": "table", "table": {
             "table_width": len(rows[0]), "has_column_header": b.extra["header"], "has_row_header": False,
             "children": [{"type": "table_row", "table_row": {"cells": [rich_text(c) for c in r]}} for r in rows]}}
-    if b.kind in ("image", "video"):
+    if b.kind in ("image", "video", "file", "pdf", "audio"):
         fid = uploads.get(id(b))
         if fid:
             return {"type": b.kind, b.kind: {"type": "file_upload", "file_upload": {"id": fid}, "caption": rt}}
@@ -661,17 +902,90 @@ def api_block(b: Block, uploads: dict[int, str]) -> dict:
 
 
 def append_tree(api: Notion, parent: str, blocks: list[Block], uploads, after: str | None = None) -> list[str]:
-    ids_all = []
-    for k in range(0, len(blocks), BATCH):
-        chunk = blocks[k:k + BATCH]
-        ids = api.append(parent, [api_block(b, uploads) for b in chunk], after)
-        if after:
-            after = ids[-1]
-        for b, bid in zip(chunk, ids):
-            if b.children and b.kind != "table":
-                append_tree(api, bid, b.children, uploads)
-        ids_all += ids
-    return ids_all
+    """Level by level: blocks under one parent go in order, different parents at the same time."""
+    def fill(job):
+        par, kids, aft = job
+        ids = []
+        for k in range(0, len(kids), BATCH):
+            ids += api.append(par, [api_block(b, uploads) for b in kids[k:k + BATCH]], aft)
+            if aft:
+                aft = ids[-1]
+        return ids
+
+    first = None
+    jobs = [(parent, blocks, after)] if blocks else []
+    with ThreadPoolExecutor(WORKERS) as ex:
+        while jobs:
+            done = list(ex.map(fill, jobs))
+            first = first if first is not None else done[0]
+            jobs = [(bid, b.children, None) for (_, kids, _), ids in zip(jobs, done)
+                    for b, bid in zip(kids, ids) if b.children and b.kind != "table"]
+    return first or []
+
+
+def load_subs(paths) -> dict[str, dict]:
+    """id -> saved sub-page or database, for append_page."""
+    out = {}
+    for p in map(Path, paths):
+        d = json.loads(p.read_text(encoding="utf-8"))
+        if "columns" in d:
+            out[norm(d["id"])] = d
+        else:
+            s = load_saved(p)
+            out[s["id"]] = s
+    return out
+
+
+def row_values(columns: dict, row: dict) -> dict:
+    """A row's values in the API's form; the text values are in the connector's markup."""
+    out = {}
+    for name, v in row.items():
+        kind = next(iter(columns[name]))
+        if v is None or v == "":
+            continue
+        if kind in ("title", "rich_text"):
+            out[name] = {kind: rich_text(inline(v))}
+        elif kind == "select":
+            out[name] = {"select": {"name": v}}
+        elif kind == "date":
+            out[name] = {"date": {"start": v}}
+        else:
+            raise ValueError(f"column type not handled: {kind}")
+    return out
+
+
+def append_page(api: Notion, to: str, blocks: list[Block], uploads, subs: dict[str, dict] | None = None) -> None:
+    """A page's blocks in order. A sub-page or database given in subs is made at its own place among them
+    (the API adds it at the end of the page, so what follows it is sent after). One that sits inside
+    a toggle cannot be made there: it goes just before that toggle, which keeps a link to it."""
+    run: list[Block] = []
+    for b in list(blocks):
+        for x in walk(b.children):
+            i = page_id(x.extra["url"]) if x.kind == "subpage" else None
+            if i in (subs or {}) and i not in LINKS:
+                append_tree(api, to, run, uploads)
+                run, s = [], subs[i]
+                new = api.create_page(to, s["title"], s["icon"])
+                record_link(i, new, s["title"])
+                blocks.insert(next(k for k, y in enumerate(blocks) if y is b),
+                              Block("subpage", inline(s["title"]), url=x.extra["url"], made=new, title=s["title"]))
+                print(f"made the sub-page {s['title']!r}")
+        old = page_id(b.extra["url"]) if b.kind in ("subpage", "subdatabase") else None
+        if not old or old not in (subs or {}) or old in LINKS:
+            run.append(b)
+            continue
+        append_tree(api, to, run, uploads)
+        run, s = [], subs[old]
+        if b.kind == "subpage":
+            new = api.create_page(to, s["title"], s["icon"])
+        else:
+            new = api.create_database(to, s)
+            for r in s["rows"]:
+                record_link(norm(r["id"]), api.create_row(new, row_values(s["columns"], r["values"])), r["title"])
+        b.extra.update(made=new, title=s["title"])
+        record_link(old, new, s["title"])
+        print(f"made the sub-{b.kind[3:]} {s['title']!r}")
+    append_tree(api, to, run, uploads)
 
 
 def walk(blocks):
@@ -744,16 +1058,28 @@ def block_text(b: dict) -> str:
     return f"[{t}] {rt}".rstrip()
 
 
-def pull_lines(api: "Notion", block_id: str, ids: bool = False, depth: int = 0, out=None) -> list[str]:
+def fetch_tree(api: "Notion", block_id: str) -> dict[str, list[dict]]:
+    """block id -> its children, for everything under a page except its sub-pages."""
+    tree, level = {}, [norm(block_id)]
+    with ThreadPoolExecutor(WORKERS) as ex:
+        while level:
+            tree.update(zip(level, ex.map(api.children, level)))
+            level = [norm(b["id"]) for k in level for b in tree[k]
+                     if b.get("has_children") and b.get("type") not in ("child_page", "child_database")]
+    return tree
+
+
+def pull_lines(api: "Notion", block_id: str, ids: bool = False, depth: int = 0, out=None, tree=None) -> list[str]:
     """A page's text, toggles and lists opened, without going into sub-pages."""
     out = out if out is not None else []
-    for b in api.children(block_id):
+    tree = tree if tree is not None else fetch_tree(api, block_id)
+    for b in tree[norm(block_id)]:
         line = block_text(b)
         if line or ids:
             tag = f"  <{norm(b['id'])}>" if ids else ""
             out.append("  " * depth + line.replace("\n", "\n" + "  " * depth) + tag)
         if b.get("has_children") and b.get("type") not in ("child_page", "child_database"):
-            pull_lines(api, b["id"], ids, depth + 1, out)
+            pull_lines(api, b["id"], ids, depth + 1, out, tree)
     return out
 
 
@@ -852,6 +1178,80 @@ def cmd_pull(a, api=None):
         sys.stdout.write(text)
 
 
+def find_media(blocks, media_dirs) -> tuple[list, dict]:
+    """(media blocks, key -> local file); prints what is missing. A refs.json in a media folder
+    (file reference -> file name) wins over names: it is how files downloaded from my Notion are matched."""
+    refs: dict[str, Path] = {}
+    for d in map(Path, media_dirs):
+        if (d / "refs.json").is_file():
+            refs.update({k: d / v for k, v in json.loads((d / "refs.json").read_text(encoding="utf-8")).items()})
+    idx = media_index([Path(d) for d in media_dirs])
+    media = [b for b in walk(blocks) if b.kind in MEDIA_KINDS]
+    found = {}
+    for b in media:
+        if b.extra["ref"] in refs:
+            b.extra["key"], found[b.extra["ref"]] = b.extra["ref"], refs[b.extra["ref"]]
+            continue
+        p, note = resolve(idx, b.extra["name"])
+        b.extra["key"], found[b.extra["name"]] = b.extra["name"], p
+        if note:
+            print(f"  {'ok ' if p else '-- '}{b.extra['name']}  {note}")
+    print(f"media: {len(media)}, found here: {sum(1 for b in media if found[b.extra['key']])}"
+          f" ({sum(1 for b in media if b.extra['ref'] in refs)} by reference)")
+    return media, found
+
+
+def upload_media(api, media, found) -> dict[int, str]:
+    """One upload per media block: a file used twice is sent twice."""
+    with tempfile.TemporaryDirectory() as td:
+        names = list(dict.fromkeys(b.extra["key"] for b in media if found.get(b.extra["key"])))
+        dirs = [Path(td) / str(k) for k in range(len(names))]  # own folders: a.png and a.jpg can't collide
+        for d in dirs:
+            d.mkdir()
+        with ThreadPoolExecutor(4) as ex:  # re-encoding is the slow part
+            ready = dict(zip(names, ex.map(lambda x: prepare(found[x[0]], x[1]), zip(names, dirs))))
+        for name, (f, _, note) in ready.items():
+            if f is None:
+                print(f"  not copied: {name} ({note})")
+        send = [b for b in media if ready.get(b.extra["key"], (None,))[0]]
+        with ThreadPoolExecutor(WORKERS) as ex:
+            uploads = dict(zip(map(id, send), ex.map(lambda b: api.upload(*ready[b.extra["key"]][:2]), send)))
+    print(f"uploaded {len(uploads)} files")
+    return uploads
+
+
+def expected(blocks, uploads, depth=0, out=None) -> list[str]:
+    """The lines pull_lines must give for a copy of these blocks."""
+    out = out if out is not None else []
+    for b in blocks:
+        o = api_block(b, uploads)
+        line = block_text(o)
+        if line:
+            out.append("  " * depth + line.replace("\n", "\n" + "  " * depth))
+        if b.kind == "table":
+            out += ["  " * (depth + 1) + block_text(r) for r in o["table"]["children"]]
+        else:
+            expected(b.children, uploads, depth + 1, out)
+    return out
+
+
+def _same(s: str) -> str:
+    """Notion rewrites links to its own pages; compare them by page id. Spaces at a line's end don't count."""
+    s = re.sub(r"\((?:https://(?:www\.notion\.so|app\.notion\.com/p))?/([0-9a-f]{32})[^)]*\)", r"(\1)", s)
+    s = re.sub(r"\((https?://[^/)]+)/\)", r"(\1)", s)
+    return s.rstrip()
+
+
+def verify(api, parent, blocks, uploads) -> int:
+    want = [_same(x) for x in expected(blocks, uploads)]
+    got = [_same(x) for x in pull_lines(api, parent)]
+    bad = [(k, w, g) for k, (w, g) in enumerate(itertools.zip_longest(want, got, fillvalue="(nothing)")) if w != g]
+    print(f"read back: {len(got)} lines, {len(want)} expected, {len(bad)} differ")
+    for k, w, g in bad[:6]:
+        print(f"  line {k}\n    source: {w[:200]}\n    copy:   {g[:200]}")
+    return len(bad)
+
+
 def cmd_post(a, api=None):
     month, day, warn = load_day(Path(a.day))
     dm = re.match(r"(\d{1,2})/\d{1,2}/(\d{4})", plain(day.segs))
@@ -859,18 +1259,11 @@ def cmd_post(a, api=None):
         month = MONTHS[int(dm.group(1)) - 1]
     if not month:
         raise SystemExit("no month: the day's title has no date and the file records none")
-    idx = media_index([Path(d) for d in a.media_dir])
-    media = [b for b in walk([day]) if b.kind in ("image", "video")]
-    found = {}
-    print(f"day: {plain(day.segs)!r} under month {month!r}")
-    print(f"blocks: {sum(1 for _ in walk([day]))}, media: {len(media)}")
-    for b in media:
-        p, note = resolve(idx, b.extra["name"])
-        found[b.extra["name"]] = p
-        print(f"  {'ok ' if p else '-- '}{b.extra['name']}  {p.relative_to(REPO) if p and p.is_relative_to(REPO) else p or ''}  {note}")
+    print(f"day: {plain(day.segs)!r} under month {month!r}, {sum(1 for _ in walk([day]))} blocks")
+    media, found = find_media([day], a.media_dir)
     for w in warn:
         print("warning:", w)
-    if a.outline or not a.go:
+    if a.outline:
         print("\n".join(outline([day])))
     if not a.go and not a.fake:
         print("\nPlan only. Add --go to write.")
@@ -886,32 +1279,24 @@ def cmd_post(a, api=None):
         month_id = norm(month_blk["id"])
         api.under_root.add(month_id)
     else:
-        month_id = api.append(days_page, [api_block(Block("heading", inline(month), level=1, toggle=True), {})])[0]
+        after = place([(MONTHS.index(heading_text(b)), b) for b in top
+                       if b.get("type") == "heading_1" and heading_text(b) in MONTHS],
+                      MONTHS.index(month) if month in MONTHS else 99, month)
+        month_id = api.append(days_page, [api_block(Block("heading", inline(month), level=1, toggle=True), {})], after)[0]
         print(f"made the month toggle {month!r}")
     title = plain(day.segs)
     date = title.split()[0]
-    old = [b for b in api.children(month_id)
-           if b.get("type") == "heading_2" and heading_text(b).split()[:1] == [date]]
+    there = [b for b in api.children(month_id) if b.get("type") == "heading_2"]
+    old = [b for b in there if day_key(heading_text(b)) == day_key(title)]
     if old and not a.replace:
         raise SystemExit(f"{date} is already on the group page; use --replace to put a new copy in its place")
-    uploads = {}  # one upload per media block: a file used twice is sent twice
-    with tempfile.TemporaryDirectory() as td:
-        ready = {}
-        for b in media:
-            name = b.extra["name"]
-            if not found.get(name):
-                continue
-            if name not in ready:
-                ready[name] = prepare(found[name], Path(td))
-            f, ctype, note = ready[name]
-            if f is None:
-                print(f"  not copied: {name} ({note})")
-                continue
-            uploads[id(b)] = api.upload(f, ctype)
-            print(f"  uploaded {name}{' (' + note + ')' if note else ''}")
-    after = norm(old[-1]["id"]) if old else None
+    after = norm(old[-1]["id"]) if old else place(
+        [(day_key(heading_text(b)), b) for b in there if day_key(heading_text(b))], day_key(title), title)
+    uploads = upload_media(api, media, found)
     day_id = api.append(month_id, [api_block(Block("heading", day.segs, level=2, toggle=True), {})], after)[0]
     append_tree(api, day_id, day.children, uploads)
+    if verify(api, day_id, day.children, uploads):
+        raise SystemExit("the copy differs from the source; " + ("the old copy was kept" if old else "look at it before going on"))
     for b in old:
         api.delete(b["id"])
         print(f"moved the old copy of {date} to the trash")
@@ -923,8 +1308,24 @@ def cmd_post(a, api=None):
 
 
 INTRO = ("My lab notebook for the xenon microsphere experiment, with the AI at the bench. "
-         "It is copied from my own Notion by my AI scribe, so posts show the bot "
-         "lab-notebook-publisher as their author.")
+         "I keep it in my own Notion, and my AI scribe copies it here, so posts show the bot "
+         "lucas-microsphere-publisher as their author. Changes made here do not go back to my copy.")
+
+
+def day_key(title: str):
+    """(year, month, day) from a day's title; 11/1/2026 and 11/01/2026 are the same day."""
+    m = re.match(r"(\d{1,2})/(\d{1,2})/(\d{4})", title)
+    return (int(m.group(3)), int(m.group(1)), int(m.group(2))) if m else None
+
+
+def place(existing: list, key, what: str) -> str | None:
+    """Where a new block goes: after the last one with an earlier key (None = nothing there yet)."""
+    if not existing:
+        return None
+    earlier = [b for k, b in existing if k < key]
+    if not earlier:  # the API can only insert after a block
+        raise SystemExit(f"{what} would come first, before what is already there; post the older ones first")
+    return norm(earlier[-1]["id"])
 
 
 def days_target(api) -> str:
@@ -937,17 +1338,76 @@ def days_target(api) -> str:
     return days
 
 
-def cmd_init(a):
-    print("intro paragraph:", INTRO)
+def load_saved(path: Path) -> dict:
+    """A page saved from the connector's fetch: id, title, icon, body, blocks, warnings, date."""
+    d = json.loads(path.read_text(encoding="utf-8"))
+    text = d["text"]
+    icon = d.get("icon") or {}
+    warn: list[str] = []
+    body = text[text.index("<content>") + 9:text.rindex("</content>")]
+    asof = re.search(r" as of (\S+?):\n", text)
+    return {"id": page_id(d["url"]), "title": d["title"], "warn": warn,
+            "icon": icon.get("emoji", "") if icon.get("type") == "emoji" else "",
+            "blocks": parse(body.split("\n"), warn=warn)[0], "asof": asof.group(1)[:10] if asof else ""}
+
+
+def cmd_page(a, api=None):
+    src = load_saved(Path(a.saved))
+    blocks = src["blocks"]
+    print(f"page: {src['title']!r}, version of {src['asof']}, {sum(1 for _ in walk(blocks))} blocks")
+    media, found = find_media(blocks, a.media_dir)
+    for w in src["warn"]:
+        print("warning:", w)
+    for b in walk(blocks):
+        if b.kind in ("subpage", "subdatabase"):
+            print(f"  holds a {b.kind[3:]}: {plain(b.segs)!r}")
+    expected(blocks, {id(b): "x" for b in media})  # every block can be made: stops here if one cannot
+    if a.outline:
+        print("\n".join(outline(blocks)))
     if not a.go:
-        print("Plan only. Add --go to write.")
+        print("\nPlan only. Add --go to write.")
         return
+    api = api or make_api()[0]
+    to = LINKS.get(src["id"])
+    if to:
+        api.check_under_root(to)
+        if api.children(to):
+            raise SystemExit(f"already copied: https://www.notion.so/{to}")
+    else:
+        to = api.create_page(page_id(a.parent), src["title"], src["icon"])
+        record_link(src["id"], to, src["title"])
+    print(f"copy: https://www.notion.so/{to}")
+    if a.stub:
+        return to
+    uploads = upload_media(api, media, found)
+    append_page(api, to, blocks, uploads, load_subs(getattr(a, "sub", None) or []))
+    print(f"{api.calls} requests")
+    if verify(api, to, blocks, uploads):
+        raise SystemExit("the copy differs from the source; look at it before going on")
+    return to
+
+
+def cmd_init(a):
+    src = load_saved(Path(a.saved))
+    head = list(itertools.takewhile(lambda b: b.kind != "heading", src["blocks"]))  # the lines above the first month
+    head.insert(1 if head and plain(head[0].segs).startswith("Back to") else 0, Block("paragraph", inline(INTRO)))
+    print(f"page: {src['title']!r} {src['icon']}")
+    print("\n".join(outline(head)))
+    if not a.go:
+        print("\nPlan only. Add --go to write.")
+        return
+    cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+    if (cfg.get("days_page_id") or "").strip():
+        raise SystemExit("days_page_id is set already: the lab book's page exists")
     api = make_api()[0]
-    days_page = days_target(api)
-    if api.children(days_page) and not a.force:
-        raise SystemExit("the days page is not empty; add --force to put the intro at its end anyway")
-    api.append(days_page, [api_block(Block("paragraph", inline(INTRO)), {})])
-    print("intro written")
+    to = api.create_page(page_id(a.parent), src["title"], src["icon"])
+    cfg["days_page_id"] = to
+    CONFIG.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    record_link(src["id"], to, src["title"])
+    append_tree(api, to, head, {})
+    print(f"made https://www.notion.so/{to}")
+    if verify(api, to, head, {}):
+        raise SystemExit("the opening lines differ from the source")
 
 
 class FakeNotion(Notion):
@@ -990,7 +1450,10 @@ class FakeNotion(Notion):
             self._check_rt(body["rich_text"])
         if "caption" in body:
             self._check_rt(body["caption"])
-        if b["type"] in ("image", "video"):
+        if b["type"] == "equation":
+            assert 1 <= len(body["expression"]) <= 1000
+        assert not b["type"].startswith("child_"), "sub-pages are not made by an append"
+        if b["type"] in ("image", "video", "file", "pdf"):
             fid = body["file_upload"]["id"]
             assert fid in self.uploaded and fid not in self.attached, "file upload used twice or unknown"
             self.attached.add(fid)
@@ -1007,13 +1470,34 @@ class FakeNotion(Notion):
     def _handle(self, method, path, body):
         parts = path.split("?")[0].split("/")
         if path == "users/me":
-            return {"id": self.BOT, "name": "lab-notebook-publisher (offline stand-in)", "type": "bot"}
+            return {"id": self.BOT, "name": "offline stand-in", "type": "bot"}
         if parts[0] == "file_uploads":
             if len(parts) == 1:
                 fid = uuid.uuid4().hex
                 self.uploaded.add(fid)
                 return {"id": fid, "status": "pending"}
             return {"status": "uploaded"}
+        if method == "POST" and path == "databases":
+            p, k = body["parent"]["page_id"], uuid.uuid4().hex
+            assert sum("title" in c for c in body["properties"].values()) == 1, "a database has one title column"
+            self.tree[k] = {"parent": ("page_id", p), "type": "database", "kids": [], "by": self.BOT, "columns": body["properties"],
+                            "obj": {"type": "child_database", "child_database": {"title": body["title"][0]["text"]["content"]}}}
+            self.tree[p]["kids"].append(k)
+            return {"id": k}
+        if method == "POST" and path == "pages" and "database_id" in body["parent"]:
+            p, k = body["parent"]["database_id"], uuid.uuid4().hex
+            for name, v in body["properties"].items():
+                assert next(iter(v)) in self.tree[p]["columns"][name], f"wrong type for the column {name}"
+            self.tree[k] = {"parent": ("database_id", p), "type": "page", "kids": [], "by": self.BOT, "obj": {}, "row": body["properties"]}
+            return {"id": k}
+        if method == "POST" and path == "pages":
+            p = body["parent"]["page_id"]
+            k = uuid.uuid4().hex
+            title = body["properties"]["title"]["title"][0]["text"]["content"]
+            self.tree[k] = {"parent": ("page_id", p), "type": "page", "kids": [], "by": self.BOT,
+                            "obj": {"type": "child_page", "child_page": {"title": title}}}
+            self.tree[p]["kids"].append(k)
+            return {"id": k}
         bid = parts[1]
         node = self.tree[bid]
         if method == "GET" and len(parts) == 2:
@@ -1035,9 +1519,15 @@ class FakeNotion(Notion):
                 kind = "block_id" if node["type"] != "page" else "page_id"
                 obj = {"type": c["type"], c["type"]: c[c["type"]]}
                 self.tree[k] = {"parent": (kind, bid), "type": c["type"], "kids": [], "obj": obj, "by": self.BOT}
+                for row in c[c["type"]].get("children", []) if c["type"] == "table" else []:
+                    r = uuid.uuid4().hex
+                    self.tree[r] = {"parent": ("block_id", k), "type": "table_row", "kids": [], "obj": row, "by": self.BOT}
+                    self.tree[k]["kids"].append(r)
                 node["kids"].insert(pos, k)
                 pos += 1
-                out.append({"id": k, "type": c["type"]})
+                out.append(dict(obj, id=k))
+            if body.get("after"):  # like the real API: what follows the new blocks is listed too
+                out += [dict(self.tree[k]["obj"], id=k) for k in node["kids"][pos:]]
             return {"results": out}
         if method == "DELETE":
             t, p = node["parent"]
@@ -1224,6 +1714,116 @@ def cmd_selftest(a):
     except Refused:
         pass
     assert para in fk.tree and sub in fk.tree
+
+    # a whole page: callout, equation, tables, files, lists in tags, headings, sub-pages, links to copies
+    me, other = "1" * 32, "2" * 32
+    LINKS.clear()
+    LINKS[other] = "7" * 32
+    page = "\n".join([
+        '<page url="x">', '<content>', '<callout icon="X" color="gray_bg">', '<b>At a glance.</b> One.', '',
+        '- <b>first</b> point', '- second', '</callout>', '', '# Big', '### Small <i>slanted</i> <s>gone</s>',
+        '$$', r'\frac{a}{b}=1', '$$', '<toggle heading="h2"></toggle>', '<ul>', '<li>', 'item one', '</li>',
+        '<li>', '<b>item two. </b>more', '</li>', '</ul>', '<p />',
+        '<table header-row="true">', '<tr>', '<td>**a**</td>', '<td>b</td>', '</tr>', '<tr>', '<td>1</td>', '</tr>', '</table>',
+        '<file source="notion-file-block://a/b?name=data.csv">', 'data.csv', '</file>',
+        '<image source="notion-file-block://a/b?name=fig.png">', 'Fig', '</image>',
+        f'See <mention url="https://app.notion.com/p/{other}">copied</mention>, [mine](/{me}?pvs=25), '
+        '[web](https://example.org/a).',
+        f'<page url="https://app.notion.com/p/{other}">', 'Sub', '</page>', '</content>', '</page>'])
+    with tempfile.TemporaryDirectory() as td:
+        f = Path(td) / "p.json"
+        f.write_text(json.dumps({"title": "A page", "url": f"https://app.notion.com/p/{me}?pvs=204", "icon": None,
+                                 "text": "fetch as of 2026-12-01T00:00:00.000Z:\n" + page}), encoding="utf-8")
+        got = load_saved(f)
+        assert got["id"] == me and got["asof"] == "2026-12-01" and not got["warn"], got
+        kinds = [b.kind for b in got["blocks"]]
+        assert kinds == ["callout", "heading", "heading", "equation", "bullet", "bullet", "table", "file", "image",
+                         "paragraph", "subpage"], kinds
+        call = got["blocks"][0]
+        assert plain(call.segs) == "At a glance. One." and [c.kind for c in call.children] == ["bullet", "bullet"]
+        links = [r["text"].get("link", {}).get("url") for r in api_block(got["blocks"][9], {})["paragraph"]["rich_text"]]
+        assert [x for x in links if x] == ["https://www.notion.so/" + "7" * 32, "https://example.org/a"], links
+        global MAP
+        real_map, MAP = MAP, Path(td) / "map.json"
+        (Path(td) / "data.csv").write_text("a,b\n", encoding="utf-8")
+        args = argparse.Namespace(saved=str(f), parent=sub, media_dir=[td], outline=False, stub=True, go=True)
+        real, sys.stdout = sys.stdout, io.StringIO()
+        try:
+            to = cmd_page(args, fk)  # the empty page first, then its content
+            assert not fk.children(to) and json.loads(MAP.read_text(encoding="utf-8"))["pages"][me]["to"] == to
+            args.stub = False
+            assert cmd_page(args, fk) == to
+            try:
+                cmd_page(args, fk)
+                raise AssertionError("a second copy of the page was not refused")
+            except SystemExit:
+                pass
+            args.parent = fk.O
+            LINKS.pop(me)
+            try:
+                cmd_page(args, fk)
+                raise AssertionError("a page outside the roots was not refused")
+            except Refused:
+                pass
+            # two files called image.png, a sub-page and a database, each at its place
+            new, dbid, rowid = "3" * 32, "4" * 32, "5" * 32
+            (Path(td) / "one.csv").write_text("1\n", encoding="utf-8")
+            (Path(td) / "two.csv").write_text("22\n", encoding="utf-8")
+            (Path(td) / "refs.json").write_text(json.dumps({"q/1": "one.csv", "q/2": "two.csv"}), encoding="utf-8")
+            s1, s2, s3 = (Path(td) / f"s{k}.json" for k in (1, 2, 3))
+            wrap = "fetch as of 2026-12-01T00:00:00.000Z:\n<content>\n{}\n</content>"
+            s1.write_text(json.dumps({"title": "Parent", "url": f"https://app.notion.com/p/{'6' * 32}", "icon": None, "text": wrap.format(
+                "\n".join(['<file source="notion-file-block://q/1?name=image.csv" />', '<file source="notion-file-block://q/2?name=image.csv" />',
+                           f'<page url="https://app.notion.com/p/{new}">', "Child", "</page>", "between", "",
+                           f'<database url="https://app.notion.com/p/{dbid}" inline="true">', "Parts", "</database>", "after"]))}), encoding="utf-8")
+            s2.write_text(json.dumps({"title": "Child", "url": f"https://app.notion.com/p/{new}", "icon": None,
+                                      "text": wrap.format("inside")}), encoding="utf-8")
+            s3.write_text(json.dumps({"id": dbid, "title": "Parts", "inline": True, "rows": [
+                {"id": rowid, "title": "Clamp", "values": {"Part": "Clamp", "Folder": r"C:\\x\_y", "Status": "Open", "When": "2026-10-31"}}],
+                "columns": {"Part": {"title": {}}, "Folder": {"rich_text": {}}, "Status": {"select": {"options": [{"name": "Open"}]}},
+                            "When": {"date": {}}}}), encoding="utf-8")
+            args2 = argparse.Namespace(saved=str(s1), parent=sub, media_dir=[td], outline=False, stub=False, go=True, sub=[str(s2), str(s3)])
+            p1 = cmd_page(args2, fk)
+            assert [fk.tree[k]["obj"]["type"] for k in fk.tree[p1]["kids"]] == [
+                "file", "file", "child_page", "paragraph", "child_database", "paragraph"]
+            assert LINKS[new] == fk.tree[p1]["kids"][2] and LINKS[dbid] == fk.tree[p1]["kids"][4]
+            row = fk.tree[LINKS[rowid]]
+            assert row["parent"][1] == LINKS[dbid] and row["row"]["Folder"]["rich_text"][0]["text"]["content"] == r"C:\x_y"
+            m, fnd = find_media(load_saved(s1)["blocks"], [td])
+            assert [fnd[b.extra["key"]].name for b in m] == ["one.csv", "two.csv"], "files of one name were mixed up"
+            LINKS.pop(new)  # the same sub-page inside a toggle: made before it, and the toggle links to it
+            s4 = Path(td) / "s4.json"
+            s4.write_text(json.dumps({"title": "Notes", "url": f"https://app.notion.com/p/{'8' * 32}", "icon": None, "text": wrap.format(
+                "\n".join(["top", "<toggle>", "March", "", f'<page url="https://app.notion.com/p/{new}">', "Child", "</page>", "</toggle>"]))}),
+                encoding="utf-8")
+            args2.saved = str(s4)
+            p2 = cmd_page(args2, fk)
+            assert [fk.tree[k]["obj"]["type"] for k in fk.tree[p2]["kids"]] == ["paragraph", "child_page", "toggle"]
+            assert pull_lines(fk, p2)[-1] == f"  Sub-page: [Child](https://www.notion.so/{LINKS[new]})", pull_lines(fk, p2)
+            args2.saved = str(s2)
+            assert cmd_page(args2, fk) == LINKS[new] and pull_lines(fk, LINKS[new]) == ["inside"]
+            fk.tree[fk.tree[to]["kids"][1]]["obj"]["heading_1"]["rich_text"][0]["text"]["content"] = "Bug"
+            assert verify(fk, to, got["blocks"], {}) > 0, "a changed copy was not noticed"
+        finally:
+            sys.stdout, MAP = real, real_map
+            LINKS.clear()
+    assert not fk.tree[fk.O]["kids"]
+
+    # a block put in before others: only the new one counts as ours
+    k1, k2 = (fk.append(sub, [api_block(Block("heading", inline(x), level=1, toggle=True), {})])[0] for x in ("October", "Data"))
+    new = fk.append(sub, [api_block(Block("heading", inline("November"), level=1, toggle=True), {})], k1)
+    assert len(new) == 1 and fk.tree[sub]["kids"][-3:] == [k1, new[0], k2]
+
+    # dates: days go in order, and the same day is recognised with or without a leading zero
+    assert day_key("11/1/2026") == day_key("11/01/2026 - x") == (2026, 11, 1) and day_key("Notes") is None
+    a1, a3 = {"id": "1" * 32}, {"id": "3" * 32}
+    assert place([(1, a1), (3, a3)], 2, "x") == "1" * 32 and place([], 2, "x") is None
+    assert place([(1, a1)], 2, "x") == "1" * 32  # not at the page's end: sub-pages can follow the last month
+    try:
+        place([(1, a1)], 0, "x")
+        raise AssertionError("a day before the first one must be refused")
+    except SystemExit:
+        pass
     print("selftest passed")
 
 
@@ -1257,10 +1857,22 @@ def main():
     p.add_argument("--show", type=int, default=40, help="with --fake: lines of the result to print")
     p.set_defaults(fn=cmd_post)
     p = sub.add_parser("init")
+    p.add_argument("saved", help="the lab book's saved fetch (JSON)")
+    p.add_argument("--parent", required=True)
     p.add_argument("--go", action="store_true")
-    p.add_argument("--force", action="store_true")
     p.set_defaults(fn=cmd_init)
+    p = sub.add_parser("page")
+    p.add_argument("saved", help="the page's saved fetch (JSON)")
+    p.add_argument("--parent", required=True, help="the page under a root that gets the new sub-page")
+    p.add_argument("--media-dir", action="append", default=[])
+    p.add_argument("--sub", action="append", default=[], help="a saved sub-page or database to make at its place in the page")
+    p.add_argument("--outline", action="store_true")
+    p.add_argument("--stub", action="store_true", help="only make the empty page")
+    p.add_argument("--go", action="store_true")
+    p.set_defaults(fn=cmd_page)
     a = ap.parse_args()
+    if a.cmd != "selftest":
+        load_links()
     try:
         a.fn(a)
     except Refused as e:

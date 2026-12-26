@@ -13724,3 +13724,15 @@ tapped and there are through holes on the clamps now").
 - README: all ten submodules (it listed four), every page and option, what shutdown does to each instrument (the laser's modulation is parked and keeps driving, not switched off), how the AI is allowed to act (Instrument On/Off), a map of the code, what is specific to this rig, the documents.
 - Checked on an export of exactly this version: 457 tests passed, 2 skipped; the README's all-simulated command came up on a spare port with every page answering, and shut itself down.
 - Left out: xsphere_daq/thermal/cad/mesh-382973d81a.bin (not referenced since the panel's 12-22 restart). Not touched: an uncommitted October edit of shell.js in the worktree funny-aryabhata-aa9ed5. runs/ (analysis) stays out of git, as .gitignore says.
+
+## 2026-12-26 00:24 Scribe: group Notion copy live, first piece copied
+
+- Lucas gave a new token for Moore Lab's Xenon Microsphere Pages and Microsphere Pages (our own bot, `lucas-microsphere-publisher`) and asked to start migrating what is missing there.
+- `group_notion.py`: whole pages (`page`, with callouts, equations, files, tables, sub-page notes), links pointed at the copies (`group_notion_map.json`), days kept in date order, every copy read back and compared with its source, overlapping requests. Self-test passes; all 40 days and 12 pages rehearsed offline with 0 lines lost.
+- Copied and read back with 0 differences: the page "AI Experimenter" with 10/25, and the Mie-resonance page (under Analysis Walkthrough). The rest waits for Lucas to look at these and to decide about 243 pictures with no local file. List: docs/ai-handoff/scribe/open-items.md, 12/26. Nothing committed.
+
+## 2026-12-26 02:34 Scribe: everything missing is now in Moore Lab's Notion ("Yes, copy all", Lucas)
+
+- Copied from his Space to Moore Lab's Xenon Microsphere Pages: the lab book's 40 days (10/25-12/10) and Data page, ten Analysis pages with both paper drafts, AI Design with its Parts table, his 2026 notebook, Water Trapping. Every page read back: 0 text differences, and every live picture (about 1,280) matches its file.
+- Pictures: 557 originals fetched from his Space (`runs/labbook_20261101/notion_originals_1226/`). 38 files here were not the drawing on his page, so the page's own went over.
+- `group_notion.py`: sub-pages and databases made at their place, pictures matched by reference (`refs.json`), full-size pictures (was: under 500 kB), files to 20 MB, a fix for blocks put in before others. New `notion_originals.py` collects the downloads. Self-test passes. Nothing committed.

@@ -135,48 +135,40 @@ It prints:
 
 Text-only toggles are fine for tables, lists and rules: 12 exist on purpose. Add `--media` to list every picture with its caption.
 
-## Group Notion copy (Moore Lab), from 12/21
+## Group Notion copy (Moore Lab), from 12/21; live since 12/26
 
-Lucas, 12/21: "Yes, build it". Finished lab-book days are **copied one way** to his page in the group workspace ("Moore Lab"), so the group can read them there. The lab book itself stays in Lucas Darroch's Space and is still written through the connector, exactly as above. Setup note from Clarke Hardy's session: `C:\Users\xbox\Desktop\NOTION_SETUP_FOR_GROUP.md`.
+What only my Space has (the lab book, the Analysis pages, the AI pages, my 2026 notebook) is **copied one way** to Moore Lab's "SIMPLE/Xenon Microsphere Pages". My Space stays the original for these and is still written through the connector, as above. For the sections both have (Hardware, Procedures, ...) Moore Lab's page is the up-to-date one; nothing is copied over it.
 
-**How it reaches the group workspace.** Dave's internal integration `lab-notebook-publisher` writes through the REST API. It reaches only pages Dave has connected to it, and everything under them. The connector plays no part, and the rest of Moore Lab stays unreadable (the old `notion.so/moorelab` links included). Posts show the bot as author.
+**What Lucas decided:**
+- 12/21: "back copy, but we should work together for the sync - generally, its just the xneon microsphere that I want to bring over." So old days too, each batch shown to him first, no automatic syncing, only the xenon project.
+- 12/21: "I want to be able to read and write to SIMPLE/Xenon Microsphere Pages and SIMPLE/Microsphere Pages".
+- 12/26: a new token for these two pages ("our token for those pages (others dont have access)"), and "let's started migrating the missing content".
+- 12/26 ~01:03: "Yes, copy all", to "Copy the rest, downloading 243 pictures from your own Notion?". Both paper drafts included.
+- Not answered yet: whether each scribe (this one, and usphere-daq's later) stays on its own page. "One home per page, never a two-way merge" is the Scribe's proposal.
 
-**Setup, done by Lucas (once):**
-1. Make a page in Moore Lab and copy its link.
-2. Ask Dave to connect `lab-notebook-publisher` to it (••• → Connections).
-3. Get the token from Clarke.
-4. Store it at the hidden prompt, in PowerShell. This writes `~/.config/notion/token.toml`, readable only by his account:
-   ```powershell
-   $d="$HOME\.config\notion"; New-Item -ItemType Directory -Force $d | Out-Null; $s=Read-Host 'Notion token' -AsSecureString; $t=[Net.NetworkCredential]::new('',$s).Password; [IO.File]::WriteAllText("$d\token.toml","token = `"$t`"`n"); icacls "$d\token.toml" /inheritance:r /grant:r "${env:USERNAME}:(R,W)" | Out-Null; Remove-Variable t,s
-   ```
-5. The page ids (the last 32 hex characters of each link; not secret) go into `docs/ai-handoff/scribe/group_notion.json` under `roots` (since 12/21 16:4x: the two SIMPLE pages, see below).
+**Access.** Our own integration, bot `lucas-microsphere-publisher`, through the REST API. It reaches the two pages and everything under them (135 pages on 12/26) and nothing else in Moore Lab. Posts show the bot as author. The token is in `~/.config/notion/token.toml` (readable only by his account). To store a new one, in PowerShell, at a hidden prompt:
+```powershell
+$d="$HOME\.config\notion"; New-Item -ItemType Directory -Force $d | Out-Null; $s=Read-Host 'Notion token' -AsSecureString; $t=[Net.NetworkCredential]::new('',$s).Password; [IO.File]::WriteAllText("$d\token.toml","token = `"$t`"`n"); icacls "$d\token.toml" /inheritance:r /grant:r "${env:USERNAME}:(R,W)" | Out-Null; Remove-Variable t,s
+```
 
 **Rules:**
-- **Never open, print or copy the token.** `tools/group_notion.py` reads it only when it sends a request. It never goes into this repo, a TSV, a message, or anything Dropbox syncs.
-- **The token is shared**: it also reaches Clarke's notebook and every other connected page. The script checks every append and delete against the root page in `group_notion.json` (walking up the parents) and stops on anything else. Never weaken that check.
-- **Never press Refresh** on the token or change the integration. If the token may have leaked, tell Lucas, who asks Dave.
-- **Only what is finished, only after Lucas's yes.** A day goes over once it is published in the lab book. Results held for Lucas (such as the trap simulation of 12/17) go only after he says so.
-- **Corrections:** when a copied day changes in the lab book, post it again with `--replace`. The new copy goes in the old one's place, and the old one moves to the Notion trash (recoverable for 30 days).
+- **Never open, print or copy the token.** The script reads it only when it sends a request. It never goes into this repo, a TSV, a message, or anything Dropbox syncs. Don't refresh it or change the integration.
+- **Other people's pages lie under both roots** (Siddhant's and Sylvie's notebooks among them). The script checks that every read and write is under a root in `group_notion.json`, only ADDS, and deletes only blocks the bot made. Never weaken that. Changing someone else's block needs Lucas's yes for that change.
+- **Only what is finished.** A day goes over once it is published in the lab book. Results held for Lucas (the trap simulation of 12/17) go only after he says so.
 
-**Posting a day:**
-1. Fetch the lab book with the connector and save the text: `python -I -X utf8 $S/xt.py $S "<tool-results file>" lab.txt`.
-2. Cut out the day: `python -I docs/ai-handoff/scribe/tools/group_notion.py extract $S/lab.txt 12/17/2026 -o $S/day.txt`.
-3. Plan it, with no network: `... post $S/day.txt`. This lists every picture and the local file found for it (by name: `--media-dir` first, then `runs/labbook_20261101/`, then the rest of `runs/`; never through links such as `runs/obs` to D:). A picture with no local file becomes a one-line note on the copy. `--fake` runs the whole post against an offline stand-in and prints the result.
-4. Post it: `... post $S/day.txt --go`. The day goes under a month toggle named after its date (made if missing). A day already there is refused unless `--replace`.
+**Where things go in Moore Lab:** the lab book is the page "AI Experimenter" right under Xenon Microsphere Pages (`days_page_id`); my "Analysis" sub-pages go under "Analysis Walkthrough", its counterpart there. `group_notion_map.json` lists source page -> copy; links between my pages are pointed at the copies in it. A link to a page not in the map keeps pointing to my Space, where only I can open it, so make the empty pages first (`--stub`).
 
-`check` is read-only: it prints the bot's name and the root page's title. `selftest` runs offline (parser, the write guard, an end-to-end post against the stand-in). Pictures are re-saved without metadata and shrunk to under 500 kB. Videos over 5 MiB are not copied.
+**Copying a page** (`page`): fetch it with the connector and save the whole JSON result, then
+`python -I docs/ai-handoff/scribe/tools/group_notion.py page SAVED.json --parent PAGE --media-dir DIR` (plan: pictures without a local file, sub-pages and databases it holds), then the same with `--go`. A page already copied is refused. Give each sub-page or database it holds with `--sub SUB.json`: it is made at its place in the page, then filled with its own `page` run (the script's header has the database format; "Parts" on AI Design is the example).
 
-**Tested offline only (12/21).** `selftest` passes. All 31 days in a saved fetch (10/25-12/06) parse without warnings and post to the stand-in within the API's limits. 83 of their 614 pictures have no local file under that name (mostly 11/13-11/19 Analysis figures). The first real post goes to Lucas's page for him to look at before any other.
+**The right picture.** A file name is not enough: `image.png` stands for 43 pictures in the 2026 notebook, and on 12/26 the local file was a different drawing from the one on the page for 38 pictures (30 of them on the Demonstration paper). So for a page whose figures were redrawn, download the originals first: `notion_originals.py list` gives the references, small-model helpers call `notion-get-file-content` on each (about 40 per helper, a minute), `notion_originals.py collect SESSION OUT` puts them in OUT with a `refs.json`, and `--media-dir OUT` uses them. Those of 12/26 are in `runs/labbook_20261101/notion_originals_1226/`.
 
-**Scope and pace (Lucas 12/21 14:1x):** "back copy, but we should work together for the sync - generally, its just the xneon microsphere that I want to bring over."
-- Back-copy the old days too, not only new ones.
-- Together, never unattended: each batch is planned and shown to him before `--go`. No scheduled or automatic syncing.
-- Only the xenon microsphere project ("Xenon Microsphere Pages" in his Space) goes over; nothing else from his Space. Which of its 14 sections go (only the lab book "AI Experimenter", or also Analysis and the rest) is his call, still open at 14:17.
-- The tool copies only lab-book days today. Other pages need a page mode (sub-pages via `POST /pages`), and their pictures have no local file, so they would be downloaded from his Notion first, with his OK. Links to his own pages (11 in the 12/15 save, all to Analysis pages) open only for him unless those pages are copied too and the links pointed at the copies.
+**Copying a lab-book day** (`post`):
+1. Fetch the lab book and save the text: `python -I -X utf8 $S/xt.py $S "<tool-results file>" lab.txt`.
+2. `... extract $S/lab.txt 12/17/2026 -o $S/day.txt`, then `... post $S/day.txt` (plan) and `... post $S/day.txt --go`.
+3. Post the oldest day first: Notion can only insert after a block, so a day older than the first one there is refused.
+4. When a copied day changes in the lab book, post it again with `--replace`: the new copy goes in its place, the old one to the trash (30 days).
 
-**Two pages, read and write (Lucas 12/21 16:4x):** "I want to be able to read and write to SIMPLE/Xenon Microsphere Pages and SIMPLE/Microsphere Pages". These are the group's own pages in Moore Lab, which other people edit (his Space's Xenon Microsphere Pages was copied from the first one; Moore Lab's is more up to date, his has the Analysis and AI pages).
-- Access: Dave connects `lab-notebook-publisher` to each of the two pages (not to SIMPLE above them). That adds the two pages and leaves the integration and everyone else's access as they are. Never refresh the token or change the integration. (Or Dave makes a second integration for these two pages only, with its own token; the script works the same.)
-- `group_notion.json` now lists both pages under `roots`, and `days_page_id` (a page under a root, to be chosen with Lucas) for the copied lab-book days. A full link works in place of an id.
-- Every read and write must lie under a root. The script only ADDS blocks, and deletes only blocks the bot created (checked by `created_by`), so other people's text is never edited or removed. Changing or removing someone else's block would need a new command and Lucas's yes for that change.
-- Reading: `tree [PAGE] [--depth N]` lists the sub-pages (default: both roots); `pull PAGE [-o file] [--ids]` prints a page's text, toggles opened, without going into sub-pages. `check` shows each root's title, or NOT REACHABLE until Dave has connected it.
-- The sync stays "one home per page" until Lucas decides otherwise: nothing is overwritten on either side without his yes.
+After writing, both commands read the copy back and compare it with the source block by block; a difference ends the run with an error. Pictures are found by file name (`--media-dir` first, then `runs/labbook_20261101/`, then the rest of `runs/`, never through links to D:), re-saved without metadata, at full size (made smaller only over 5 MB). Files over 20 MB are not copied. `.py`, `.dxf` and `.step` files go as `.py.txt` and so on (the API refuses those types). A picture with no local file becomes a one-line note. Notion's API has no h4: those become toggles with a bold title. `tree`, `pull` and `check` only read; `selftest` is offline.
+
+**State 12/26 02:34: everything my Space had and Moore Lab didn't is copied and read back.** The lab book with all 40 days (10/25-12/10, as last edited 12/15) and its Data page; ten Analysis pages, both paper drafts included; AI Design with the Parts table and Face clamp v4; my 2026 notebook with its two derivations; Water Trapping. Siddhant's calculations page was already there in the same words, so Water Trapping links to the one there. From now on: a new or changed day with `post` (`--replace` for a changed one). A changed PAGE has no replace command yet: `page` refuses a page that has content.
