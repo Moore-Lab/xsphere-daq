@@ -72,6 +72,11 @@ single process (one uvicorn, one browser window):
                  the depth of the trap; the size that fits measured
                  frequencies. 1,940 dipoles fitted to the field simulation of
                  17-20 Dec. Pure calculation: touches nothing on the rig
+    /optics      the laser table (xsphere_daq.optics.web): the IR push beam and
+                 the green readout drawn from their netlist, with what the laser,
+                 waveplate, tip-tilt mirror and both QPDs read against what the
+                 settings should give, and a Demo of the light, the push on a
+                 droplet and the scope's traces. Reads only
     /controls    who holds the experiment's controls (xsphere_daq.controls):
                  the AI, or the operator after pressing Controls in the shell's
                  header. While the operator holds them, the AI's writes to the
@@ -1284,6 +1289,45 @@ def _trap_app():
         return broken
 
 
+def _optics_app(wfg_app, lpower, tt, kcubes, chopper_ctrl, lens_ctl):
+    """The /optics app (xsphere_daq/optics/web.py). Never raises.
+
+    The laser table drawn from its netlist: what the laser, waveplate, mirror and
+    QPDs read, against what the optics model expects, and a Demo of the model.
+    It asks the instruments' own objects for the state their pages show, and has
+    no way to move or set anything.
+    """
+    try:
+        from .laserpower import data_dir
+        from .optics import web as optweb
+
+        def of(obj, what):
+            def read():
+                if obj is None:
+                    return {"error": f"no {what} in this panel"}
+                return obj.state()
+            return read
+
+        def laser():
+            lp = getattr(getattr(wfg_app, "state", None), "laser", None)
+            return lp.state() if lp is not None else {"error": "no laser control in this panel"}
+
+        return optweb.create_app({
+            "laser": laser, "waveplate": of(getattr(lpower, "cube", None), "waveplate"),
+            "tiptilt": of(tt, "tip-tilt mirror"), "kcubes": of(kcubes, "K-Cubes"),
+            "chopper": of(chopper_ctrl, "chopper"), "lens": of(lens_ctl, "lens stage")}, log_folder=data_dir)
+    except Exception as exc:                  # never sink the panel
+        from fastapi import FastAPI
+        from fastapi.responses import JSONResponse
+        broken = FastAPI(title="Optics (not running)")
+        reason = f"the optics page could not start: {type(exc).__name__}: {exc}"
+
+        @broken.get("/{path:path}")
+        def _why(path: str):
+            return JSONResponse({"detail": reason}, status_code=503)
+        return broken
+
+
 def _tiptilt_connect(tt, xy_session) -> None:
     """Open the X/Y generator and the MDT693A. Never raises.
 
@@ -1700,6 +1744,8 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
     thermal_app = _thermal_app(lambda: _exp_state("rig"))
     # The magnetic trap's dipole model: pure calculation, for people and the bench AI.
     trap_app = _trap_app()
+    # The laser table: its netlist, what it reads and what the light should do.
+    optics_app = _optics_app(wfg_app, lpower, tt, kcubes, chopper_ctrl, lens_ctl)
 
     # The controls lock (controls.py): one holder at a time, the AI or the
     # operator. The operator is whoever has the key (experiment.py) or the
@@ -1933,6 +1979,7 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
     app.mount("/gasnet", gas_app)
     app.mount("/thermal", thermal_app)
     app.mount("/trap", trap_app)
+    app.mount("/optics", optics_app)
     app.mount("/rga", rga_app)
     # Every covered write passes the lock first; reads and streams go straight by.
     app.add_middleware(controlsmod.ControlsMiddleware, controls=controls)

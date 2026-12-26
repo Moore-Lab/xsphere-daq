@@ -27,6 +27,7 @@ developed, tested and reused on its own.
 | `thorlabs-kdc101` | Thorlabs KDC101 K-Cube servo: the motorized waveplate that sets the IR power | [Moore-Lab/thorlabs-kdc101](https://github.com/Moore-Lab/thorlabs-kdc101) |
 | `thorlabs-mdt693a` | Thorlabs MDT693A piezo controller: the tip-tilt mirror's DC levels | [Moore-Lab/thorlabs-mdt693a](https://github.com/Moore-Lab/thorlabs-mdt693a) |
 | `pololu-a4988` | Lens Z stage: two steppers on Pololu A4988 drivers and an Arduino Mega, firmware included | [Moore-Lab/pololu-a4988](https://github.com/Moore-Lab/pololu-a4988) |
+| `optics-suite` | Optical tables as text netlists: symbols, rule checks, the power on every beam, the push on a small sphere, and the interactive drawing behind the Optics page (private repo) | [eldarro/optics-suite](https://github.com/eldarro/optics-suite) |
 | `srs-rga` | SRS RGA200 residual gas analyzer: driver, simulator, scans, leak check and page | [Moore-Lab/srs-rga](https://github.com/Moore-Lab/srs-rga) |
 
 The camera dock in turn nests one submodule per camera brand
@@ -110,6 +111,7 @@ The panel is a **tabbed shell** over every subsystem, all in one process:
 | Timelapse & archive | from the rail | one frame from every camera at a shared rate, and the always-on 1 Hz camera archive |
 | Gas handling | `/gasnet` | the P&ID with the rig's live states on it, and a demo that simulates where the gas goes when a valve, pump or LN₂ changes. See [docs/gasnet.md](docs/gasnet.md) |
 | Thermal | `/thermal` | the cryostat's thermal model on its CAD: live temperatures, predictions and a demo. See [docs/thermal.md](docs/thermal.md) |
+| Optics | `/optics` | the laser table drawn from its netlist: what the laser, waveplate, mirror and QPDs read against what the settings should give, and a demo of the light and the push on a droplet. See [docs/optics.md](docs/optics.md) |
 | *trap model* | `/trap` (no rail entry) | the magnetic trap's dipole model: where a xenon drop of a given size rests and its three frequencies, or the size from measured frequencies. See [docs/trapmodel.md](docs/trapmodel.md) |
 | RGA200 | `/rga` | residual gas analyzer: scans, trends, single masses and a leak check, interlocked on the gas-handling vacuum gauge |
 | Instrument On/Off | `/instrument` | accounts, sign-in, and the switch and tick boxes that decide what the AI may change. See [docs/instrument.md](docs/instrument.md) |
@@ -318,6 +320,7 @@ input the tone actually arrived on — that is how an unseated BNC was found.
 | `xsphere_daq/gasnet/` | gas-handling simulator. Pure standard library, driven by a netlist (`rigs/R3-xenon/`), so it can model another system |
 | `xsphere_daq/thermal/` | the cryostat's thermal network, fitted to the rig, on its CAD |
 | `xsphere_daq/trapmodel/` | the magnetic trap as 1,940 point dipoles |
+| `xsphere_daq/optics/` | the laser table: optics-suite on this rig's netlist (`rig/`), with its calibration, live readings and page |
 | `xsphere_daq/cad/` | the cryostat as built: the Fusion export plus a list of changes (command line only) |
 | `xsphere_daq/{xecell,nebcheck,boiling}.py` | the xenon cell as one model, and scoring what a burst did |
 | `xsphere_daq/{dropbox_sync,dropbox_app,archive_reduce,dataindex}.py` | backing up, thinning and indexing the recorded data |
@@ -338,7 +341,7 @@ rig PC; some documents point into it), the CAD files, and slow control.
 | [experiment-runs.md](docs/experiment-runs.md) | the Experiment tab, the journal and the AI at the bench |
 | [instrument.md](docs/instrument.md) | Instrument On/Off, accounts, tick boxes, emails |
 | [cell-model.md](docs/cell-model.md) | the physics of the xenon cell: films, the triple point, growing drops |
-| [gasnet.md](docs/gasnet.md), [thermal.md](docs/thermal.md), [trapmodel.md](docs/trapmodel.md), [cad.md](docs/cad.md) | the models |
+| [gasnet.md](docs/gasnet.md), [thermal.md](docs/thermal.md), [optics.md](docs/optics.md), [trapmodel.md](docs/trapmodel.md), [cad.md](docs/cad.md) | the models |
 | [dropbox-backup.md](docs/dropbox-backup.md) | the hourly backup, and setting it up on another machine |
 | [HANDOVER-panel-and-analysis.md](docs/HANDOVER-panel-and-analysis.md) | how the panel and the droplet analysis were first built (August) |
 | [ai-handoff/](docs/ai-handoff/README.md) | what a new AI session needs to take over |

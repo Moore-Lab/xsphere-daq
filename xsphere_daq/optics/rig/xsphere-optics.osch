@@ -1,0 +1,158 @@
+# xsphere optics: the xenon / krypton magnetic-trap rig (Moore lab), the IR push beam and the green readout.
+#
+# against: the rig's own records up to 2026-12-05 (docs/session-log.md, docs/system-model.md 5.1-5.7, the
+# Analysis pages in Notion, Lucas's words quoted there). AI-authored 2026-12-26. NOT checked against the bench:
+# none of the netlists in github.com/eldarro/optics-suite is this rig (usphere = silica spheres,
+# cpt_trap / cpt_2color = counter-propagating optical traps).
+#
+# The droplet is held by the MAGNETIC trap. No beam here traps it: the IR pushes it, the green images it.
+#
+# Every component carries known=
+#   log      stated by Lucas or measured, and written down on the date in since=
+#   netlist  taken over from projects/cpt_2color (the 1064 + 532 laser and its optics, described 2026-10-25);
+#            the xsphere records do not contradict it, and do not confirm it
+#   assumed  a part that has to be there for the light to do what the records say, but nobody wrote it down
+# and "# ?" marks what to check on the bench.
+#
+# Two colours share the path from DC1 to DC2: wavelength=1064 also=532 on those edges (opticnet's key for it).
+#
+# sim.* is the share of the light a part passes on. Without one, the part's type in optics-suite/lib gives a typical
+# value. PBS1's split comes from the waveplate's angle, CHOP's and TRAP's from the state: xsphere_daq/optics/model.py
+# sets them. None of these change the powers at the droplet or on the QPDs, which are measured.
+#
+# Steering mirrors are left out: the records do not say how many there are or where.
+
+[meta]       format=1  title="xsphere optics: IR push and green readout"
+
+[components] # --- the laser: one head, both colours; one pump current sets both
+             LAS1064 laser         label="1064 nm (IR)"        group=laser_head known=log since=2026-11-02      # InnoLight Mephisto; MOD IN 0.1 A/V from the DG1022Z CH1
+             LAS532  laser         label="532 nm (green)"      group=laser_head known=log since=2026-11-05      # ? model; whether the green leaves by its own aperture
+             # --- the IR push arm
+             L_IR    lens          label="IR collimator"       f=200mm known=netlist since=2026-10-25           # ? f=200, C coat in cpt_2color
+             CHOP    chopper       label="MC2000B chopper"     known=log since=2026-11-17                       # in the IR only, parked open since 11-25. ? before or after the waveplate
+             HWP1    hwp           label="IR waveplate"        mech.roll=KDC101 known=log since=2026-11-21      # PRM1-Z8 on KDC101 27006288
+             PBS1    pbs           label="IR power PBS"        known=log since=2026-11-21                       # ? which face goes to the trap
+             DUMP1   beam_dump     label="IR dump"             known=log since=2026-11-21
+             TT1     mirror_pzt_3ax label="tip-tilt KC1-PZ"    mech.pitch=pzt mech.yaw=pzt sim.R_ab=0.98 known=log since=2026-11-17   # MDT693A; before the IR joins the green
+             PK1     bs            label="IR pick-off"         sim.T_ab=0.98 sim.R_ad=0.02 known=log since=2026-11-16                       # after TT1, so its QPD sees the mirror move. ? part and ratio
+             QPD1    qpd           label="IR pick-off QPD"     known=log since=2026-11-16                       # KPA101 69254645, scope A/B/C
+             # --- the green readout arm, up to the combiner
+             L_G     lens          label="green collimator"    f=200mm known=log since=2026-11-27               # defocused on purpose 11-27 ("not at its focus at the particle"). ? f=200 from cpt_2color
+             # --- both colours through the cell
+             DC1     dichroic      label="IR + green combiner" known=log since=2026-11-25                       # "a dichroic to separate the green from IR". ? which colour it transmits
+             L1      lens          label="focusing lens"       f=150mm known=netlist since=2026-10-25           # ? f; ? is this the lens on the Z stage
+             W1      viewport      label="OVC window in"       known=log since=2026-06-01                       # clear aperture 38.1 mm, 83.5 mm from the trap
+             W2      viewport      label="cube window in"      known=log since=2026-06-01                       # ? left or right side window
+             TRAP    trap          label="droplet"             known=log since=2026-10-31                       # held by the magnetic trap; the beams run along the slot (z)
+             W3      viewport      label="cube window out"     known=log since=2026-06-01
+             W4      viewport      label="OVC window out"      known=log since=2026-06-01
+             L2      lens          label="collection lens"     f=150mm known=assumed since=2026-10-25           # ? f
+             DC2     dichroic      label="IR / green splitter" known=assumed since=2026-11-17                   # the IR camera and the green readout both sit after the trap, so something splits them
+             CAM_IR  camera        label="IR after the trap"   known=log since=2026-11-17                       # zelux-35969 (panel role "topdown")
+             # --- the green readout
+             TL      lens          label="tube lens"           known=log since=2026-10-30                       # ? still there after the 11-21 and 11-27 rebuilds; ? f (cpt_2color: two f=150, f=75 together)
+             BS1     bs            label="whole-field split"   known=log since=2026-10-30                       # ? ratio; ? still there
+             CAM_G   camera        label="green, whole field"  known=log since=2026-11-05                       # zelux-29559 (panel role "wide")
+             L3      lens          label="magnifying lens"     known=log since=2026-10-30                       # "a short focal length lens to blow up the image"; about 55x in all at the QPD
+             IRIS1   iris          label="readout iris"        known=log since=2026-11-27                       # opened past a 113 um droplet on 11-27; adjusted 11-30
+             BS2     bs            label="QPD-view split"      sim.T_ab=0.99 sim.R_ad=0.01 known=log since=2026-11-27                       # out 11-27 01:00, back 11-27 16:5x. About 1 % to the camera (Lucas 10-30)
+             CAM_Q   camera        label="what the QPD sees"   known=log since=2026-11-27                       # ids-4103060588 (panel role "scatter"), bare die
+             F1      optical_filter label="short-pass filter"   known=log since=2026-11-17                       # stops the IR in front of the QPD
+             QPD2    qpd           label="green readout QPD"   known=log since=2026-11-27                       # Thorlabs PDQ80A, 7.8 mm; KPA101 69254669, scope F/G/H
+
+[beams]      # --- IR push arm
+             LAS1064.out -> L_IR.in    wavelength=1064
+             L_IR.out    -> CHOP.in    wavelength=1064
+             CHOP.out    -> HWP1.in    wavelength=1064
+             HWP1.out    -> PBS1.a     wavelength=1064                    # the plate's angle sets the split
+             PBS1.d      -> DUMP1.in   wavelength=1064                    # the rest is dumped
+             PBS1.b      -> TT1.b      wavelength=1064
+             TT1.a       -> PK1.a      wavelength=1064
+             PK1.d       -> QPD1.in    wavelength=1064
+             PK1.b       -> DC1.a      wavelength=1064
+             # --- green arm to the combiner
+             LAS532.out  -> L_G.in     wavelength=532
+             L_G.out     -> DC1.c      wavelength=532
+             # --- through the cell, both colours
+             DC1.b       -> L1.in      wavelength=1064  also=532
+             L1.out      -> W1.in      wavelength=1064  also=532
+             W1.out      -> W2.in      wavelength=1064  also=532
+             W2.out      -> TRAP.in    wavelength=1064  also=532
+             TRAP.out    -> W3.in      wavelength=1064  also=532
+             W3.out      -> W4.in      wavelength=1064  also=532
+             W4.out      -> L2.in      wavelength=1064  also=532
+             L2.out      -> DC2.a      wavelength=1064  also=532
+             # --- after the trap
+             DC2.b       -> CAM_IR.in  wavelength=1064
+             DC2.d       -> TL.in      wavelength=532
+             TL.out      -> BS1.a      wavelength=532
+             BS1.b       -> L3.in      wavelength=532
+             BS1.d       -> CAM_G.in   wavelength=532
+             L3.out      -> IRIS1.in   wavelength=532
+             IRIS1.out   -> BS2.a      wavelength=532
+             BS2.d       -> CAM_Q.in   wavelength=532
+             BS2.b       -> F1.in      wavelength=532
+             F1.out      -> QPD2.in    wavelength=532
+
+[placement]
+    BS1 at=(30,12) rot=270
+    BS2 at=(30,3) rot=270
+    CAM_G at=(26.4,12) rot=180
+    CAM_IR at=(33.6,18) rot=0
+    CAM_Q at=(26.4,3) rot=180
+    CHOP at=(0,6) rot=90
+    DC1 at=(6,18) rot=0
+    DC2 at=(30,18) rot=0
+    DUMP1 at=(3,12) rot=0
+    F1 at=(30,0) rot=270
+    HWP1 at=(0,9) rot=90
+    IRIS1 at=(30,6) rot=270
+    L1 at=(9,18) rot=0
+    L2 at=(27,18) rot=0
+    L3 at=(30,9) rot=270
+    LAS1064 at=(0,0) rot=90
+    LAS532 at=(6,24) rot=270
+    L_G at=(6,21) rot=270
+    L_IR at=(0,3) rot=90
+    PBS1 at=(0,12) rot=90
+    PK1 at=(3,18) rot=0
+    QPD1 at=(3,15) rot=270
+    QPD2 at=(30,-3) rot=270
+    TL at=(30,15) rot=270
+    TRAP at=(18,18) rot=0
+    TT1 at=(0,18) rot=180
+    W1 at=(12,18) rot=0
+    W2 at=(15,18) rot=0
+    W3 at=(21,18) rot=0
+    W4 at=(24,18) rot=0
+
+[routes]
+    BS1.b -> L3.in : (30,12) (30,9)
+    BS1.d -> CAM_G.in : (30,12) (27,12)
+    BS2.b -> F1.in : (30,3) (30,0)
+    BS2.d -> CAM_Q.in : (30,3) (27,3)
+    CHOP.out -> HWP1.in : (0,6) (0,9)
+    DC1.b -> L1.in : (6,18) (9,18)
+    DC2.b -> CAM_IR.in : (30,18) (33,18)
+    DC2.d -> TL.in : (30,18) (30,15)
+    F1.out -> QPD2.in : (30,0) (30,-3)
+    HWP1.out -> PBS1.a : (0,9) (0,12)
+    IRIS1.out -> BS2.a : (30,6) (30,3)
+    L1.out -> W1.in : (9,18) (12,18)
+    L2.out -> DC2.a : (27,18) (30,18)
+    L3.out -> IRIS1.in : (30,9) (30,6)
+    LAS1064.out -> L_IR.in : (0,0) (0,3)
+    LAS532.out -> L_G.in : (6,24) (6,21)
+    L_G.out -> DC1.c : (6,21) (6,18)
+    L_IR.out -> CHOP.in : (0,3) (0,6)
+    PBS1.b -> TT1.b : (0,12) (0,18)
+    PBS1.d -> DUMP1.in : (0,12) (3,12)
+    PK1.b -> DC1.a : (3,18) (6,18)
+    PK1.d -> QPD1.in : (3,18) (3,15)
+    TL.out -> BS1.a : (30,15) (30,12)
+    TRAP.out -> W3.in : (18,18) (21,18)
+    TT1.a -> PK1.a : (0,18) (3,18)
+    W1.out -> W2.in : (12,18) (15,18)
+    W2.out -> TRAP.in : (15,18) (18,18)
+    W3.out -> W4.in : (21,18) (24,18)
+    W4.out -> L2.in : (24,18) (27,18)

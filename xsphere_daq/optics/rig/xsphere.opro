@@ -1,0 +1,4 @@
+[meta]       format=1  name="xsphere optics"
+[sheets]     xsphere-optics.osch
+[libraries]  global=${OPTICNET}/lib
+[render]     paper=A3  landscape=true

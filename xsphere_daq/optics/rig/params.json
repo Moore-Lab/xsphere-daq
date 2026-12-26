@@ -1,0 +1,91 @@
+{
+ "about": "Numbers behind the Optics page. Each has where it comes from (source) and how far to trust it (known: measured, log = written down by Lucas or a session, assumed = nobody measured it). The current series is '100 mW / 50 mW realigned', from 2026-12-04 15:40.",
+ "laser": {
+  "current_a": [0.0, 0.7, 0.85, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0],
+  "ir_rel": [0.0, 0.0, 0.048, 0.065, 0.121, 0.22, 0.307, 0.407, 0.515, 0.619, 0.714, 0.797, 0.872, 0.938, 1.0],
+  "green_rel": [0.0, 0.0, 0.0, 0.0, 0.0, 0.006, 0.021, 0.071, 0.145, 0.245, 0.416, 0.605, 0.756, 0.884, 1.0],
+  "known": "measured",
+  "source": "1.0-2.0 A: six z-drive recordings of 12-03 and 12-04 (laser 1.5 +- 0.5 A, last 60 s with the trap empty), IR pick-off sum (scope A) and green readout sum (scope F) by quantile against the sine; the six agree within 0.01. 0.85 and 0.9 A: pick-off readings of 12-03 11:52. Below 0.85 A: extrapolated to zero at 0.7 A.",
+  "max_a": 2.0
+ },
+ "waveplate": {
+  "min_deg": 61.92,
+  "floor": 0.1432,
+  "pickoff_max_v": 13.35,
+  "known": "measured",
+  "source": "Fit of floor + (1 - floor) sin^2(2(angle - min)) to the pick-off sum at 2.0 A, six angles from 61 to 75 deg, 2026-12-04 22:34 (residuals up to 0.06 V). It predicts the 11-25 point at 90 deg within 2 %, the 11-25 one at 78 deg 18 % high. The angles are the homed scale: the stage was homed on 11-25 00:08 and the log of its moves runs without a jump from there to 75.0 deg.",
+  "rail_v": 10.0,
+  "last_deg": 75.0,
+  "last_t": "2026-12-04T22:34:03"
+ },
+ "ir_at_trap": {
+  "ref_mw": 100.0,
+  "ref_deg": 75.0,
+  "ref_a": 2.0,
+  "known": "log",
+  "source": "Lucas's ~50 mW at 65 deg and 2.0 A after his 12-04 15:40 realignment, doubled by the waveplate at 75 deg (pick-off x1.99). 'About' in both cases."
+ },
+ "ir_beam": {
+  "w_um": 50.0,
+  "push_factor": 0.83,
+  "known": "measured",
+  "source": "Fitted 2026-12-26 to the push in 29 z sweeps of two droplets at 50 mW (12-04): with a 1/e^2 radius of 50 um the push follows Mie theory against size to 3.5 %, at 0.83 of its value. Indirect: nobody scanned the beam. The 200 mW series before the realignment gives 70 um and 0.55.",
+  "um_per_v": {"x": 0.33, "y": 0.40, "z": 0.48},
+  "um_per_v_source": "The spot's motion at the trap per piezo volt, empty trap, 11-18: a lower bound, and in the layout before 11-21."
+ },
+ "pickoff_qpd": {
+  "serial": "69254645",
+  "x_per_v": [0.00239, 0.00024],
+  "y_per_v": [0.00006, 0.00457],
+  "z_per_v": [0.0038, 0.0038],
+  "rest": [-0.262, 0.100],
+  "aligned_v": {"x": 32.4, "y": 34.4, "z": 32.2},
+  "known": "measured",
+  "source": "[B/A, C/A] per piezo volt from three x and three y drives of 12-05 (60 Vpp; they repeat within 2 %); rest place from the same files. The signs were not measured. z: 11-17, both axes, in the older layout."
+ },
+ "green_at_trap": {
+  "ref_mw": 4.0,
+  "ref_a": 2.0,
+  "w_um": 61.0,
+  "known": "log",
+  "source": "Power: Lucas 11-25 (about 4 mW at 2.0 A). Radius: the light a droplet blocks against its size, 60.0-61.9 um in ten files of 11-28, after the collimator was defocused on purpose on 11-27.",
+  "focus_w_um": 27.0,
+  "focus_source": "The same measurement on the morning of 11-27, before the defocus: 26-28 um."
+ },
+ "readout_qpd": {
+  "serial": "69254669",
+  "diameter_mm": 7.8,
+  "magnification": 55.0,
+  "sum_v_at_2a": 2.65,
+  "known": "measured",
+  "source": "PDQ80A; magnification 50-60 from Lucas's card check on 11-27 16:06. Sum: 2.64-2.70 V on an empty trap at 2.0 A in the six z files of 12-03 / 12-04 (2.36 V in an x file of 12-05)."
+ },
+ "droplet": {
+  "density": 2950.0,
+  "known": "measured",
+  "source": "Liquid xenon near 165 K. Frequencies and rest place: the /trap model for a free drop (2026-12-26). Q: fits to 84 z, 140 x and 191 y spectra of the paper (scatter 3, 6 and 11 %), 35-130 um.",
+  "d_um": [20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 135, 140],
+  "z_um": [-1.13, 1.01, 3.72, 7.06, 11.11, 15.98, 21.78, 28.69, 36.85, 46.38, 57.27, 69.38, 82.50, 96.47, 111.19, 126.44, 141.90, 157.31, 172.64, 187.95, 203.36, 218.98, 234.96, 251.48, 268.72],
+  "fx_hz": [127.72, 127.41, 127.02, 126.54, 125.94, 125.20, 124.29, 123.17, 121.77, 120.04, 117.90, 115.31, 112.29, 108.82, 104.96, 100.80, 96.51, 92.23, 88.06, 84.06, 80.30, 76.63, 73.03, 69.98, 67.41],
+  "fy_hz": [133.44, 133.31, 133.13, 132.90, 132.60, 132.20, 131.66, 130.96, 130.03, 128.81, 127.26, 125.38, 123.18, 120.70, 117.95, 115.00, 111.98, 109.02, 106.21, 103.57, 101.12, 98.82, 96.67, 94.64, 92.74],
+  "fz_hz": [11.35, 11.33, 11.30, 11.26, 11.21, 11.16, 11.10, 11.05, 11.04, 11.09, 11.24, 11.48, 11.75, 11.97, 12.13, 12.26, 12.34, 12.30, 12.11, 11.78, 11.35, 10.84, 10.26, 9.65, 9.04],
+  "q65": {"x": 21.07, "y": 22.43, "z": 2.59},
+  "q_power": {"x": 1.36, "y": 1.18, "z": 1.83}
+ },
+ "other_views": [
+  {"serial": "zelux-32943", "label": "close-up", "sees": "the droplet between the poles, z across and y up (0.791 um per pixel), through the front window; IR-blocking filter since 12-03"},
+  {"serial": "zelux-39311", "label": "trap from the side", "sees": "the four pole tips end-on (x and y); back in the panel since 12-10"},
+  {"serial": "ids-4103060615", "label": "nebulizer", "sees": "the nebulizer's face from the side"}
+ ],
+ "electronics": {
+  "LAS1064": "DG1022Z CH1 -> MOD IN (0.1 A/V on a 1.000 A dial)",
+  "LAS532": "same pump current as the IR",
+  "CHOP": "MC2000B on COM9; REF OUT on scope E",
+  "HWP1": "KDC101 27006288, PRM1-Z8 mount",
+  "TT1": "MDT693A on COM3; X, Y from DG822 DG8A253704064 CH1, CH2; Z from DG1022Z CH2",
+  "QPD1": "KPA101 69254645; scope A = sum, B, C = position",
+  "QPD2": "KPA101 69254669; scope F = sum, G, H = position (through the SRS amplifiers)",
+  "L1": "lens Z stage: Arduino Mega on COM4 (which lens it carries is not recorded)",
+  "CAM_IR": "zelux-35969", "CAM_G": "zelux-29559", "CAM_Q": "ids-4103060588"
+ }
+}
