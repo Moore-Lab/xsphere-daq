@@ -1,0 +1,14 @@
+{
+  "about": "Lucas's pages in the group (Moore Lab) Notion that tools/group_notion.py may read and write (Lucas 12/21). Each id is the last 32 hex characters of the page link (a full link also works); ids are not secret. Every read and write must lie under one of these roots. days_page_id is where copied lab-book days go: a page under a root, chosen with Lucas. The token is NOT here: it lives in ~/.config/notion/token.toml.",
+  "roots": [
+    {
+      "path": "SIMPLE/Xenon Microsphere Pages",
+      "id": "1a1c5d00acc280388856f2072a0044f1"
+    },
+    {
+      "path": "SIMPLE/Microsphere Pages",
+      "id": "ee8aa9526732414f9dc0cd8290dca4e7"
+    }
+  ],
+  "days_page_id": ""
+}
