@@ -341,3 +341,53 @@ def test_email_setup_writes_gmail_settings_and_sends_a_test(tmp_path):
                          to="me@example.com", overwrite=True, out=said.append,
                          sender=refuses)
     assert rc == 1 and any("app password" in s for s in said)
+
+
+def test_email_through_an_apps_script(tmp_path, monkeypatch):
+    sent, said = [], []
+    url = "https://script.google.com/macros/s/AKfyc-test/exec"
+    rc = notifymod.setup_google(str(tmp_path), url=url, to="me@example.com",
+                                out=said.append, sender=lambda c, m: sent.append((c, m)))
+    assert rc == 0
+    cfg = json.loads((tmp_path / "notify.json").read_text())
+    script = (tmp_path / "rig_mailer.gs").read_text()
+    assert cfg["apps_script_url"] == url and len(cfg["secret"]) >= 32
+    assert f"const SECRET = '{cfg['secret']}'" in script
+    st = notifymod.Mailer(str(tmp_path)).status()
+    assert st["configured"] and st["via"] == "apps_script"
+    assert sent[0][1]["To"] == "me@example.com"
+
+    # running it again keeps the secret of the script already pasted into Google
+    rc = notifymod.setup_google(str(tmp_path), url=url, to="me@example.com", overwrite=True,
+                                out=said.append, sender=lambda c, m: None)
+    assert json.loads((tmp_path / "notify.json").read_text())["secret"] == cfg["secret"]
+    # a URL that is not a web app's is refused
+    assert notifymod.setup_google(str(tmp_path), url="https://script.google.com/home",
+                                  to="me@example.com", overwrite=True, out=said.append) == 1
+
+    # the real sender: what it posts, and what it makes of Google's answers
+    posted, answers = [], iter([b'{"ok": true, "quota_left": 99}',
+                                b'{"ok": false, "why": "wrong secret"}',
+                                b"<html>sign in</html>"])
+
+    class Resp:
+        def __init__(self, raw): self.raw = raw
+        def read(self): return self.raw
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake_urlopen(req, timeout=None):
+        posted.append((req.full_url, json.loads(req.data)))
+        return Resp(next(answers))
+
+    import urllib.request
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    m = notifymod.Mailer(str(tmp_path))
+    assert m.send(["a@example.com", "b@example.com"], "subj", "body")["sent"]
+    assert posted[0][0] == url
+    assert posted[0][1] == {"secret": cfg["secret"], "to": ["a@example.com", "b@example.com"],
+                            "subject": "subj", "body": "body\n", "name": "xsphere rig"}
+    r = m.send(["a@example.com"], "s", "b")
+    assert not r["sent"] and "wrong secret" in r["why"]
+    r = m.send(["a@example.com"], "s", "b")
+    assert not r["sent"] and "/exec" in r["why"]

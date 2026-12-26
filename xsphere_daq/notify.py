@@ -39,6 +39,11 @@ from email.utils import formatdate, make_msgid
 from typing import Iterable, List, Optional
 
 REQUIRED = ("smtp_host", "from")
+# The other way to send (12-21: Google would not give the rig Gmail an app
+# password): a Google Apps Script web app in the rig account that mails what
+# the panel posts to it, if the shared secret matches. See APPS_SCRIPT.
+APPS_SCRIPT_REQUIRED = ("apps_script_url", "secret")
+APPS_SCRIPT_NAME = "xsphere rig"
 DEFAULT_EVERY_H = 12.0
 
 
@@ -63,13 +68,20 @@ class Mailer:
         cfg = self.config()
         if cfg.get("_error"):
             return {"configured": False, "why": cfg["_error"], "file": self.path}
-        missing = [k for k in REQUIRED if not cfg.get(k)]
+        if cfg.get("apps_script_url"):
+            missing = [k for k in APPS_SCRIPT_REQUIRED if not cfg.get(k)]
+        else:
+            missing = [k for k in REQUIRED if not cfg.get(k)]
         if missing:
             return {"configured": False, "file": self.path,
                     "why": ("email is not set up: " + ", ".join(missing) + " missing in "
                             + self.path) if cfg else
                            f"email is not set up: no {self.path}"}
-        return {"configured": True, "file": self.path, "from": cfg.get("from"),
+        if cfg.get("apps_script_url"):
+            return {"configured": True, "file": self.path, "via": "apps_script",
+                    "from": cfg.get("from") or APPS_SCRIPT_NAME,
+                    "host": "Google Apps Script", "every_hours": self.every_hours()}
+        return {"configured": True, "file": self.path, "via": "smtp", "from": cfg.get("from"),
                 "host": f"{cfg['smtp_host']}:{cfg.get('smtp_port', 587)}",
                 "every_hours": self.every_hours()}
 
@@ -93,7 +105,7 @@ class Mailer:
             return {"sent": False, "why": st["why"]}
         cfg = self.config()
         msg = EmailMessage()
-        msg["From"] = cfg["from"]
+        msg["From"] = cfg.get("from") or APPS_SCRIPT_NAME
         msg["To"] = ", ".join(to)
         msg["Subject"] = subject
         msg["Date"] = formatdate(localtime=True)
@@ -102,11 +114,44 @@ class Mailer:
         try:
             if self._sender is not None:
                 self._sender(cfg, msg)
+            elif cfg.get("apps_script_url"):
+                _apps_script_send(cfg, msg)
             else:
                 _smtp_send(cfg, msg)
             return {"sent": True, "to": to, "t": time.time()}
         except Exception as exc:                       # never sink the caller
             return {"sent": False, "why": f"{type(exc).__name__}: {exc}", "to": to}
+
+
+def _apps_script_send(cfg: dict, msg: EmailMessage) -> None:
+    """POST the message to the rig account's Apps Script web app (APPS_SCRIPT).
+
+    Google answers a web-app POST with a 302 to script.googleusercontent.com;
+    the script has already run by then, and following the redirect (urllib
+    turns it into a GET) fetches its JSON answer.
+    """
+    import urllib.request
+    name = cfg.get("from") or APPS_SCRIPT_NAME
+    if "<" in name:                                  # "xsphere rig <x@y>" -> "xsphere rig"
+        name = name.split("<")[0].strip() or APPS_SCRIPT_NAME
+    data = json.dumps({"secret": cfg["secret"],
+                       "to": [t.strip() for t in str(msg["To"]).split(",") if t.strip()],
+                       "subject": str(msg["Subject"]), "body": msg.get_content(),
+                       "name": name}).encode("utf-8")
+    req = urllib.request.Request(cfg["apps_script_url"], data=data, method="POST",
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=float(cfg.get("timeout_s", 30))) as resp:
+        raw = resp.read().decode("utf-8", "replace")
+    try:
+        ans = json.loads(raw)
+    except ValueError:
+        # An HTML page instead of JSON: usually the deployment is not "Anyone"
+        # or the URL is the editor's, not the /exec one.
+        raise RuntimeError("the Apps Script did not answer with JSON (is it deployed as a "
+                           "web app with access 'Anyone', and is the URL the one ending "
+                           "in /exec?)")
+    if not ans.get("ok"):
+        raise RuntimeError(f"the Apps Script refused: {ans.get('why') or ans}")
 
 
 def _smtp_send(cfg: dict, msg: EmailMessage) -> None:
@@ -295,6 +340,115 @@ def setup(folder: Optional[str] = None, address: Optional[str] = None,
     return 1
 
 
+APPS_SCRIPT = """// xsphere rig mailer (xsphere_daq/notify.py). The DAQ panel posts
+// {secret, to, subject, body, name}; this sends it from the account that owns
+// the script. Deploy > New deployment > Web app, Execute as: Me,
+// Who has access: Anyone. The secret is what keeps others from using it.
+const SECRET = '__SECRET__';
+
+function doPost(e) {
+  let d;
+  try { d = JSON.parse(e.postData.contents); }
+  catch (err) { return out_({ok: false, why: 'not JSON'}); }
+  if (d.secret !== SECRET) return out_({ok: false, why: 'wrong secret'});
+  const to = [].concat(d.to || []).map(String).filter(String).join(',');
+  if (!to) return out_({ok: false, why: 'no one to send to'});
+  MailApp.sendEmail({to: to, subject: String(d.subject || 'xsphere rig'),
+                     body: String(d.body || ''), name: String(d.name || 'xsphere rig')});
+  return out_({ok: true, quota_left: MailApp.getRemainingDailyQuota()});
+}
+
+function doGet() { return out_({ok: true, alive: true}); }
+
+function out_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o))
+      .setMimeType(ContentService.MimeType.JSON);
+}
+"""
+
+APPS_SCRIPT_STEPS = """\
+1. Open {script_file} (Notepad has it open if it could) and copy all of it.
+2. In a browser signed in to the rig's Google account, go to
+   https://script.google.com and press "New project".
+3. Select everything in the editor, paste over it, and save (Ctrl+S).
+4. Deploy > New deployment > the gear > Web app.
+   Execute as: Me.  Who has access: Anyone.  Press Deploy.
+5. Google asks to authorize: pick the rig account. If it says
+   "Google hasn't verified this app": Advanced > Go to ... (unsafe) > Allow.
+   (It is your own script; it can only send mail as the rig account.)
+6. Copy the "Web app" URL (it ends in /exec) and paste it below.
+"""
+
+
+def setup_google(folder: Optional[str] = None, url: Optional[str] = None,
+                 to: Optional[str] = None, panel_url: Optional[str] = None,
+                 overwrite: Optional[bool] = None, ask=input, out=print, sender=None,
+                 open_file=None) -> int:
+    """Set up the Apps Script sender: no app password, no 2-step verification.
+
+    Writes the script (with a fresh secret) next to notify.json, walks the
+    person through pasting and deploying it, then writes notify.json and sends
+    a test. Returns 0 when the test went out.
+    """
+    import secrets
+    folder = folder or _default_folder()
+    path = os.path.join(folder, "notify.json")
+    if os.path.exists(path) and not overwrite:
+        if overwrite is False or ask(f"{path} exists. Replace it? [y/N] ").strip().lower() \
+                not in ("y", "yes"):
+            out("Left it as it was.")
+            return 1
+    os.makedirs(folder, exist_ok=True)
+    script_file = os.path.join(folder, "rig_mailer.gs")
+    secret = None
+    if os.path.exists(script_file):               # keep the secret of a script already pasted
+        import re
+        m = re.search(r"const SECRET = '([0-9a-f]{32,})'", open(script_file, encoding="utf-8").read())
+        secret = m.group(1) if m else None
+    secret = secret or secrets.token_hex(24)
+    with open(script_file, "w", encoding="utf-8") as fh:
+        fh.write(APPS_SCRIPT.replace("__SECRET__", secret))
+    if url is None:
+        if open_file is None and os.name == "nt":
+            open_file = lambda f: __import__("subprocess").Popen(["notepad.exe", f])
+        if open_file:
+            try:
+                open_file(script_file)
+            except Exception:
+                pass
+        out(APPS_SCRIPT_STEPS.format(script_file=script_file))
+        url = ask("Web app URL: ")
+    url = (url or "").strip()
+    if not url.startswith("https://script.google.com/") or not url.rstrip("/").endswith("/exec"):
+        out("That is not a web app URL: it starts with https://script.google.com/ and "
+            "ends in /exec. Nothing written; run this again (the script keeps its secret).")
+        return 1
+    to = (to or ask("Send the test email to: ")).strip()
+    if "@" not in to:
+        out("That is not an email address. Nothing written.")
+        return 1
+    cfg = {"apps_script_url": url, "secret": secret, "from": APPS_SCRIPT_NAME,
+           "panel_url": panel_url or DEFAULT_PANEL_URL, "every_hours": DEFAULT_EVERY_H}
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(cfg, fh, indent=2)
+    os.replace(tmp, path)
+    out(f"Wrote {path}.")
+    res = Mailer(folder, sender=sender).send(
+        [to], "xsphere rig: email is set up",
+        "This is a test from the xsphere DAQ panel.\n\n"
+        "The rig sends an email when the instrument is turned on or off, and a "
+        f"status update every {DEFAULT_EVERY_H:g} hours while it is on, to everyone "
+        f"signed in.\n\nInstrument page: {cfg['panel_url']}\n")
+    if res.get("sent"):
+        out(f"Test email sent to {to}. The panel uses it from now on; no restart needed.")
+        return 0
+    out(f"The test email did not go out: {res.get('why')}")
+    out(f"{path} was kept; fix the deployment and run "
+        f"`python -m xsphere_daq.notify test {to}`, or run this again.")
+    return 1
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="python -m xsphere_daq.notify",
@@ -305,12 +459,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     s.add_argument("--to", help="where the test goes (default: the rig address)")
     s.add_argument("--panel-url", help=f"link in the emails (default {DEFAULT_PANEL_URL})")
     s.add_argument("--folder", help="default ~/.xsphere (or XSPHERE_ACCOUNTS_DIR)")
+    g = sub.add_parser("setup-google",
+                       help="send through a Google Apps Script (no app password needed)")
+    g.add_argument("--to", help="where the test goes (asked if left out)")
+    g.add_argument("--panel-url", help=f"link in the emails (default {DEFAULT_PANEL_URL})")
+    g.add_argument("--folder", help="default ~/.xsphere (or XSPHERE_ACCOUNTS_DIR)")
     t = sub.add_parser("test", help="send a test with the notify.json that is there")
     t.add_argument("to")
     t.add_argument("--folder")
     a = ap.parse_args(argv)
     if a.cmd == "setup":
         return setup(a.folder, a.address, to=a.to, panel_url=a.panel_url)
+    if a.cmd == "setup-google":
+        return setup_google(a.folder, to=a.to, panel_url=a.panel_url)
     m = Mailer(a.folder or _default_folder())
     res = m.send([a.to], "xsphere rig: test", "A test from the xsphere DAQ panel.\n")
     print("sent" if res.get("sent") else f"not sent: {res.get('why')}")

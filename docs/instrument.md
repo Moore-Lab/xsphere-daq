@@ -77,6 +77,14 @@ The sender is an SMTP account someone sets up for the rig. It is not created by 
 
 It writes the file below and sends the test. `python -m xsphere_daq.notify test <address>` sends another test later.
 
+**Without an app password (Google Apps Script).** On 12-21 Google would not give the new rig account an app password. Gmail no longer takes a normal account password over SMTP, so the other way is a small script in the rig's own Google account that sends what the panel posts to it. Run `python -m xsphere_daq.notify setup-google`. It:
+
+- writes the script with a fresh random secret to `%USERPROFILE%\.xsphere\rig_mailer.gs` and opens it in Notepad;
+- walks you through pasting it at https://script.google.com and deploying it as a web app (Execute as: Me, Who has access: Anyone);
+- asks for the web app URL (it ends in `/exec`), writes `notify.json` as `{"apps_script_url", "secret", "from", "panel_url", "every_hours"}`, and sends a test.
+
+Only someone with the secret can make the script send. A consumer Google account can send to about 100 recipients a day this way, far more than two emails a day per person. Running the command again keeps the secret of a script already pasted.
+
 **By hand (any provider).** Put the account's details in `%USERPROFILE%\.xsphere\notify.json` on the DAQ PC. Never put them in the repo: the file holds a password.
 
 ```json
