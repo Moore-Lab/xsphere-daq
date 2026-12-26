@@ -47,6 +47,9 @@ API = PANEL + "/experiment/api"
 # The gas page's API (xsphere_daq/gasnet/web.py): mounted by the panel at /gasnet, or run on its
 # own (python -m xsphere_daq.gasnet serve --port 8020) with this pointed at it.
 GAS = os.environ.get("XSPHERE_GASNET_URL", PANEL + "/gasnet").rstrip("/")
+# The trap model's API (xsphere_daq/trapmodel/web.py): mounted by the panel at /trap, or run on its
+# own (python -m xsphere_daq.trapmodel serve --port 8022) with this pointed at it.
+TRAP = os.environ.get("XSPHERE_TRAP_URL", PANEL + "/trap").rstrip("/")
 TIMEOUT = float(os.environ.get("XSPHERE_MCP_TIMEOUT", "30"))
 VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
@@ -170,6 +173,24 @@ operator turns) and whenever someone asks "what happens if":
 The model is not the rig: its tag-to-register map is inferred and the hand
 valves are assumptions. Say so when your answer depends on them. Never open, or
 suggest opening, a DON'T OPEN valve.
+
+THE TRAP HAS A MODEL TOO (1,940 dipoles fitted to the field simulation of the
+xenon runs): a drop sits where |B|^2 averaged over its volume, plus gravity, is
+lowest. x is across the slot, y up, z along it; the slot leans 2.49 deg, so a
+free drop slides along z until the weakening field stops it, and bigger drops
+rest further along (65 um: z ~49 um; 130 um: z ~240 um). f_x and f_y (~120-130
+Hz) fall with size; f_z (~11 Hz) is weak, a gutter closed only where the upper
+tips end. The trap is ~36 um of height deep for small drops, ~25 um at 65 um,
+~5 um at 130 um, and holds nothing above ~168 um.
+- trap_predict: one drop size (optionally held at its measured z, as the laser
+  does): rest place, frequencies, depth. Use it to say what a drop of the size
+  you see should ring at, or how far a push can move it before it leaves.
+- trap_size: the diameter that fits measured frequencies (give z if known). One
+  frequency fixes it only to ~4-15 um (f_z best for small drops; f_x, f_y hardly
+  change below ~80 um): the camera's size is better. Use it as a cross-check.
+Predictions are f_trap; raw spectra in the ~1 bar vapour read ~1 % lower. Xenon
+geometry only (krypton runs differ by a few %), and the trap shifts by ~1-2 Hz
+between cool-downs: a mismatch of a few % is the model, not the drop.
 
 Physics anchors (order of magnitude, xenon near 165 K and 1 bar):
 - rig_status gives the dew point T_sat(P) and each wall's superheat
@@ -918,7 +939,8 @@ def t_gas_state(args):
     L.append("\nSENSORS (live)")
     for r, t in sorted(tags.items()):
         if t.get("kind") == "gauge":
-            L.append(f"  {r}: {_p(t.get('value'))} ({t.get('register')}, {t.get('freshness')})")
+            L.append(f"  {r}: {_p(t.get('value'))} ({t.get('register')}, {t.get('freshness')})"
+                     + (f": {t['text']}" if t.get("text") else ""))
         elif t.get("kind") == "thermometer":
             L.append(f"  {r}: {t.get('value')} K, {t.get('where')} ({t.get('register')})")
         elif t.get("kind") == "level":
@@ -943,7 +965,10 @@ def t_gas_state(args):
         if z["res"] or z["gas_mmol"] < 0.05:
             continue
         zs = (g.get("zones") or {}).get(z["label"], {})
-        how = {"register": f"from {zs.get('by')}", "hand": "as set by hand",
+        how = {"register": f"from {zs.get('by')}"
+                           + (f" through {', '.join(zs['via'])}" if zs.get("via") else "")
+                           + (f": {zs['why']}" if zs.get("why") else ""),
+               "hand": "as set by hand",
                "assumed": "nobody knows: assumed"}.get(zs.get("source"), "")
         line = f"  {z['label']}: {_p(z['P'])}, {z['gas_mmol']:.1f} mmol ({how})"
         if z["cond_mmol"] > 0.05:
@@ -1073,6 +1098,78 @@ def t_gas_netlist(args):
     return [_text("\n".join(L))]
 
 
+# ------------------------------------------------------------------ trap model --
+def _trap(method: str, path: str, body=None, timeout: float = TIMEOUT):
+    url = TRAP + "/api/" + path
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers={"Accept": "application/json",
+                                          **({"Content-Type": "application/json"} if data else {})})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8") or "null")
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = json.loads(exc.read().decode("utf-8")).get("detail")
+        except Exception:
+            detail = exc.reason
+        if exc.code == 404:
+            raise ToolError(f"the trap model at {TRAP} has no api/{path.split('?')[0]}: the panel "
+                            f"predates it and needs a restart (or run python -m xsphere_daq.trapmodel "
+                            f"serve --port 8022 and set XSPHERE_TRAP_URL)")
+        raise ToolError(f"trap model: HTTP {exc.code}: {detail}")
+    except urllib.error.URLError as exc:
+        raise ToolError(f"cannot reach the trap model at {TRAP} ({exc.reason})")
+
+
+def _trap_rest_text(r: dict) -> str:
+    return (f"rests at x {r['x']:+.1f}, y {r['y']:+.1f}, z {r['z']:+.1f} um; f_x {r['fx']:.2f}, "
+            f"f_y {r['fy']:.2f}, f_z {r['fz']:.2f} Hz; |B| over the drop {r['B']:.3f} T")
+
+
+def t_trap_predict(args):
+    q = {"d": float(args["diameter_um"])}
+    if args.get("z_um") is not None:
+        q["z"] = float(args["z_um"])
+    if args.get("lean_deg") is not None:
+        q["lean"] = float(args["lean_deg"])
+    if args.get("model_size"):
+        q["measured"] = "false"
+    p = _trap("GET", "predict?" + urllib.parse.urlencode(q))
+    held = f"held at z {q['z']:.0f} um (a push along the slot, as the laser gives)" if "z" in q else "free (no laser)"
+    L = [f"Trap model, xenon drop of {q['d']:.1f} um ({'model size' if args.get('model_size') else 'camera size; model size ' + format(p['model_D_um'], '.1f') + ' um'}), "
+         f"{held}, slot leaning {p['lean_deg']:.2f} deg:"]
+    if p.get("held"):
+        L.append("  " + _trap_rest_text(p["rest"]))
+        if p.get("depth_um_of_height") is not None:
+            d = p["depth_um_of_height"]
+            L.append(f"  depth {d:.1f} um of height ({d * 9.80665:.0f} uJ/kg): the least lift that takes it out, "
+                     f"over a pass ~700 um along +z; 0 = not held")
+    else:
+        L.append("  " + (p.get("why") or "not held"))
+    L.append("  (f_trap: raw spectra in the vapour read ~1 % lower. Model fitted to the xenon runs of 28 Nov-15 Dec.)")
+    return [_text("\n".join(L))]
+
+
+def t_trap_size(args):
+    body = {k: float(args[k]) for k in ("fx", "fy", "fz") if args.get(k)}
+    if args.get("z_um") is not None:
+        body["z"] = float(args["z_um"])
+    if not any(k in body for k in ("fx", "fy", "fz")):
+        raise ToolError("give at least one of fx, fy, fz (Hz)")
+    s = _trap("POST", "size", body, timeout=max(TIMEOUT, 60))
+    if not s.get("found"):
+        return [_text("Trap model: " + (s.get("why") or "no size fits"))]
+    lo, hi = s["d_range_um"]
+    return [_text(f"Trap model: diameter {s['d_um']:.1f} um (camera size; {lo:.0f}-{hi:.0f} within the errors, "
+                  f"chi2 {s['chi2']:.2f}) from {', '.join(s['used'])}"
+                  + (f", held at z {body['z']:.0f} um" if "z" in body else ", as a free drop")
+                  + ".\n  There it " + _trap_rest_text(s["rest"])
+                  + "\n  (the model's mean offset against the data, +0.7 / +0.8 / +2.6 %, was taken out; errors "
+                  "are its scatter, 0.5 / 0.5 / 2.5 %. One frequency gives the camera size to ~4-15 um rms. "
+                  "Give f_trap, not raw f0.)")]
+
+
 def t_system_model(args):
     q = f"?section={urllib.parse.quote(str(args['section']))}" if args.get("section") else ""
     code, r = _req("GET", "/system-model" + q, raw=True)
@@ -1186,6 +1283,28 @@ TOOLS = {
             "actions": _GAS_ACTIONS,
             "horizon_min": {"type": "number", "description": "how long to run (default 30, max 2880)"},
             "expect": _GAS_EXPECT}}),
+    "trap_predict": (
+        t_trap_predict, "The magnetic trap's model (1,940 dipoles fitted to the field simulation of "
+        "the xenon runs): for a xenon drop of a given diameter, where it rests (x across the slot, "
+        "y up, z along it), its three frequencies f_x, f_y, f_z, |B| over it and, for a free drop, "
+        "the depth of the trap (the least lift that takes it out). Give z_um to hold it at a "
+        "measured place along the slot, as the laser does. Pure calculation: nothing is sent to "
+        "the rig.",
+        {"type": "object", "properties": {
+            "diameter_um": {"type": "number", "description": "drop diameter, um (camera size unless model_size)"},
+            "z_um": {"type": "number", "description": "measured place along the slot, um (omit: free drop)"},
+            "lean_deg": {"type": "number", "description": "slot lean, deg (default 2.49, as measured)"},
+            "model_size": {"type": "boolean", "description": "diameter is the model's, not a camera size"}},
+         "required": ["diameter_um"]}),
+    "trap_size": (
+        t_trap_size, "The drop diameter that fits measured trap frequencies (any of fx, fy, fz in Hz, "
+        "f_trap), from the trap model, as a free drop or held at a measured z, with the range the "
+        "model's own scatter against the data allows (against 415 spectra one frequency gives the "
+        "camera size to ~4-15 um rms). A cross-check of the camera, not a substitute. About 5 s. "
+        "Pure calculation: nothing is sent to the rig.",
+        {"type": "object", "properties": {
+            "fx": {"type": "number"}, "fy": {"type": "number"}, "fz": {"type": "number"},
+            "z_um": {"type": "number", "description": "measured place along the slot, um (omit: free drop)"}}}),
     "rig_status": (t_rig_status, "Call first. READINESS to nebulize (with reasons), "
                    "implausible readings, vapour saturation (whether liquid is possible; dew "
                    "point, per-wall superheat), gradients, LN2, nebulizer, cameras, whether AI "

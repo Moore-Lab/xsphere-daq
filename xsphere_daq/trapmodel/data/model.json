@@ -1,0 +1,52 @@
+{
+ "what": "Dipole model of the xsphere magnetic trap, xenon runs 28 Nov - 15 Dec 2026: 1,940 point dipoles in the four iron tips, moments fitted (20 Dec) to the field simulation of 17 Dec (runs/trapfield_20261217, long map z -700..+1300 um). Agrees with it to 0.1 % in x and y, 0.3 % in z, 0.1 um in depth.",
+ "units": "um, T, Hz; x across the slot (front = -x), y up, z along the slot",
+ "K_fit": 0.0017884383624990406,
+ "lean_deg": 2.49,
+ "size_correction": {
+  "Dsc": -0.006442168120720967,
+  "dD": -0.6003585866970207,
+  "zsc": -0.006486271564521348,
+  "dz": 0.7958235870995176,
+  "note": "model D = d (1 + Dsc) + dD, model z = z (1 + zsc) + dz, for camera sizes and strip places"
+ },
+ "lab_place_poly": [
+  -0.002070720394466557,
+  0.31907143890704226,
+  -10.78474644249821,
+  131.97229117374167
+ ],
+ "lab_place_note": "z (um) where the lab drops of diameter d sit with the laser on: polyval(poly, d/2)",
+ "f_trap_note": "predictions are f_trap; raw spectra (f0) in ~1.08 bar xenon vapour read 0.5-4 % lower (mean 1.1 %), see f0_d_z_y.csv",
+ "data_range": {
+  "d_um": [
+   35.1,
+   130.4
+  ],
+  "z_um": [
+   11,
+   213
+  ],
+  "spectra": 415
+ },
+ "against_data": "at the lab places, 5 um bins: field simulation +0.8/+0.8/+2.4 %, this dipole model +0.7/+0.8/+2.6 % (measured/model - 1, x/y/z)",
+ "limits": "xenon only (krypton runs had the bottom gap ~7 um narrower); trap shifts between cool-downs (5 Dec warm-up: y +1.4-1.9 Hz); depth table from the field simulation, lean 2.3/2.49/3.0 deg",
+ "sources": [
+  "runs/dipoletrap_20261220/longfit_E.npz",
+  "runs/trapfield_20261217/run1220/free_base_field.csv",
+  "runs/trapfield_20261217/run1220/depth_base_field.csv",
+  "runs/trapfield_20261217/handover/inputs.json"
+ ],
+ "data_offset": {
+  "fx": 0.0072,
+  "fy": 0.0082,
+  "fz": 0.0256,
+  "note": "measured f_trap / model - 1, mean over the 5 um bins at the lab places (this dipole model; scatter 0.3, 0.4, 2.2 % after removing the mean). size_from_freqs divides measured frequencies by (1 + offset) before fitting"
+ },
+ "size_sigma": {
+  "fx": 0.005,
+  "fy": 0.005,
+  "fz": 0.025,
+  "note": "errors used by size_from_freqs: the model's scatter against the data, not the spectra's own errors"
+ }
+}

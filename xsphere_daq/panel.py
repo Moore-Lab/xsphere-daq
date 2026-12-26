@@ -66,6 +66,12 @@ single process (one uvicorn, one browser window):
                  setpoints, and a Demo of the model on its own clock. Its
                  setpoint and XV3 controls post to /slow/api/set (signed-in
                  people only); the app itself writes nothing to the rig
+    /trap        the magnetic trap's dipole model (xsphere_daq.trapmodel.web):
+                 for a xenon drop of a given size (free, or held at a measured
+                 place along the slot) its rest place, three frequencies and
+                 the depth of the trap; the size that fits measured
+                 frequencies. 1,940 dipoles fitted to the field simulation of
+                 17-20 Dec. Pure calculation: touches nothing on the rig
     /controls    who holds the experiment's controls (xsphere_daq.controls):
                  the AI, or the operator after pressing Controls in the shell's
                  header. While the operator holds them, the AI's writes to the
@@ -1256,6 +1262,28 @@ def _thermal_app(rig_of):
         return broken
 
 
+def _trap_app():
+    """The /trap app (xsphere_daq/trapmodel/web.py): the trap's dipole model. Never raises.
+
+    Pure calculation, nothing read from or written to the rig. It builds its
+    field map from the 1,940 dipoles on one thread in the background (2-3 s with
+    numba, about a minute without), so the first question may wait for that.
+    """
+    try:
+        from .trapmodel import web as trapweb
+        return trapweb.create_app()
+    except Exception as exc:                  # never sink the panel
+        from fastapi import FastAPI
+        from fastapi.responses import JSONResponse
+        broken = FastAPI(title="Trap model (not running)")
+        reason = f"the trap model could not start: {type(exc).__name__}: {exc}"
+
+        @broken.get("/{path:path}")
+        def _why(path: str):
+            return JSONResponse({"detail": reason}, status_code=503)
+        return broken
+
+
 def _tiptilt_connect(tt, xy_session) -> None:
     """Open the X/Y generator and the MDT693A. Never raises.
 
@@ -1670,6 +1698,8 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
                           person=_rga_person(gas_box))
     # The cryostat's thermal model on its CAD: reads the same registers.
     thermal_app = _thermal_app(lambda: _exp_state("rig"))
+    # The magnetic trap's dipole model: pure calculation, for people and the bench AI.
+    trap_app = _trap_app()
 
     # The controls lock (controls.py): one holder at a time, the AI or the
     # operator. The operator is whoever has the key (experiment.py) or the
@@ -1902,6 +1932,7 @@ def create_panel(sessions: dict, rigol: str = "auto", scope: str = "auto",
     app.mount("/controls", controls_app)
     app.mount("/gasnet", gas_app)
     app.mount("/thermal", thermal_app)
+    app.mount("/trap", trap_app)
     app.mount("/rga", rga_app)
     # Every covered write passes the lock first; reads and streams go straight by.
     app.add_middleware(controlsmod.ControlsMiddleware, controls=controls)
