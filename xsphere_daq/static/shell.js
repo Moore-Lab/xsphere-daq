@@ -1359,6 +1359,22 @@ fetch(ROOT + "/rga/", { cache: "no-store" }).then(r => {
   paintRail();
 }).catch(() => {});
 
+// The laser table (xsphere_daq/optics/web.py, 2026-12-26): its netlist drawn with
+// the laser, waveplate, mirror and QPD readings on it against what the model
+// expects, and a Demo of the light and the push on a droplet. It never writes to
+// the rig. Last, so no learnt Alt+digit moves. The glyph is a lens. A panel
+// started before /optics existed drops the entry (as AWG noise).
+const opticsEntry = addEntry({ id: "optics", kind: "optics", group: "Subsystems",
+                               label: "Optics", url: ROOT + "/optics/", icon: "&#11054;" });
+fetch(ROOT + "/optics/api/presets", { cache: "no-store" }).then(r => {
+  if (r.status !== 404) return;
+  if (activeId === "optics") activate("home");
+  opticsEntry.el.remove();
+  opticsEntry.pane.remove();
+  entries.delete("optics");
+  paintRail();
+}).catch(() => {});
+
 window.addEventListener("hashchange", () => {
   const id = location.hash.slice(1);
   if (!id || id === activeId) return;

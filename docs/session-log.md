@@ -13731,8 +13731,37 @@ tapped and there are through holes on the clamps now").
 - `group_notion.py`: whole pages (`page`, with callouts, equations, files, tables, sub-page notes), links pointed at the copies (`group_notion_map.json`), days kept in date order, every copy read back and compared with its source, overlapping requests. Self-test passes; all 40 days and 12 pages rehearsed offline with 0 lines lost.
 - Copied and read back with 0 differences: the page "AI Experimenter" with 10/25, and the Mie-resonance page (under Analysis Walkthrough). The rest waits for Lucas to look at these and to decide about 243 pictures with no local file. List: docs/ai-handoff/scribe/open-items.md, 12/26. Nothing committed.
 
+## 2026-12-26 00:38 Optics page: the laser table's netlist, a model of the light, a tab
+
+- Lucas: "similar to the thermal and flow simulation and P&ID I want something like that for the optics ... And make a tab also".
+- New `xsphere_daq/optics/` and tab **Optics** (`/optics`), see `docs/optics.md`. Read states: laser, waveplate, mirror, chopper and both QPDs against what the settings gave on 4 Dec. Demo: settings, drives, scope traces, the droplet's motion.
+- Netlist `rig/xsphere-optics.osch`, 30 parts, in optics-suite's format (its `check`: no findings). None of optics-suite's netlists is this rig, so it was put together from this log and Notion. NOT checked on the bench: lens focal lengths, which lens is on the Z stage, chopper before or after the waveplate, tube lens, splitter ratios.
+- New from old data: IR and green against laser current (six z drives of 12-03/04); beam motion on the pick-off, X 0.0024 and Y 0.0046 of the sum per volt (12-05); IR radius about 50 um and push 0.83 of Mie theory in the 50 mW series, against 70 um and 0.55 in the 200 mW series before the 12-04 realignment.
+- Now on the rig (12-26 00:26): laser set to 1.3 A and enabled, but both QPD sums read 0.00 V, where the settings give 1.68 V (IR pick-off) and 0.19 V (green). The beam cameras see no beam. Cause not known; the panel cannot read whether the laser itself is on.
+- Waveplate: not homed since its controller was switched on, its counter says 0; its logged moves add up to 75.0 deg.
+- Tests: `tests/test_optics.py` (46) plus the panel, thermal, trap and gas page tests pass. Tried in a browser on its own and in a simulated panel. The live panel shows the tab after its next restart (done, next entry).
+
+## 2026-12-26 01:08 Panel restarted for the Optics tab, Lucas's word ("Restart the panel")
+
+- Before: nothing recording, no drive on, Instrument OFF. 01:05:24 POST /shutdown; panel 23204 exited in 16 s; closed its launcher (cmd 26200, by PID); `explorer.exe launch_daq.bat`; the new panel 29376 answered at 01:06:29. `/optics` is live.
+- Back as before: all six cameras (rates, crops, gains; exposures the same, 39311 5.02 ms for 5.08), both DG822, scope, chopper, tip-tilt 32/32/32 V, lens, waveplate, both K-Cubes, AI holds the controls.
+- Not as before: the laser card is disabled at 1.0 A (it was enabled at 1.3 A by the operator). Lucas enables it.
+- The RGA200 is connected again; it had lost COM10 about 2.6 days earlier.
+- At 1.0 A the IR pick-off reads 0.001 V where 0.50 V is expected: still no light seen.
+
 ## 2026-12-26 02:34 Scribe: everything missing is now in Moore Lab's Notion ("Yes, copy all", Lucas)
 
 - Copied from his Space to Moore Lab's Xenon Microsphere Pages: the lab book's 40 days (10/25-12/10) and Data page, ten Analysis pages with both paper drafts, AI Design with its Parts table, his 2026 notebook, Water Trapping. Every page read back: 0 text differences, and every live picture (about 1,280) matches its file.
 - Pictures: 557 originals fetched from his Space (`runs/labbook_20261101/notion_originals_1226/`). 38 files here were not the drawing on his page, so the page's own went over.
 - `group_notion.py`: sub-pages and databases made at their place, pictures matched by reference (`refs.json`), full-size pictures (was: under 500 kB), files to 20 MB, a fix for blocks put in before others. New `notion_originals.py` collects the downloads. Self-test passes. Nothing committed.
+
+## 2026-12-26 17:33 Optics page rebuilt on optics-suite, now a submodule (Lucas)
+
+- Lucas: "I want the optics-suite to be the core program used and developed. Then, we can import it as a git module and use those resources, tailored for our purposes. If you have developed passed the optics-suite then we need to reconcile them."
+- Before: the page used only its file format; it had its own reader, light walk, Mie code and drawing.
+- optics-suite is a submodule (`optics-suite/`, main 7a17b55). New there: the power budget (`opticnet sim`), the physics of a sphere in a beam, the interactive drawing (`render --format html`), symbols for chopper and filter, the camera's from his cpt_2color project. 854 tests pass, 52 new; his eight committed drawings come out byte-identical.
+- `xsphere_daq/optics/` keeps the rig: netlist, calibration, live readings, page (`page/`). Gone from it: `netlist.py`, `mie.py`, `rig/lib/`.
+- Same answers: solve, traces and sweeps for all presets and four more droplet sizes are identical to the old model, except the IR upstream of the power cube, up to 5 % higher (optics-suite's typical cube loses light, the old model's did not). 42 optics tests and the page's panel tests pass; tried in a browser on port 8023 against the live readings.
+- The live panel still runs the first version until its next restart. **Delete `xsphere_daq/optics/static/` after that restart**, not before: the running panel serves its page from there.
+- For Lucas: `also=532` (two colours on one beam) is not in optics-suite's format document; the four fibre couplers in its `projects/cpt_trap` need `sim.eff_ab` / `sim.eff_ba` before that sheet gives powers. The repo is private, so a clone of xsphere-daq without access to it has no Optics page (it says why).
+- Committed and pushed at Lucas's word ("Push both"): optics-suite 7a17b55, then only the optics files here. The panel was not restarted.

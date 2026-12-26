@@ -28,3 +28,6 @@
 [submodule "xsphere-rigol-dg1022z"]
 	path = xsphere-rigol-dg1022z
 	url = https://github.com/Moore-Lab/xsphere-rigol-dg1022z.git
+[submodule "optics-suite"]
+	path = optics-suite
+	url = https://github.com/eldarro/optics-suite.git

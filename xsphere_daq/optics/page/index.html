@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optics</title>
+<link rel="stylesheet" href="bench/bench.css">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #111; --panel: #161616; --line: #262626; --text: #ddd; --text2: #9c9c9c; --text3: #777;
+    --ir: #e2523b; --green: #58dd84; --move: #6aaef0; --move2: #c79bf2;
+    --warn: #e9a250; --bad: #eb6263; --good: #0aac23;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px system-ui, sans-serif;
+         display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 8px 12px;
+           border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; margin: 0 4px 0 0; font-weight: 600; }
+  .grp { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  [hidden] { display: none !important; }
+  .note { color: var(--text2); font-size: 12px; line-height: 1.45; }
+  .dim { color: var(--text3); }
+  .warn { color: var(--warn); } .bad { color: var(--bad); }
+  select, input, button { font: inherit; color: var(--text); background: #1c1c1c; border: 1px solid #3a3a3a;
+                          border-radius: 4px; padding: 3px 8px; }
+  button { cursor: pointer; background: #262626; }
+  button:hover:not(:disabled) { background: #313131; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.tiny { padding: 0 6px; font-size: 12px; }
+  .pill { padding: 2px 10px; border-radius: 999px; border: 1px solid #444; font-weight: 600; }
+  .pill.read { background: #1d2f45; border-color: #2c5a8a; }
+  .pill.demo { background: #3a2a14; border-color: #8a5a1e; }
+  main { flex: 1; display: flex; min-height: 0; }
+  #drawing { flex: 1; position: relative; min-width: 0; overflow: hidden; background: #0d0d0d; }
+  #table { width: 100%; height: 100%; display: block; user-select: none; }
+  aside { width: min(450px, 40vw); flex: none; border-left: 1px solid var(--line); overflow-y: auto; overflow-x: hidden;
+          padding: 10px 12px 40px; }
+  aside h2 { font-size: 13px; margin: 14px 0 6px; font-weight: 600; }
+  aside h2:first-child { margin-top: 2px; }
+  aside h2 .sub { color: var(--text2); font-weight: 400; font-size: 12px; margin-left: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  td, th { padding: 3px 4px; border-top: 1px solid #222; vertical-align: top; text-align: left; font-weight: 400; }
+  th { color: var(--text2); border-top: none; }
+  td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr[data-ref] { cursor: pointer; } tr[data-ref]:hover td { background: #1d1d1d; }
+  .chk { border-left: 3px solid #444; background: #181818; padding: 5px 8px; margin: 5px 0; font-size: 12px; line-height: 1.45; }
+  .chk.warn { border-color: var(--warn); background: #221c12; color: var(--text); }
+  .chk.bad { border-color: var(--bad); background: #221515; color: var(--text); }
+  .chk.ok { border-color: var(--good); background: #142014; }
+  .chk[data-ref] { cursor: pointer; }
+  .box { border: 1px solid #2c2c2c; border-radius: 6px; padding: 8px 10px; margin: 6px 0; background: #141414; position: relative; }
+  .box h3 { margin: 0 24px 4px 0; font-size: 13px; }
+  .box .close { position: absolute; right: 6px; top: 6px; }
+  .box p { margin: 4px 0; font-size: 12px; line-height: 1.45; }
+  .box img { width: 100%; border-radius: 4px; background: #000; margin-top: 6px; display: block; }
+  .knob { display: grid; grid-template-columns: 9.6em 1fr 5.6em 2.4em; gap: 4px 8px; align-items: center; font-size: 12px; margin: 3px 0; }
+  .knob input[type=range] { width: 100%; padding: 0; accent-color: #6aaef0; }
+  .knob input[type=number] { width: 100%; padding: 2px 4px; }
+  .knob .wide { grid-column: 2 / 5; }
+  .err { color: var(--bad); font-size: 12px; min-height: 1.2em; }
+  details summary { cursor: pointer; color: var(--text2); font-size: 12px; margin: 8px 0 4px; }
+  ul.tight { margin: 4px 0; padding-left: 18px; font-size: 12px; line-height: 1.45; } ul.tight li { margin: 3px 0; }
+  #key { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: var(--text2); line-height: 1.6;
+         background: #0d0d0dcc; padding: 4px 8px; border-radius: 4px; pointer-events: none; }
+  #key i { display: inline-block; width: 22px; height: 0; border-top: 3px solid var(--c); vertical-align: middle; margin-right: 6px; }
+  #key i.dash { border-top-style: dashed; }
+  /* what bench.css leaves to this page */
+  #table .assumed .body { stroke-dasharray: 3 2.4; }
+  #table .inset { fill: #101010; stroke: #2b2b2b; }
+  #table .ititle { font-size: 12px; fill: var(--text2); }
+  #table .small { font-size: 11px; fill: var(--text2); }
+  @media (max-width: 800px) {
+    body { height: auto; } main { flex-direction: column; } #drawing { flex: none; height: 72vw; min-height: 300px; }
+    aside { width: 100%; border-left: none; border-top: 1px solid var(--line); overflow: visible; }
+    #key { position: static; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Optics</h1>
+  <select id="mode" aria-label="mode" title="Read states: what the instruments say, against the model. Demo: the model on its own, to try settings.">
+    <option value="read">Read states</option>
+    <option value="demo">Demo</option>
+  </select>
+  <span class="pill read" id="pill">READ</span>
+  <span class="grp" id="readbar"><span class="note" id="age"></span></span>
+  <span class="grp" id="demobar" hidden>
+    <select id="preset" aria-label="preset"></select>
+    <button id="fromrig" title="Fill the settings with what the rig reads now">Use the rig's settings</button>
+    <button id="play">Pause</button>
+    <label class="note">motion drawn <select id="mult"><option value="1">x1</option><option value="10">x10</option><option value="50">x50</option></select></label>
+  </span>
+</header>
+<main>
+  <div id="drawing">
+    <svg id="table" role="img" aria-label="The laser table: IR push beam and green readout"></svg>
+    <div id="key">
+      <div><i style="--c:var(--ir)"></i>IR, 1064 nm</div>
+      <div><i style="--c:var(--green)"></i>green, 532 nm (thicker = more power)</div>
+      <div id="keydash" hidden><i class="dash" style="--c:var(--text2)"></i>the settings give light, its QPD sees none</div>
+      <div><b class="warn">?</b> to check on the bench; dashed outline: assumed part</div>
+    </div>
+  </div>
+  <aside>
+    <div id="part"></div>
+    <section id="readside">
+      <h2>Checks</h2>
+      <div id="checks" class="note">Reading…</div>
+      <h2>Readings <span class="sub">against the 4 December alignment</span></h2>
+      <table id="readings"></table>
+      <h2>Other cameras</h2>
+      <table id="views"></table>
+    </section>
+    <section id="demoside" hidden>
+      <p class="note" id="ptext"></p>
+      <h2>Settings</h2>
+      <div id="knobs"></div>
+      <div class="err" id="err"></div>
+      <h2>What comes out <span class="sub" id="outsub"></span></h2>
+      <table id="results"></table>
+      <div id="charts"></div>
+    </section>
+    <details><summary id="asksum">To check on the bench</summary><ul class="tight" id="asks"></ul></details>
+    <details><summary>Where the numbers come from</summary><ul class="tight" id="sources"></ul></details>
+    <p class="note"><a href="api/netlist" target="_blank" rel="noopener" style="color:inherit">The netlist</a> (optics-suite format).
+      The droplet is held by the magnetic trap; the IR only pushes it and the green only images it.</p>
+  </aside>
+</main>
+<script type="module" src="page/rig.js"></script>
+</body>
+</html>
