@@ -8,7 +8,8 @@
     python -m xsphere_daq.gasnet serve [--port 8020] [--panel URL]  the gas page beside a running panel
 
 --rig picks a rig under gasnet/rigs (default R3-xenon); --netlist/--params load any netlist.
-A state file is a scenario's "initial" block on its own (see scenario.py).
+A state file is a scenario's "initial" block on its own (see flow-suite's sim/scenario.py).
+Another project's netlist: ``python -m flowsuite.cli.main sim`` in flow-suite.
 """
 
 from __future__ import annotations
@@ -17,9 +18,8 @@ import argparse
 import json
 import sys
 
-from . import load, load_rig
+from . import get_substance, load, load_rig
 from .scenario import apply, run_file
-from .substances import get_substance
 
 
 def _sim(a):

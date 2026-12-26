@@ -10,7 +10,19 @@ LN2 solenoids, flow controllers and pumps change; where it condenses; what every
 would read; and what each closed-off region would reach if it warmed to room temperature. It is meant to become
 the AI's working model of the gas handling, for planning and for checking a move before making it.
 
-It is pure standard library: it can move to the Pi or to the flow-suite repository as it is.
+**Where the code is.** Since 2026-12-26 the simulator itself is in [flow-suite](https://github.com/eldarro/flow-suite)
+(the submodule `flow-suite/`, package `flowsuite.sim`; its guide is `flow-suite/docs/SIMULATION.md`), so another
+project can use it. `xsphere_daq/gasnet/` keeps what is about this rig:
+
+| here | what |
+|---|---|
+| `rigs/R3-xenon/` | the netlist, the params (volumes, ratings, registers, this rig's rules for the AI), the demo presets |
+| `scenarios/`, `scenario.py` | runs on this rig, and the plot |
+| `live.py` | the live registers and hand-set states on the model, which gauge gives which volume, forecasts |
+| `actuate.py`, `web.py`, `static/` | the actuators for signed-in people, and the page |
+| `teach.py` | how the page learns each part's state, for the AI's tools |
+
+A change to the physics goes into flow-suite, with a test there; a change to this rig goes here.
 
 ## Quick start
 
@@ -20,7 +32,7 @@ python -m xsphere_daq.gasnet run xsphere_daq/gasnet/scenarios/02-cryopump-and-se
 python -m xsphere_daq.gasnet valves --state mystate.json
 python -m xsphere_daq.gasnet volumes --state mystate.json  # every volume by zone, S = sum V/T in mL/K
 python -m xsphere_daq.gasnet curve 77.3 140 161.4 165     # vapour pressure over condensed xenon
-python -m xsphere_daq.gasnet --netlist other.psch --params other.params.json show
+cd flow-suite && python -m flowsuite.cli.main sim explain designs/sim-demo/DEMO.ppro --gas xenon   # any other netlist
 ```
 
 ```python
@@ -57,7 +69,7 @@ booked to that volume. Close a valve and they are trapped there; warm the volume
 Evaporation and recondensation inside a zone are instant: a colder spot pulls everything to itself at once.
 - Liquid above the triple point (161.4 K); solid below it, at 2.2e-3 mbar at 77.3 K.
 - Nothing condenses above the critical point (289.7 K), so a warm bottle is gas at any pressure.
-- Curves: `substances.py` has xenon, krypton and argon. Xenon uses the same curves as `xecell.py`. Krypton at 77 K
+- Curves: flow-suite's `sim/substances.py` has xenon, krypton and argon. Xenon uses the same curves as `xecell.py`. Krypton at 77 K
   holds ~2.4 mbar, so an LN2-cooled bottle cannot pump it out.
 
 **4. LN2 sets the temperatures.**
@@ -123,9 +135,9 @@ Guessed: needle conductances, pump speeds, every LN2 number, and the volumes of 
 
 ## Scenarios
 
-A scenario is a starting state plus timed actions. The format is in `scenario.py`'s docstring: valves (with
+A scenario is a starting state plus timed actions. The format is in the docstring of flow-suite's `sim/scenario.py`: valves (with
 `others` for every valve not named), set, temperature, ln2, add_gas, pressure, settle, power_fail, note, report,
-and `expect` (a check). The five bundled ones all pass (`tests/test_gasnet.py` runs them):
+and `expect` (a check). The four bundled ones all pass (`tests/test_gasnet.py` runs them):
 
 | file | what it shows |
 |---|---|
@@ -133,7 +145,8 @@ and `expect` (a check). The five bundled ones all pass (`tests/test_gasnet.py` r
 | `02-cryopump-and-seal` | 143 mmol at film conditions, LN2 onto XB-1: the cube empties at once, the ballast drains through PV-2 with a ~9 min time constant. XB-1 sealed with 142.5 mmol and its flask dries after ~4 h: 3.41 bar, under BD-1 |
 | `03-ballast-1105-replay` | ~90 mmol cryopumped into the ballast and AV-1 shut: warm, 2.15 bar, and BD-3 (15 psig guessed) ruptures. 47.6 mmol is lost; after the let-in, air comes in through the needle |
 | `04-regulator-1206-replay` | The cell freezes to 140 K (136 mbar), and the regulator feeds its 86 mmol in below 230 mbar. The re-warm follows P_sat and BD-2 goes at 2.23 bar; the gauges then read the barometer |
-| `05-mfc-into-cold-bottle` | Small demo netlist (`rigs/demo-mfc`, parameters inline as `sim.*`). 50 sccm moves exactly 2.23 mmol/min into an LN2-cooled bottle at 2.2e-3 mbar. When the flask dries, the receiver jumps past the source and the MFC stops |
+
+A fifth, a mass-flow controller filling an LN2-cooled bottle, is flow-suite's own demo (`flow-suite/designs/sim-demo/`).
 
 ## What the R3 model says now (check these)
 

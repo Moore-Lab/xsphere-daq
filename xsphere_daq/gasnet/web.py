@@ -32,9 +32,9 @@ from typing import Callable, Dict, List, Optional
 from . import RIGS, actuate, rig_paths, teach
 from .live import (HandStates, LiveModel, apply_action, flatten, parse_hand, record,
                    run_forecast, _utc)
-from .model import (BurstDisk, ChamberBody, CooledBody, GasNet, MFC, Needle, Pump, Regulator,
-                    Valve, fmt_p)
-from .scenario import apply as apply_scenario
+from flowsuite.sim.model import (BurstDisk, ChamberBody, CooledBody, GasNet, MFC, Needle, Pump,
+                                 Regulator, Valve, fmt_p)
+from flowsuite.sim.scenario import apply as apply_scenario
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 

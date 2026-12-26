@@ -13765,3 +13765,13 @@ tapped and there are through holes on the clamps now").
 - The live panel still runs the first version until its next restart. **Delete `xsphere_daq/optics/static/` after that restart**, not before: the running panel serves its page from there.
 - For Lucas: `also=532` (two colours on one beam) is not in optics-suite's format document; the four fibre couplers in its `projects/cpt_trap` need `sim.eff_ab` / `sim.eff_ba` before that sheet gives powers. The repo is private, so a clone of xsphere-daq without access to it has no Optics page (it says why).
 - Committed and pushed at Lucas's word ("Push both"): optics-suite 7a17b55, then only the optics files here. The panel was not restarted.
+
+## 2026-12-26 17:25 The gas simulator is in flow-suite, and gasnet runs on it
+
+- Lucas: "Are you using the flow-suite (on github) for our work? If not, we should, and we should add our simulation work there. I would like to have the flow suite as something that can be reused for other projects, and then we use it and adapt it specifically for our work."
+- Before: only its netlist format was used; gasnet had its own reader and simulator.
+- flow-suite is now a submodule (`flow-suite/`, local branch `sim` on m0-walking-skeleton de79256). New there: `flowsuite/sim/` (the simulator, nothing about this rig in it), `flow sim`, `docs/SIMULATION.md`, `designs/sim-demo/`, 35 tests (697 pass in all).
+- `xsphere_daq/gasnet/` keeps the rig: netlist, params, scenarios, live registers, actuators, page. Gone from it: model.py, netlist.py, substances.py, the MFC demo.
+- Same answers: the five scenarios give identical numbers (89,482 values), and the live panel's gas page and the new one agree on the rig as it is, on a forecast and on all five demos. 55 gas tests pass.
+- Committed on Lucas's word: flow-suite 521158f (local branch `sim`), then this repo. NOT pushed; the panel still runs the old code until its next restart. flow-suite is private, so a clone of xsphere-daq by someone without access has no gas page (it says why).
+- The pushed flow-suite is older than the 12-20 hand-off (no `[thermal]`, no schema 2, no chamber/dewar/solenoid symbols), so a newer copy is probably on another computer. Until it is merged, `flow check` and `flow build` do not take our R3 netlist; the simulator does.

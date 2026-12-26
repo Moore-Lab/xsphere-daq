@@ -8,21 +8,33 @@
     print(sim.report())
 
 Command line: ``python -m xsphere_daq.gasnet --help``. The model: docs/gasnet.md.
-Pure standard library, so it can move to the Pi or the flow-suite repository as it is.
+
+The simulator itself is flow-suite's (the submodule at <repo>/flow-suite, ``flowsuite.sim``), which
+knows nothing about this rig. Here is what does: the R3 netlist and its numbers (``rigs/``), the
+scenarios, the live registers and hand states (``live``), the actuators (``actuate``), the page (``web``).
 """
 
 from __future__ import annotations
 
-import json
 import os
+import sys
 from typing import Optional
-
-from .model import GasNet, fmt_p
-from .netlist import Netlist
-from .substances import ARGON, KRYPTON, P_ATM, SCCM, T_LN2, XENON, get_substance
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RIGS = os.path.join(HERE, "rigs")
+
+_FLOW = os.path.join(os.path.dirname(os.path.dirname(HERE)), "flow-suite")
+if _FLOW not in sys.path:
+    sys.path.insert(0, _FLOW)
+try:
+    from flowsuite.errors import DiagnosticsError
+    from flowsuite.sim.load import load_netlist as _load_netlist, read_json
+    from flowsuite.sim.model import GasNet, fmt_p
+    from flowsuite.sim.substances import (ARGON, KRYPTON, P_ATM, SCCM, T_LN2, XENON,
+                                          get_substance)
+except ImportError as exc:
+    raise ImportError(f"the gas simulator is in the flow-suite submodule, and it did not import "
+                      f"({exc}). Run: git submodule update --init flow-suite") from exc
 
 
 def rig_paths(name: str = "R3-xenon"):
@@ -35,14 +47,19 @@ def rig_paths(name: str = "R3-xenon"):
     return net, (params if os.path.exists(params) else None)
 
 
+def load_netlist(path: str):
+    """A netlist file (.ppro, .psch or .json). A mistake in it is a ValueError that says where."""
+    try:
+        return _load_netlist(path)
+    except DiagnosticsError as exc:
+        raise ValueError(exc.bag.render()) from None
+
+
 def load(netlist: str, params: Optional[str] = None, gas: Optional[str] = None,
          room_k: Optional[float] = None) -> GasNet:
-    """A simulator from a netlist file (.psch or .json) and an optional params JSON."""
-    p = None
-    if params:
-        with open(params, encoding="utf-8") as f:
-            p = json.load(f)
-    return GasNet(Netlist.load(netlist), p, gas=gas, room_k=room_k)
+    """A simulator from a netlist file and an optional params JSON. Xenon unless told otherwise."""
+    p = read_json(params) if params else {}
+    return GasNet(load_netlist(netlist), p, gas=gas or p.get("gas") or "xenon", room_k=room_k)
 
 
 def load_rig(name: str = "R3-xenon", gas: Optional[str] = None,
@@ -51,5 +68,5 @@ def load_rig(name: str = "R3-xenon", gas: Optional[str] = None,
     return load(net, params, gas=gas, room_k=room_k)
 
 
-__all__ = ["GasNet", "Netlist", "load", "load_rig", "rig_paths", "fmt_p", "get_substance",
+__all__ = ["GasNet", "load", "load_netlist", "load_rig", "rig_paths", "fmt_p", "get_substance",
            "XENON", "KRYPTON", "ARGON", "P_ATM", "SCCM", "T_LN2"]

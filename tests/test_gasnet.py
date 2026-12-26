@@ -1,16 +1,12 @@
-"""The gas-network simulator (xsphere_daq/gasnet): netlist parsing, phase curves, and the four
-rules: open paths equalise at once, flow parts set the pace, zones sit on the coldest spot's
-phase boundary, LN2 levels set the temperatures."""
+"""flow-suite's gas simulator on this rig (xsphere_daq/gasnet): the R3 netlist, its numbers and its
+scenarios. The simulator's own tests are in flow-suite (tests/unit/test_sim_*.py)."""
 import glob
-import json
 import math
 import os
 
 import pytest
 
-from xsphere_daq.gasnet import (KRYPTON, SCCM, XENON, GasNet, Netlist, load, load_rig,
-                                rig_paths)
-from xsphere_daq.gasnet.model import PSI
+from xsphere_daq.gasnet import KRYPTON, XENON, GasNet, load, load_netlist, load_rig, rig_paths
 from xsphere_daq.gasnet.scenario import run_file
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,10 +22,10 @@ def _r3(**valves):
 # ------------------------------------------------------------------ netlist
 
 def test_r3_netlist_parses_and_splits_the_ln2_circuit():
-    net = Netlist.load(rig_paths()[0])
+    net = load_netlist(rig_paths()[0])
     assert len(net.components) == 86             # 79 + the outer vacuum (rev C)
     assert (len(net.pipes), len(net.signals), len(net.thermal)) == (75, 6, 6)
-    sim = GasNet(net)
+    sim = GasNet(net, gas="xenon")
     assert sim.ln2_refs == {"DW-1", "X-4", "SV-1", "SV-2", "SV-3", "JK-1", "JK-2", "CR-1"}
     assert {v: sim._ln2_path_valves(v) for v in sim.vessels} == \
         {"JK-1": {"SV-1"}, "JK-2": {"SV-2"}, "CR-1": {"SV-3"}}
@@ -48,32 +44,13 @@ def test_r3_netlist_parses_and_splits_the_ln2_circuit():
     assert sim.net.components["AI-3"].props.get("label") == "RGA"
 
 
-def test_psch_props_and_json_form():
-    net = Netlist.from_psch("""Version 1
-[components]
-  B1  gas_bottle  label="My bottle"  sim.volume=2.5
-  V1  manual_valve  sim.state=open
-  B2  gas_bottle
-[pipes]
-  B1.out -> V1.a   spec=VCR-4   # comment
-  V1.b   -> B2.out
-""")
-    assert net.components["B1"].props == {"label": "My bottle", "sim.volume": 2.5}
-    assert net.pipes[0].props == {"spec": "VCR-4"}
-    sim = GasNet(net)
-    assert sim.devices["V1"].open                     # sim.state=open
-    assert sim.zone("B1") is sim.zone("B2")
-    j = {"components": [{"ref": "A", "type": "gas_bottle", "props": {"sim.volume": "0.5"}},
-                        {"ref": "B", "type": "gas_bottle", "props": {}}],
-         "pipes": [{"a": {"ref": "A", "port": "out"}, "b": {"ref": "B", "port": "out"},
-                    "props": {}}]}
-    sim2 = GasNet(Netlist.from_json(j))
-    assert sum(e.V for e in sim2.elems if e.owner == "A") == pytest.approx(0.5)
-
-
-def test_unknown_ref_in_a_pipe_is_an_error():
-    with pytest.raises(ValueError):
-        Netlist.from_psch("[components]\n A tee\n[pipes]\n A.a -> B.b\n")
+def test_a_mistake_in_the_netlist_says_where(tmp_path):
+    text = open(rig_paths()[0], encoding="utf-8").read().replace("XV-9.b ", "XV-9b ", 1)
+    p = tmp_path / "bad.psch"
+    p.write_text(text, encoding="utf-8")
+    line = 1 + text[:text.index("XV-9b ")].count("\n")
+    with pytest.raises(ValueError, match=rf"bad\.psch:{line}:"):
+        load(str(p))
 
 
 # ------------------------------------------------------------------ phase data
@@ -173,19 +150,6 @@ def test_needle_valve_sets_the_rate():
     assert moved == pytest.approx(k * (1000 - p_cell0) * 1.0, rel=0.02)
     sim.run(20000, dt=5)
     assert sim.pressure("SC-1") == pytest.approx(sim.pressure("XB-2"), rel=1e-3)
-
-
-def test_mfc_moves_its_setpoint_into_a_cold_bottle():
-    sim = load(os.path.join(GASNET, "rigs", "demo-mfc", "demo-mfc.psch"))
-    sim.set_valves({"VA": "open", "VB": "open"}, others="closed")
-    sim.set_pressure("BA", 2000)
-    sim.set_ln2("JK", 1.0)
-    sim.set("MFC-1", 50)
-    sim.run(600)
-    assert sim.condensed()["BB"] == pytest.approx(50 * SCCM * 600, rel=1e-3)
-    assert sim.read("PB") == pytest.approx(XENON.psat(77.3), rel=1e-3)
-    with pytest.raises(ValueError):
-        sim.set("MFC-1", 500)                      # over its 100 sccm full scale
 
 
 def test_regulator_feeds_up_to_its_setpoint_only():

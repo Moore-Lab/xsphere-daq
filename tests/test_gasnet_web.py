@@ -18,9 +18,8 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from xsphere_daq.gasnet import RIGS
+from xsphere_daq.gasnet import RIGS, load_netlist
 from xsphere_daq.gasnet.live import HandStates, LiveModel, summarize
-from xsphere_daq.gasnet.netlist import Netlist
 from xsphere_daq.gasnet.web import create_app, load_layout
 
 STATIC = os.path.join(os.path.dirname(RIGS), "static")
@@ -246,7 +245,7 @@ def client(tmp_path):
 def test_layout_is_the_netlist_drawn(client):
     c, _ = client
     lay = c.get("/api/layout").json()
-    net = Netlist.load(os.path.join(RIGS, "R3-xenon", "R3-xenon.psch"))
+    net = load_netlist(os.path.join(RIGS, "R3-xenon", "R3-xenon.psch"))
     assert {x["ref"] for x in lay["components"]} == set(net.components)
     assert len(lay["routes"]) == len(net.pipes) + len(net.signals) + len(net.thermal)
     assert lay["kinds"]["VP-2"] == "pump" and "XV-7" in lay["hand_parts"]
@@ -258,8 +257,8 @@ def test_layout_is_the_netlist_drawn(client):
 
 def test_the_json_drawing_and_the_psch_netlist_agree():
     path = os.path.join(RIGS, "R3-xenon", "R3-xenon.json")
-    a = Netlist.load(path)
-    b = Netlist.load(os.path.join(RIGS, "R3-xenon", "R3-xenon.psch"))
+    a = load_netlist(path)
+    b = load_netlist(os.path.join(RIGS, "R3-xenon", "R3-xenon.psch"))
     assert set(a.components) == set(b.components)
     pipes = lambda n: {frozenset((L.a, L.b)) for L in n.pipes}      # noqa: E731
     assert pipes(a) == pipes(b)

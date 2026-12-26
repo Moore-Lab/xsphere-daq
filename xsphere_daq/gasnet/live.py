@@ -28,10 +28,10 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import rig_paths
-from .model import (BurstDisk, ChamberBody, GasNet, Needle, Pump, Regulator, Valve, _natkey,
-                    _truthy, fmt_p)
-from .netlist import Netlist
+from . import load_netlist, rig_paths            # first: it puts flow-suite on the path
+from flowsuite.sim.explain import check
+from flowsuite.sim.model import (BurstDisk, ChamberBody, GasNet, Needle, Pump, Regulator, Valve,
+                                 _natkey, _truthy, fmt_p)
 
 # The manometers (the Setras: positive-pressure gauges) bottom out around 1 mbar (Lucas 12-21):
 # below this a reading is offset, not pressure. A gauge's own floor_mbar overrides it.
@@ -214,11 +214,12 @@ class LiveModel:
         stamp = tuple(os.path.getmtime(p) for p in (self.netlist_path, self.params_path) if p)
         if stamp == self._stamp:
             return
-        self.net = Netlist.load(self.netlist_path)
+        self.net = load_netlist(self.netlist_path)
         self.params = {}
         if self.params_path:
             with open(self.params_path, encoding="utf-8") as f:
                 self.params = json.load(f)
+        self.params.setdefault("gas", "xenon")
         self._stamp = stamp
 
     def new_sim(self, room_k: Optional[float] = None) -> GasNet:
@@ -776,7 +777,7 @@ class LiveModel:
                  expect: Optional[dict] = None) -> dict:
         """Run the model forward from the live state with `actions` [{ref, value, t_s}] applied at
         their times (default 0). Returns the series, the events, the end state and every
-        assumption made; with `expect`, how those predictions fared (teach.check). Nothing is
+        assumption made; with `expect`, how those predictions fared (flowsuite.sim.explain.check). Nothing is
         sent to the rig."""
         sim, info = self.build()
         return run_forecast(sim, actions, horizon_s, points, dt, info, expect=expect)
@@ -921,7 +922,6 @@ def run_forecast(sim: GasNet, actions: List[dict], horizon_s: float = 1800.0, po
         acts.append((max(0.0, t), a["ref"], a.get("value")))
     acts.sort(key=lambda x: x[0])
     if expect:                       # a mistyped key fails now, not after the run
-        from .teach import check
         check(sim, [record(sim)], [], expect)
     chambers = _chamber_refs(sim)
     dt = float(dt or max(0.5, min(10.0, horizon_s / 1500.0)))
@@ -961,7 +961,6 @@ def run_forecast(sim: GasNet, actions: List[dict], horizon_s: float = 1800.0, po
     changes = summarize(rows)
     events = [{"t_s": t, "kind": k, "text": s} for t, k, s in sim.events]
     warm = sim.warm_check()
-    from .teach import check
     prediction = check(sim, rows, events, expect) if expect else None
     return {"horizon_s": horizon_s, "dt_s": dt, "actions": done, "series": rows,
             "prediction": prediction,

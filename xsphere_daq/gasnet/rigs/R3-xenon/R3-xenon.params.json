@@ -4,7 +4,7 @@
     "The netlist carries no volumes, ratings or flows; they are here, each with where it came from.",
     "'guess' means nobody has measured it: tune it against the rig. 'inferred' means read off the",
     "system model or the logs, not confirmed by the owner. Anything not listed uses the defaults in",
-    "model.py (python -m xsphere_daq.gasnet volumes lists which volumes are defaults)."
+    "flowsuite/sim/model.py (python -m xsphere_daq.gasnet volumes lists which volumes are defaults)."
   ],
   "gas": "xenon",
   "room_k": 296.0,
@@ -12,6 +12,14 @@
     "VCR-8": "Cross A (VCR-8)",
     "VCR-3": "Cross B (VCR-3)"
   },
+  "rules": [
+    "The PLC's automatic LN2 fills are not modelled: a solenoid stays as set. The dewar's LN2 comes from the scale under it (kg / 0.807 kg/L) while that has a current value.",
+    "Science chamber on the live model: the wall thermometers TI-n start pinned to their readings, and follow their heaters HTR-n once the cryostat's cooling changes.",
+    "Turbos here: the limit at speed is 1 mbar (Lucas 12-20). A backing pump with no register is taken as on while its turbo runs.",
+    "The outer vacuum (OVC-1) holds air, not xenon, and has no gas path to the xenon side.",
+    "Gauges (Lucas 12-21): on the live model each volume takes its pressure first by range, then by nearness. The Setras (manometers) read from ~1 mbar up and sit at their floor below it; the CCG (PI-3, PTR 90) reads below 1 mbar and tops out at ~1 mbar with xenon. So below 1 mbar the CCG gives every volume it sees, and above it each volume takes its nearest Setra: its own first, then through the fewest open needles. An open needle does not stop a gauge reading the other side. gas_state says which gauge gave each volume, and through what.",
+    "What the live model cannot read it assumes: hand valves shut, needles shut, disks intact, a volume no gauge sees empty. A person can set these on the gas page; gas_state lists every assumption. Check the ones your prediction depends on."
+  ],
   "components": {
     "XB-1": {"volume": 1.0, "why": "owner 10-26: the main bottle is 1 L (Swagelok 304L-HDF4-1000)"},
     "XB-2": {"volume": 1.0, "why": "owner 10-26: the ballast is 1 L"},

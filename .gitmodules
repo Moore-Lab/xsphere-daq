@@ -31,3 +31,6 @@
 [submodule "optics-suite"]
 	path = optics-suite
 	url = https://github.com/eldarro/optics-suite.git
+[submodule "flow-suite"]
+	path = flow-suite
+	url = https://github.com/eldarro/flow-suite.git
