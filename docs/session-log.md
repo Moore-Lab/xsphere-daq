@@ -39,6 +39,77 @@ Lucas: "yes, put it live and add 39311", and "I want six cameras, not five".
 - Not as before, for Lucas: the laser card is disabled at 1.0 A (it was enabled at 1.5 A), and the Zelux exposures are
   5 ms (they were 117 ms on 32943, 139 ms on 29559 and 54 ms on 35969). Instrument is OFF, as before.
 
+## 2026-12-21 18:03 — Panel restarted for the gauge rule, Lucas's word ("Restart it now")
+
+- Before: nothing recording (cameras, scope, acquire), no driver or fill loop running, every file under `xsphere_daq/`
+  parsed and imported. State saved in the scratchpad (`restart5/`).
+- 17:58:44 POST /shutdown; panel 30576 exited in about 60 s; closed its launcher (cmd 16696, by PID); 17:59:51
+  explorer.exe launch_daq.bat (new panel 21572). The 12-12 launcher window (cmd 19120) is still at "press any key", left.
+- Back: zelux 29559/35969 and both IDS at their rates (IDS restored 133.5 us / g33 and the 128,268,412,692 crop);
+  closeup Zelux 32943 still 0 fps, as before. RGA200 on COM10, DG822, DG1022Z, chopper, tip-tilt 32/32/32 V, lens,
+  waveplate, scope (at defaults, as before), /thermal, /trap, /gasnet all answer. Controls still the AI's, Instrument
+  still OFF, laser card disabled at 1.0 A (as before; for Lucas).
+- Live gas page: the ballast XB-2 now reads PI-3 (CCG, 8.3e-7 mbar) through PV-2, "PI-2 reads 0.6 mbar, at its floor
+  (~1 mbar)"; SC-1 PI-3; the main bottle XB-1 PI-1 (2288 mbar). Agent tool processes already running keep the old
+  gas_state wording (no "through PV-2" or reason) until their sessions restart; the gauge itself comes from the panel.
+
+## 2026-12-21 16:46 — Gas model: which gauge reads a volume (range, then nearness)
+
+Lucas: an open needle should not stop a gauge reading along that path, so with the valves between the CCG and the
+ballast open the CCG measures the ballast. The manometers bottom out around 1 mbar. When several gauges see one
+volume: first by range (a manometer above ~1 mbar, the CCG below), then by nearness (the ballast's Setra gives the
+ballast and the bottle's the bottle, even with every valve open). He confirmed PTR90 #1 is on the manifold side of
+XV-8, as drawn.
+
+**The change (`gasnet/live.py`):**
+- Volumes now take a pressure from gauges they see through open valves, stopped turbos AND open needles.
+- A gauge is used only in its range:
+  - a Setra at or above its floor (`floor_mbar`, default 1 mbar; PI-4 3 mbar, since Setra #4 reads 2.2 mbar at vacuum);
+  - the CCG below its ceiling.
+- Then nearness: the volume's own gauges, then through the fewest open needles, then the fewest parts away.
+- In one volume, a CCG in range beats a Setra.
+- With nothing in range, the nearest reading is used and said to be at its floor or ceiling.
+- Each volume's entry names the gauge (`by`), the needles it reads through (`via`) and why (`why`).
+
+**Where it shows:**
+- The gas page: the popover says "PI-3's live reading through PV-2: PI-2 reads 0.7 mbar, at its floor (~1 mbar)".
+- A Setra below its floor shows "< 1 mbar" on the drawing and "at its floor" in the table.
+- `gas_state` names the gauge, the needles and the reason for each volume, and gives each gauge's floor or ceiling text.
+- The AI's rules (`gas_netlist`) have a Gauges rule.
+- `xecell now`: below Setra #1's floor, the ballast line says "below ~1 mbar ... the CCG reads X".
+
+**Checked:**
+- Tests: the CCG reads the ballast through PV-2; above 1 mbar each volume keeps its own Setra; Cross A, with the CCG at
+  its ceiling, takes the nearest Setra; xecell's ballast line. 71 gas/xecell tests and the 95 AI-tool tests pass.
+- On a scratch copy of the page with the live registers and today's hand states:
+  - the ballast reads 1.2e-6 mbar from PI-3 through PV-2 (it read PI-2's 0.65 before);
+  - the cube's volume reads PI-3;
+  - the main bottle reads PI-1.
+- The panel runs the old code until a restart (not done).
+
+---
+
+## 2026-12-21 16:32 — Gas netlist rev E: the RGA sits between XV-8 and the turbo
+
+Lucas: "the analyzer between xv-8 and av-2 is the rga - but it should be xv-8 and vp-2."
+
+**The change (drawing only; nothing moved at the rig):**
+- In `R3-xenon.psch` and its JSON drawing the pump line now runs CF-2 (PI-3) -> XV-8 -> CF-3 (AI-3) -> CF-4 -> VP-2.
+- AI-3 has the label "RGA". XV-8 moved to (27,45), and CF-3 / AI-3 to x = 19.
+- `R3-xenon.params.json` has an AI-3 note: the SRS RGA200 at /rga, read by the panel, not the register matrix.
+- Updated: `docs/gasnet.md` (header, mapping table), `docs/system-model.md` (the rev E paragraph, the 4.1 diagram, 5.10).
+- A test pins the place: AI-3 shares the turbo's inlet line, PI-3 is on XV-8's manifold side.
+- The gas page reloads the netlist from disk, so it shows the change without a restart (checked in the browser).
+
+**A consequence for the RGA's interlock (not changed):**
+- The interlock reads `vac_ghs` (PTR90 #1, PI-3), which is on the manifold side of XV-8.
+- So it reads the RGA's own pressure only while XV-8 is open.
+- With XV-8 shut, it can refuse the filament while the RGA is at the turbo's vacuum (xenon on the manifold).
+- It can also allow the filament while the RGA is not pumped (the turbo stopped, or vented, behind a shut XV-8).
+- Asked Lucas. He confirmed (16:46) that PTR90 #1 is on the manifold side, as drawn.
+
+---
+
 ## 2026-12-21 14:11 — Panel restarted; the sign-in refusal no longer says "tare"
 
 At Lucas' word in chat, "Restart it now".
@@ -13406,3 +13477,250 @@ Lucas: "we should setup the email". He chose a Gmail account just for the rig, w
 - Panel: /thermal mounted (_thermal_app beside _gasnet_app), twin started/stopped with the lifespan, shell tab "Thermal" (Kelvin sign), panel docstring. Control = setpoints and XV3 through /slow/api/set, so the Instrument gate keeps it for signed-in people. Tested on a sim panel (:8057): Send armed then wrote pid_bottom_setpoint_expr 166.5. Standalone copy reading the live panel: `python -m xsphere_daq.thermal serve --port 8021`.
 - tests/test_thermal.py (18). docs/thermal.md; system-model 3 pointer. The live panel (:8000) has no /thermal until it restarts: not restarted (Lucas's word only). Nothing committed.
 
+## 2026-12-21 00:17 Panel restarted for the Thermal tab (Lucas's word)
+
+- Lucas: "Restart the panel". Before: nothing recording, scope not streaming, controls with the AI, Instrument OFF, no nebulizer/LN2 driver running (runs/trapfield_20261217/run1220/driver5.sh is a field calculation, left alone); xsphere_daq/ parsed and imported; launch_daq.bat unchanged since 11-04.
+- 00:16:56 POST /shutdown, panel 33556 exited in ~12 s, no respawn; closed its launcher (cmd 20884, by PID); 00:17:29 explorer.exe launch_daq.bat; /thermal answered 00:17:52. The 12-12 launcher window (cmd 19120) is still at "press any key", left.
+- Back: 5/5 cameras connected, IDS restored themselves (0588 133.5 us / g33; 0615 crop 128,268,412,692), PicoScope open, RGA200 on COM10, DG822 (output off), chopper stopped, slow control reading. Controls still the AI's; Instrument still OFF. Laser card came back disabled (MOD IN 0 V, 1.0 A): for Lucas.
+- **Closeup Zelux 32943 delivers no frames** (connected, 0 fps, acquisition errors, full frame instead of its 0,432,1304,420 crop). Its last archived frame is 12-20 03:00:21, the minute of the thermal session's taskkill hard kill; it stayed wedged through the 09:42 and 23:36 relaunches and this one. Needs a replug or power cycle at the rig.
+- The Thermal page is live at /thermal. Its model started from single RTD samples (RTD3 jitters ~0.8 K), so it began ~0.6 K off; live.py now starts it from the 60 s means (takes effect at the next panel start; Re-sync uses the running code until then). Standalone :8021 copy stopped.
+
+
+## 2026-12-21 00:22 Instrument email: a Google Apps Script sender (no app password)
+
+Lucas could not get an app password for the rig Gmail. He then asked me to use the account password; I declined, since I don't enter real account passwords, and Gmail no longer accepts them over SMTP anyway.
+
+- New sending path in `xsphere_daq/notify.py`. If `notify.json` has `apps_script_url` and `secret`, the panel POSTs `{secret, to, subject, body, name}` to a Google Apps Script web app in the rig account. That script sends the mail with MailApp.
+- Google answers with a 302, which urllib follows as a GET to fetch the JSON answer. An HTML answer means the deployment isn't "Anyone" or the URL isn't the `/exec` one, and the error says so.
+- `python -m xsphere_daq.notify setup-google` writes the script, with a fresh `secrets.token_hex(24)` secret, to `~/.xsphere/rig_mailer.gs`. It opens the script in Notepad, prints the paste-and-deploy steps, asks for the `/exec` URL and a test address, then writes `notify.json` and sends the test. Re-running keeps the secret of a script already pasted.
+- `Mailer.status()` now reports `via` (smtp or apps_script).
+- New test `test_email_through_an_apps_script`; tests/test_instrument.py 12 passed. docs/instrument.md updated.
+- The live panel (started 12-20 15:50) has the old notify.py. The setup command's own test email works, but the panel's On/Off and 12 h emails need a panel restart to send through the script.
+
+## 2026-12-21 00:40 Thermal page: tidier drawing
+
+- Lucas: "its great, but waay too messy": the top-left panel should fold, labels shorter ("HTR1:165.3K"), a click shrinks a label to a box on its spot and a second click brings it back; and tell the gas flow session to make theirs collapsible (relayed; it folded its key, commit 7a815cc).
+- thermal.html/js: View panel folds to one button (starts folded, remembered); labels NAME:value at 10.5 px, detail on hover, click to minimise / reopen, open all / minimise all, RTD5 starts minimised, labels near the right edge flip left. Static files only: live on the panel with a reload, no restart. Checked on :8000.
+- He also says the CAD is wrong and asked about a session to maintain it: asked him what is wrong (trap placement on -y is only the model's assumption).
+
+- 00:37: Lucas deployed the script and gave me the /exec URL. Checked from the rig without sending mail: a GET answers alive, a wrong secret is turned away, and the right secret with no recipient answers "no one to send to". So the deployment is "Anyone" and its secret matches `rig_mailer.gs`. Wrote `~/.xsphere/notify.json` (via apps_script). The live panel still reports "smtp_host missing": it runs the pre-Apps-Script notify.py and needs a restart before it can send.
+
+## 2026-12-21 01:00 Trap model for the bench agent: module only (stopped at the usage limit)
+
+Lucas asked whether the dipole model is light enough to run in the web app for the AI agent, then "Build it here".
+- New `xsphere_daq/trapmodel/` (uncommitted): the 1,940-dipole xenon model (data/dipoles_xenon.npz, 57 KB), depth and free-drop
+  tables from the 20 Dec field simulation, provenance in data/model.json. `TrapModel().predict(d, z=None)` gives rest place,
+  f_x/f_y/f_z, depth; `size_from_freqs(fx, fy, fz)` the diameter. Checked in the panel's anaconda Python: 65 um 119.6/128.5/11.1 Hz,
+  depth 24.7 um, as the field simulation; 65 um recovered from its frequencies (64-66 um).
+- Not done: the map build is 62 s in plain numpy (use numba, which the panel Python has, or ship the map, or build it in a
+  background thread at start); the /trap app in panel.py; agent tools trap_predict / trap_size and an INSTRUCTIONS paragraph in
+  agent_mcp.py; tests; docs. The thermal session was working in panel.py / agent_mcp.py tonight, so those edits wait. A panel
+  restart is needed to load it (Lucas's word).
+
+## 2026-12-21 01:08 Analysis: the in-focus pole-piece pictures going up to Dropbox
+
+- Lucas: "store it on the dropbox also" (D:\xsphere-data\camera\pole_pieces_in_focus, 579,341 files, 307 GB).
+- The hourly sync's current full pass began 18 Dec 17:20, before the folder existed. It is still on the bench job (~2 files/s), so it would reach this folder only days from now.
+- Started runs/demo_paper_20261215/focus_keep/upload_in_focus.py as a detached process (PID 33064, rclone PID 24856), 01:05. It runs rclone copy to the sync's own place (dropbox:Microspheres/Xenon/xsphere-data/camera/pole_pieces_in_focus), so the sync will skip these files later.
+- Same manners as the sync: copy only, 20 MiB/s cap, idle CPU and I/O priority. It stops while the panel records, while _sync\PAUSE exists, or while runs\xe_hold\driving.lock exists, and starts again afterwards. Added: --dropbox-batch-mode sync, 16 transfers.
+- Rate at the start: 7 files/s (~7 MB/s), no errors, so about a day for all. At the end it runs rclone check --size-only --one-way and writes the result to focus_keep\upload_status.json.
+- rclone's log: D:\xsphere-data\_sync\logs\pole_pieces_in_focus_upload.log (check: ..._check.log).
+- Dropbox: "rclone about" shows this account's own 2.5 GiB, not the shared folder's space. The shared folder already holds 342 GB of recordings, and the sync logs have no out-of-space error.
+- The sync's code and settings are unchanged. Nothing committed.
+
+## 2026-12-21 01:30 CAD session: 000Assembly for the thermal sims, and the as-built
+
+Lucas: "We need to maintain the CAD and you will be the session that does that. Presently, we are using 000Assembly. Let's take a look at that for our thermal sims."
+- Desktop\000Assembly.step (Fusion export 12-20 02:39) is geometrically identical to the 10-30 export in Desktop\CAD: 166 solids, same places and volumes. It has no trap, no nozzle clamp and no blank flange (5 viewports + the Xe tee).
+- The trap's own STEP stacks the upper and lower pole pairs along the post (and the field simulation's gravity runs along it), so the post stands vertically. Asked Lucas; he confirmed "Yes, bottom flange". The thermal model had it on the −y flange, post horizontal.
+- The blank's bolt holes (0/±60/±120/180° from the slot) against the cube's bottom bolts (±30/±90/±150°) allow only turns of 30 + 60k°; with the cameras on the side windows the slot runs left-right (y). Facing (C-channel open to +x or to the front) assumed +x, not confirmed.
+- New `xsphere_daq/cad/` (uncommitted): asbuilt.json (the changes from the export, each with who and when: trap-bottom-flange, nozzle-clamp, nozzle-braids), `build` (export + changes -> Desktop\CAD\asbuilt: parts/*.brep, parts.json with the thermal package's ids and spelling, placements.json, 000Assembly_asbuilt.step; ~1 min), `check` (gaps/overlaps of the cold parts, ~5 min), `diff` (two exports part by part). tests/test_cad.py 5 passed. docs/cad.md.
+- Export defects found (docs/cad.md): root 1.56 mm off the LN2 vessel's blank, tree plates 1.69 mm off the feedthrough flange, the bottom finger runs 0.8 cm³ into the tee's side-port fitting, two hanger spacers overlap 5.6 cm³, 7 strap placeholders per finger (system model: 14), the Xe tube a solid rod.
+- Picture: Desktop\CAD\asbuilt\asbuilt_trap_views.png (+ .pdf).
+
+## 2026-12-21 01:25 Trap model in the panel and for the bench AI (finished)
+
+Lucas: "finish the trap model build" (continues the 01:00 entry).
+- `xsphere_daq/trapmodel/`: the 1,940-dipole xenon model. Map built once per process, in the background on one thread,
+  numba kernel with nogil (2-3 s; numpy fallback ~1 min), in 20,000-point pieces; one shared model per process, so test
+  panels do not each build one. A 10 ms ticker on another thread kept running during the build (longest gap 21 ms).
+- `/trap` app (`web.py`): api/info, api/predict, api/size, api/curve and a small page. Pure calculation; `/trap/` is under
+  neither the controls lock nor the Instrument gate. Mounted in `panel.py` (`_trap_app`, never sinks the panel).
+- `agent_mcp.py`: tools `trap_predict` and `trap_size`, `XSPHERE_TRAP_URL`, and a paragraph in INSTRUCTIONS
+  (how the trap holds a drop, the numbers, the limits).
+- Size from frequencies, checked on real spectra: first it was off by ~22 um (a 0.8 % model offset on the flat part of
+  f_x, f_y). Now the model's mean offset against the data (+0.7/+0.8/+2.6 %) is taken out and the errors are its
+  scatter (0.5/0.5/2.5 %): one frequency gives the camera size to ~4-15 um rms, the camera size is inside the returned
+  range in 73-93 %. Documented as a cross-check, not a substitute for the camera.
+- Tests: tests/test_trapmodel.py 7 passed. All 23 test files that touch the panel or the agent: 323 passed; the 2 failures
+  were tests/test_thermal.py while the thermal session was editing its files (01:20-01:22); alone it passes (19).
+  An earlier run had a scope teardown test fail (3 s limit): every test panel was starting its own GIL-holding map build;
+  fixed by the shared model and nogil, and it passes now.
+- Checked end to end: `python -m xsphere_daq.trapmodel serve --port 8022` (launch config `trapmodel` added), the page
+  in the browser pane (predict, size fit, table), and both agent tools over HTTP. Stopped afterwards.
+- docs/trapmodel.md. Nothing committed. The live panel needs a restart to serve /trap (Lucas's word); the bench agent's
+  MCP server picks up the tools when its session restarts.
+
+## 2026-12-21 01:30 Thermal model: the trap on the bottom flange
+
+- The CAD maintenance session (started 12-21 on Lucas's word that the CAD is wrong) reports Lucas: the trap stands on the cube's BOTTOM flange; its CF blank replaces the bottom viewport. As-built in Desktop\CAD\asbuilt (docs/cad.md), trap matrix (x,y,z) -> (-y-120.2514, x-12.3366, z+384.4533).
+- Model (runs/thermal_20261220/model.py and xsphere_daq/thermal/model.py): trap_face "bot" (no bottom viewport or glass; blank takes the bottom finger's rim gap, radiates from its outer face); the -y viewport back. Refit (cache/fit_trap_bottom.py, same procedure as the 12-20 adoption): steady chi2 92 -> 74 (top 62 -> 52, bottom 26 -> 19), time series within 0.06 K of before, C_scale 1.31. Adopted in fit_steady.json and the package's params.json; previous kept as cache/fit_steady_trap_my_1220.json.
+- New numbers: trap 0.62 K (lower poles) / 0.55 K (upper) below RTD2, was ~0.2; lags 9 / 23 min to 63 % (7-57 min over the unknowns); DC gains within 0.02 K/W except the trap, which now follows HTR1 more (1.36 vs 1.12 K/W); heaters 30.6 W at a 130 K tree; FF xenon top 235 - 1.40 tree. REPORT.md, figures and trap_and_ln2.txt updated.
+- Page: cadmesh reads the trap matrix from the as-built placements.json, drops part 68, uses the as-built braids; mesh binary named by content (mesh-4250f2c8e7.bin) so the running panel's cached drawing stays consistent; the model's "bottom window" is now "bottom flange (trap blank)" ("Floor" label). All of it reaches the live panel only at its next restart (Python modules); old cad/mesh.bin to delete after that. 19 thermal tests pass.
+
+- 01:55: the thermal session took the placement (its report: trap_face bottom, refit steady chi2 92 -> 74; cadmesh reads placements.json's trap matrix and draws braids 0901-0904 from Desktop\CAD\asbuilt\parts). `check` then showed my first braid routes still ran through the bottom plate (~400-450 mm3 each, as the 12-20 ones did; I had told the thermal session otherwise and corrected it). The plate is right under the clamp, so the braids are now drawn around its side edge (lower 130 mm, upper 182 mm, no clashes); where they land is an open question. The feedthrough tube's axis (z 420.547, read off the tube) puts the clamp's edge touching the tree's top plate (the 12-20 placement used 420.5: 0.05 mm gap).
+- 01:40: the CAD session rerouted the nozzle braids (around the bottom plate's y edge, then under it to its centre; clear of every part) and centred the clamp on the tube's axis (z 420.547), where its edge touches the tree's top plate along a line (my placement had 0.05 mm). Mesh rebuilt (mesh-ae49bdbf1b.bin) with the as-built clamp and braids; braids now shaded along their own surface from the clamp end (path_weights). REPORT open question 3 notes the CAD contact and the braids' landing. Conduction still uses 125 mm braids.
+
+
+
+## 2026-12-21 11:33 Panel restarted for the trap model (/trap), Lucas's word
+
+- Lucas: "Restart it now". Before: nothing recording or timelapsing, scope not streaming or capturing, no run list, acquire idle, RGA idle with its filament off, no driver, fill loop or hold watch running, controls with the AI, Instrument OFF; scope at its defaults (A only, ±5 V); laser card disabled at 1.0 A. `xsphere_daq/` compiled and imported; launch_daq.bat unchanged since 11-04. State saved in the session scratchpad (`restart3/`).
+- 11:31:41 POST /shutdown, panel 34888 exited in 13 s; closed its launcher (cmd 19884, by PID); no respawn; 11:32:08 explorer.exe launch_daq.bat (new panel 39316 under cmd 13916); /trap answered 11:32:27 with its field map built. The 12-12 launcher window (cmd 19120) is still at "press any key", left.
+- Back: 5/5 cameras connected, IDS restored themselves (0588 133.5 us / g33; 0615 crop 128,268,412,692), scope open (defaults, as before), RGA200 on COM10 filament off, tip-tilt 32/32/32 V, lens, chopper, K-Cubes, DG822, slow control answering. Controls still the AI's, Instrument still OFF, laser card disabled at 1.0 A (as before; for Lucas).
+- **Closeup Zelux 32943 still delivers no frames** (0 fps, full frame instead of its crop), as since 12-20 03:00. Needs a replug or power cycle at the rig.
+- Agent tools checked against the live panel: trap_predict 65 um gives 120.04 / 128.81 / 11.09 Hz at z +46.4, depth 25.0 um (0.1 s); trap_size from 120.0 / 128.8 / 11.1 Hz gives 67 um (67-68) in 3.4 s. Bench sessions get the two tools when their MCP server restarts.
+
+## 2026-12-21 12:16 Scribe: copy of the lab book to the group Notion (built, not live)
+
+Lucas, on Clarke Hardy's note `NOTION_SETUP_FOR_GROUP.md` (Desktop): "Yes, build it". New `docs/ai-handoff/scribe/tools/group_notion.py`: it copies finished lab-book days one way to Lucas's page in the Moore Lab Notion through the integration `lab-notebook-publisher` (REST API, Notion-Version 2022-06-28). It parses the connector's fetch markup (toggles, lists, tables, pictures, inline bold/code/links), uploads the local picture files, and puts the day under a month toggle.
+- Safety: the shared token also reaches other people's notebooks, so every append and delete is checked to lie under the root page in `docs/ai-handoff/scribe/group_notion.json` and refused otherwise. The token is read from `~/.config/notion/token.toml` only when sending, and never printed. Nothing is written without `--go`.
+- Tested offline: `selftest` passes (parser, guard, end to end against an in-memory stand-in). All 31 days of a saved fetch (10/25-12/06) post to the stand-in within the API's limits. Not yet run against the real API.
+- Waiting on Lucas: the page, Dave's connection, the token from Clarke, the page link. How-to in `docs/ai-handoff/scribe/notion.md`, "Group Notion copy". Nothing committed.
+
+## 2026-12-21 12:22 Sign-in button at the top right of the panel
+
+Lucas: "put a button to sign in in the top right that if I click I get a popup". New `static/account.js`, loaded by shell.html, styled in shell.css. The button shows a dot (green = instrument ON) and "sign in" or the signed-in name.
+
+The popup:
+- Signed out: email and password, Sign in, and "Make an account…", which opens the Instrument tab.
+- Signed in: Turn on or Turn off, and Sign out. Signing out asks first if you are the last one signed in while the instrument is ON. It links to the Instrument page for the AI boxes and email.
+- It uses `/instrument/api/{state,signin,on,off,signout}`. A panel without /instrument shows no button.
+
+Checked on the sim panel (:8055) with its test account: sign in, turn on, turn off, sign out; no console errors. The live panel serves it as static files, so a reload shows it with no restart.
+
+## 2026-12-21 13:48 Thermal twin: no cube pressure from Setra #1
+
+The gas session: since 12-21 Setra #1 (`p_xe_cube`) reads the ballast (the new cross between AV-1 and BD3, netlist rev D). `thermal/live.py` fell back to it when Setra #4 was missing; now the twin takes the cube pressure from `p_chamber_setra4` only and reports none rather than the ballast's. Nothing on the page reads it yet. Live at the next panel restart. 19 thermal tests pass.
+- The 11:33 restart already brought the bottom-flange model and the rerouted braids to the live panel (`/thermal/api/layout` names `mesh-ae49bdbf1b.bin`; the twin reports `bottom_flange`), so the old `thermal/cad/mesh.bin` is deleted.
+
+## 2026-12-21 14:14 CAD: the trap turned round (Lucas)
+
+Lucas: "the front of the trap (not the holder) faces towards the viewport, and the back (side with the holder)
+towards the tree". The first as-built (+90°) had the post on the front-window side (base_V3 at x −121.9, pole clamps
+at −108.4). `asbuilt.json` now turns the trap by −90°: the post sits on the tree side (x −108.5) and the pole clamps
+face the front window (x −121.9). Same bolt fit (0.006 mm), pole tips still on the axis, 0.5 mm toward the window.
+Rebuilt `Desktop\CAD\asbuilt`, re-ran `check`, redrew `asbuilt_trap_views.png`; test renamed to
+`test_trap_front_faces_the_window_holder_the_tree`. The thermal session needs to re-mesh to pick it up.
+
+## 2026-12-21 14:17 Scribe: group Notion copy, scope from Lucas
+
+- Lucas: back-copy the old days, sync together (each batch shown to him before it goes), only the xenon microsphere project. Which sections of Xenon Microsphere Pages go is still open.
+- Walkthrough of `docs/ai-handoff/scribe/tools/group_notion.py` sent; 12/05 run on the offline stand-in (180 blocks, 15 pictures, 57 requests). Still not live (no page or token). Nothing committed.
+
+## 2026-12-21 14:20 Thermal page: the trap turned round
+
+The CAD session, on Lucas (~14:10): "the front of the trap (not the holder) faces towards the viewport, and the back (side with the holder) towards the tree". Its as-built now turns the trap −90° about z (was +90°): (x, y, z)_trap -> (y − 110.0914, −x − 12.3366, z + 384.4533).
+- `thermal/cadmesh.py`: fallback matrix and docstring updated (it reads the matrix from the as-built's placements.json anyway); mesh rebuilt, `cad/mesh-382973d81a.bin`, 82 parts, 162,792 triangles. Checked: post at x −110.0 (tree side of the axis at −115.2; the tree is at +x), pole clamps at x −121.9 (toward the front window, −x), magnets at −115.7. Looked at from above on a standalone copy (:8021, stopped).
+- The network does not depend on which way the trap faces (its radiation is shared evenly among the windows and the bottom RTD, its blank contact is symmetric), so no refit. docs/thermal.md and the REPORT say so.
+- The live panel keeps drawing the old orientation until its next restart (it caches the mesh index), so `mesh-ae49bdbf1b.bin` stays until then. 19 thermal tests pass. Nothing committed.
+
+## 2026-12-21 16:20 Thermal: already live, no restart
+
+Lucas: "Restart the panel" (for the turned trap and the Setra #1 change). Not done: the panel had already been restarted at 14:10:57 (panel 36220 under cmd 19396; not logged here), after the live.py change (13:46). The Thermal app reads its mesh index on first use, which came after the 14:16 rebuild, so `/thermal/api/layout` already names `mesh-382973d81a.bin` with the −90° trap. A second restart would also retake COM10 from the RGA200, released for RGASoft at about 14:12 (Release is for signed-in people only, so I could not hand it back).
+- Before deciding: acquire idle, scope not streaming (defaults, A ±5 V), no run, no driver or loop processes, controls with the AI, Instrument OFF. State saved in the session scratchpad (`pre_restart2/`).
+- The old `thermal/cad/mesh-ae49bdbf1b.bin` is deleted; the live page serves the new one (2,662,992 bytes).
+
+## 2026-12-21 16:28 Panel restarted, Lucas's word ("Restart anyway")
+
+- Before: acquire idle, no camera recording, scope not streaming or capturing (defaults, A ±5 V), no run or queue, no driver or loop processes, controls with the AI, Instrument OFF. `xsphere_daq/` compiled and imported; launch_daq.bat unchanged since 11-04. IDS info saved in the scratchpad (`pre_restart2/`).
+- 16:26:58 POST /shutdown; panel 36220 exited in 14 s; closed its launcher (cmd 19396, by PID); 16:27:21 explorer.exe launch_daq.bat (new panel 30576 under cmd 16696); /thermal answered 16:27:41. The 12-12 launcher window (cmd 19120) is still at "press any key", left.
+- Back: 5/5 cameras, IDS restored themselves (0588 133.5 us / g33; 0615 crop 128,268,412,692), scope open at defaults (as before), DG822 outputs off, chopper stopped, tip-tilt 32/32/32 V, lens, waveplate, DG1022Z, slow control. Controls still the AI's, Instrument still OFF, laser card disabled at 1.0 A (as before; for Lucas).
+- **The RGA200 took COM10 back on start** (connected, filament off). It had been released for RGASoft at about 14:12; Release is for signed-in people, so to use RGASoft press Release on /rga again.
+- **Closeup Zelux 32943 still delivers no frames** (0 fps), as since 12-20 03:00. Needs a replug or power cycle at the rig.
+- /thermal: mesh `mesh-382973d81a.bin` (trap turned round), twin running from its first reading, Setra #4 2.23 mbar.
+- 16:44: Lucas wants read and write on SIMPLE/Xenon Microsphere Pages and SIMPLE/Microsphere Pages in Moore Lab. group_notion.py: two roots, reads guarded too, deletes only the bot's own blocks, `tree`/`pull` added; self-test passes. Message for Dave drafted (connect the integration to the two pages; change nothing else). Not live; nothing committed.
+
+## 2026-12-21 18:06 CAD: nozzle braids redrawn from Lucas's photos; the chamber photos against the CAD
+
+Lucas sent three photos of the nozzle braids ("braids for connecting the top of the tree to the nozzle clamp") and nine
+of the cube in the chamber.
+- Braids: two pairs; at each end the two lugs of a pair share one screw. Each pair hangs from the underside of the
+  root (the top of the tree), just behind the clamp, beside it, to the clamp's back face. The 12-20 note ("centre of
+  the bottom of the tree (the branch)") and my first drawing (to the bottom plate's underside) were wrong. The clamp
+  has four 1/4-20 tapped holes at (25.43 across, 14.68 up/down); the photos read as the lower one each side, the upper
+  two empty (to confirm). `asbuilt.braid_solids` redrawn: root screws 9 mm behind the clamp, 25.4 mm to each side;
+  each braid loops back behind the clamp to x ~105, 125 mm lug to lug. `check`: no overlaps, braids 0.5 mm off the
+  root and the clamp at their ends, 6.4 mm apart within a pair.
+- The thermal model ties the braids' lugs to the branch (`thermal/model.py:233`); they belong on the root. Told the
+  thermal session; its file, not edited here.
+- Chamber photos: agree on the trap (front window shows the pole clamps; a side window the tips end-on), face clamps on
+  the side windows with ears on the big plate, the top window, the tee's side port. Differ: no brass threaded rods at
+  the cube's corners (ids 105-108) and cold-finger plates ~76-80 mm wide at the cube vs 101 mm (Cold Finger V1) -
+  asked Lucas, CAD unchanged. Face clamps grey (photo 1) or black (photo 9)? An orange textured cylinder inside the
+  cube (photo 4) is not in the CAD. Rendered `Desktop\CAD\asbuilt\asbuilt_photo_views.png` for the comparison.
+
+## 2026-12-21 18:20 Thermal model: the nozzle braids land on the root
+
+The CAD session, on Lucas's photos (~17:50, "braids for connecting the top of the tree to the nozzle clamp"): the four braids hang in two pairs from screws in the underside of the tree's ROOT, beside and behind the clamp, down to its back face. The model had them on the bottom plate (branch), from a 12-20 note.
+- `model.py` (both copies, `xsphere_daq/thermal` and `runs/thermal_20261220`): the lugs' contact moved from `branch` to `root`; docstring and comments updated.
+- Refit (`runs/thermal_20261220/cache/fit_braids_root.py`), braids at the catalogue: with the clamp also touching the root, G_noz_root 0.033 W/K (was 0.061), steady χ² 71.6 (was 74.3), nozzle rms 0.67 / 1.31 / 0.97 K on the sawtooth / krypton / settle runs (was 0.92 / 1.76 / 1.12). Braids ×1.28 with no contact fit the same (χ² 71.5); neither, χ² 106.5. Adopted the contact (the as-built has it): `fit_steady.json` = `xsphere_daq/thermal/params.json`; previous set `cache/fit_steady_braids_branch_1221.json`.
+- What moved: the nozzle talks to the cube zones only 0.14-0.16 K/W (was 0.22-0.27); its own gain 4.9 K/W (was 4.5); trap − RTD2 −0.64 / −0.57 K (was −0.62 / −0.55), lags unchanged; xenon heaters 15.2 / 8.8 / 6.6 W unchanged; feed-forward within 1 %. REPORT.md and docs/thermal.md revised; figures regenerated, and figure 1 now draws the clamp and braids from the as-built.
+- Mesh rebuilt from the CAD session's redrawn braids (`cad/mesh-d1605eb963.bin`, 82 parts, 160,552 triangles); shading runs 0 at the clamp to 0.97 at the root. Looked at on a standalone copy (:8021, stopped). 19 thermal tests pass.
+- Live at the next panel restart (Python and the cached mesh index); `mesh-382973d81a.bin` stays until then. Nothing committed.
+
+## 2026-12-21 22:08 CAD: the cold fingers screwed to the cube, the threaded rods gone (Lucas)
+
+Lucas (~21:50): "we dont have the threaded rods anymore. The cube is tapped and there are through holes on the clamps
+now. You can see it in some of the photos."
+- New change `cube-screwed-plates` in `xsphere_daq/cad/asbuilt.json`, built by `asbuilt.screwed_plates`: rods 105-108
+  removed; four brass 1/4-20 screws per plate (910-913 button heads on top, 914-917 socket heads below) on a 2.25 in
+  (57.15 mm) square on the cube's axis; clearance holes (6.6 mm) in both plates and tapped holes (drawn at 6.35 mm,
+  9.53 deep) in the cube's top and bottom faces; the plates' front ears (101.6 mm wide, 12 mm in front of the cube,
+  with the front rods' holes) cut off, so the plates end flush with the cube's front face. Parts 65, 70, 71 keep their
+  ids with `change` set.
+- From the photos: the screws sit 27.7-28.1 mm out in x and y (photo 2 against the top flange's bolts; photo 9 fitted
+  to the same bolt circle). The plates are 82-83 mm wide beside the cube (the export's 82.55 mm waist) and flush at the
+  front to about 2 mm (photo 2), and step out to full width behind the cube (photo 9). My 18:06 reading (76-80 mm
+  wide, screws about 24 mm out) used one scale for every depth and was wrong. Screw size and length are guesses.
+- Rebuilt (189 solids, 5 removed, 28 added). `check`: the same six overlaps as before, none new; the front window now
+  0.67 mm from the plates (they ran over it). The screws, checked on their own (`check` leaves screws out): each
+  touches only its plate and the cube, no overlap; the top flange is 0.5 mm from the button heads.
+- `asbuilt_photo_views.png` redrawn; it matches photo 9. A test checks that the screw square clears the cube's bores,
+  flange bolts and top flange (6 CAD tests pass). docs/cad.md: question 6 answered.
+- The thermal model still has the rods (`thermal/model.py` "brass rods", rod ports on the finger mesh): told the
+  thermal session. Nothing committed.
+
+## 2026-12-21 22:24 Thermal model: the cold fingers screwed to the cube, no threaded rods
+
+From the CAD session's change `cube-screwed-plates` (Lucas ~21:50: "we dont have the threaded rods anymore. The cube is
+tapped and there are through holes on the clamps now").
+- `geometry.py` (both copies) reads the parts of `ASBUILT_CHANGES = ("cube-screwed-plates",)` from `Desktop\CAD\asbuilt`
+  and leaves its removed parts out: the cube with its eight tapped holes (a port per hole), the plates without their
+  front ears (44 g lighter each, ports rtd / heater / strap / cube / rim / screws; the rod ports are gone), the eight
+  brass screws (910-917). `geometry.json` rebuilt and copied to the analysis folder.
+- `model.py` (both copies): the brass rods and their nut contacts are gone; each screw is a brass node from its seat
+  on the plate (h_strap) through its shank into its own tapped hole (thread, h_strap), in parallel with the face
+  contact (now 884 mm2, the clearance holes taken off); the resin face clamps ride on the side windows' rims (the
+  as-built has them touching only 64 / 66). 87 nodes. Test-only parameter `G_fingers` (default 0).
+- Refit (`runs/thermal_20261220/cache/fit_screwed_plates.py contact`): steady chi2 80.8 (56.6 / 22.1 / 2.2; 71.6 with
+  the rods), C_scale 1.36, time series 0.62 / 0.48 / 0.68, 1.52 / 1.33 / 1.39, 0.93 / 0.71 / 0.92 K (all within 0.1 K
+  of before). Adopted into `params.json` / `fit_steady.json`; previous set `cache/fit_steady_rods_1221.json`.
+  - A fitted link between the fingers goes to 0.011 W/K and chi2 stays 84.7 (`cache/fit_fingers_link.py`): the logs
+    do not miss the rods' path. One shared thread port per face fitted worse (83.4, `_sharedport`).
+- What moved: xenon heaters 15.17 / 8.78 / 6.62 W (was 15.21 / 8.76 / 6.61); gains within 0.03 K/W; feed-forward top
+  234 - 1.40 tree; time constants 62 / 44 / 21 / 16 min. The trap's offset from RTD2 falls -0.64 -> -0.50 K (upper
+  -0.43), lags 9 / 22 min unchanged. The cause is the assumed RTD2 pill, which now has a tapped hole 6.5 mm behind it
+  (every lower corner of the front face does); without the screws' own links it is -0.52, so it is the hole.
+- Mesh rebuilt: `cad/mesh-99ec274666.bin`, 90 parts (the eight screws added, each shaded as its own node), 163,744
+  triangles; `mesh-d1605eb963.bin` (18:08, never served) deleted, `mesh-382973d81a.bin` kept for the running panel.
+  `figures.py` draws the cube, plates and screws from the as-built; figures, cache numbers and REPORT.md regenerated
+  (previous copies in `cache/prev_rods/`). docs/thermal.md updated. 19 thermal tests pass.
+- Live at the next panel restart (Lucas said "Not now" to a restart this evening). Nothing committed.
+
+### 2026-12-26 00:13 Repo brought up to date with the rig; README rewritten (Lucas)
+- Lucas: "commit and push everything, and update the README". Committed the work the 12-20 to 12-22 sessions had left uncommitted: thermal, cad, trapmodel (/trap and the agent's trap tools), gasnet rev E and the cell model, the email sender and the shell's sign-in, the Scribe's group Notion tool, this log.
+- The pushed main was not self-contained before this: its panel.py and shell.js already pointed at /thermal, but xsphere_daq/thermal/ was not in git, so a fresh clone showed a broken Thermal page.
+- README: all ten submodules (it listed four), every page and option, what shutdown does to each instrument (the laser's modulation is parked and keeps driving, not switched off), how the AI is allowed to act (Instrument On/Off), a map of the code, what is specific to this rig, the documents.
+- Checked on an export of exactly this version: 457 tests passed, 2 skipped; the README's all-simulated command came up on a spare port with every page answering, and shut itself down.
+- Left out: xsphere_daq/thermal/cad/mesh-382973d81a.bin (not referenced since the panel's 12-22 restart). Not touched: an uncommitted October edit of shell.js in the worktree funny-aryabhata-aa9ed5. runs/ (analysis) stays out of git, as .gitignore says.
