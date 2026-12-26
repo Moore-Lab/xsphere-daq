@@ -42,6 +42,10 @@ def test_r3_netlist_parses_and_splits_the_ln2_circuit():
     assert sim.node_of[("XV-3", "a")] == sim.node_of[("VCR-6", "b")]
     assert sim.node_of[("XV-3", "b")] == sim.node_of[("PV-1", "a")]
     assert sim.node_of[("PV-1", "b")] == sim.node_of[("G-1", "a")]
+    # rev E (Lucas 12-21): the RGA AI-3 is between XV-8 and the turbo; PI-3 is on the manifold side.
+    assert sim.node_of[("AI-3", "p")] == sim.node_of[("XV-8", "a")] == sim.node_of[("VP-2", "in")]
+    assert sim.node_of[("PI-3", "p")] == sim.node_of[("XV-8", "b")]
+    assert sim.net.components["AI-3"].props.get("label") == "RGA"
 
 
 def test_psch_props_and_json_form():

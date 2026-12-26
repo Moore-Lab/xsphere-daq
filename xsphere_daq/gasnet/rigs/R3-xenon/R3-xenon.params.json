@@ -69,8 +69,10 @@
              "why": "inferred: Setra #1 (the 'fill line' gauge), 0-25 psia, tops out at 1766.0. Lucas 12-21: moved from the pump-line cross (by AV-2 and the cold cathode gauge) to a new cross between the ballast pneumatic AV-1 and BD-3, so it reads the ballast XB-2 now; the register keeps its old name"},
     "PI-3": {"register": "vac_ghs", "ceiling_mbar": 1.0,
              "why": "inferred: PenningVAC PTR 90 #1 on the pump line. It reads ~1.1 mbar flat whenever xenon is on the manifold, so a reading at its ceiling means 'at least 1 mbar'"},
-    "PI-4": {"range_mbar": 6895, "register": "p_chamber_setra4",
-             "why": "inferred: Setra #4, the chamber gauge, 0-100 psi (register p_chamber_setra4 since 12-20)"},
+    "AI-3": {"where": "between the hand valve XV-8 and the turbo VP-2 (Lucas 12-21)",
+             "why": "the SRS RGA200 (COM10, the panel's RGA page /rga). The panel reads it, not the register matrix. With XV-8 shut it sees the turbo's inlet, not the manifold, and PI-3 (vac_ghs) is on the other side of XV-8"},
+    "PI-4": {"range_mbar": 6895, "register": "p_chamber_setra4", "floor_mbar": 3.0,
+             "why": "inferred: Setra #4, the chamber gauge, 0-100 psi (register p_chamber_setra4 since 12-20). Its floor is 3 mbar, not 1: it reads 2.2 mbar at vacuum (10-25; 12-21 with the CCG at 1e-6 in the same volume)"},
 
     "LI-1": {"register": "level_primary_xe", "empty_v": 1.085, "full_v": 2.66,
              "why": "inferred; empty baseline 1.085 V, full ~2.66 V (sensor map)"},

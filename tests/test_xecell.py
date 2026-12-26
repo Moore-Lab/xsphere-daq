@@ -121,3 +121,14 @@ def test_xecell_never_takes_the_ballast_for_the_cube(c):
     assert any(line.startswith("ballast (Setra #1") for line in a["lines"])
     assert any("not joined to the cell" in w for w in a["warnings"])
     assert a["ballast_mbar"] == pytest.approx(33.0 * c["gauges"]["setra1_true_per_raw"])
+
+
+def test_below_its_floor_setra1_hands_the_ballast_to_the_ccg(c):
+    # Lucas 12-21: the Setras bottom out around 1 mbar; below that the CCG (vac_ghs) is the gauge.
+    st = {**_state(p4_raw=2.2, p1_raw=0.65), "vac_ghs": 1.2e-6}
+    (line,) = [x for x in xecell.assess(c, st)["lines"] if x.startswith("ballast")]
+    assert "below ~1 mbar (Setra #1 at its floor" in line and "the CCG reads 1.2e-06 mbar" in line
+    # above its floor Setra #1 gives the ballast, as before
+    (line,) = [x for x in xecell.assess(c, _state(p4_raw=2.2, p1_raw=300.0))["lines"]
+               if x.startswith("ballast")]
+    assert "mbar true" in line and "CCG" not in line

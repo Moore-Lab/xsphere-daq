@@ -588,7 +588,7 @@ function paintPart(ref, g) {
     let s = "", cls = "";
     if (mode === "read" && tag) {
       const fresh = tag.freshness === "fresh";
-      if (k === "gauge") s = tag.dead ? "dead" : (tag.ceiling ? "≥ " : "") + fmtP(Number(tag.value));
+      if (k === "gauge") s = tag.dead ? "dead" : (tag.ceiling ? "≥ " : tag.floor ? "< " : "") + fmtP(tag.floor ? tag.floor_mbar : Number(tag.value));
       else if (k === "thermometer") s = fmtK(Number(tag.value));
       else if (k === "level") s = tag.dead ? (srcOf(tag.vessel) && srcOf(tag.vessel).source === "hand" ? `dead; you: ${live.hand[tag.vessel].value}` : "dead") : (tag.liquid ? "LN2" : "no LN2");
       if (!fresh) { s = (s || "") + " (" + (tag.freshness || "no data") + ")"; cls = "stale"; }
@@ -626,6 +626,11 @@ function showTip(ev, html) {
   t.style.top = Math.min(y, r.height - t.offsetHeight - 8) + "px";
 }
 function hideTip() { $("#tip").style.display = "none"; }
+// A gauge seen through open needles (Lucas 12-21: an open needle does not stop a gauge reading).
+function srcVia(zs) {
+  return zs && zs.via && zs.via.length ? ` through ${esc(zs.via.join(", "))}` : "";
+}
+
 function zoneText(z) {
   const Z = V.zones[z];
   if (!Z) return "";
@@ -635,7 +640,7 @@ function zoneText(z) {
   s += `\n${Z.gas_mmol.toFixed(2)} mmol xenon in it`;
   if (Z.cond_mmol > .01) s += `, ${Z.cond_mmol.toFixed(1)} mmol of it condensed at ${Object.keys(Z.cond_at).join(", ")} (${Z.phase}, ${Z.coldest_k.toFixed(1)} K)`;
   const zs = zoneSource(z);
-  if (zs) s += "\n" + (zs.source === "register" ? `pressure from ${zs.by} (live)` : zs.source === "hand" ? `pressure as you set it` : `no gauge sees it and nobody has said: taken as empty`);
+  if (zs) s += "\n" + (zs.source === "register" ? `pressure from ${zs.by}${srcVia(zs)} (live)${zs.why ? ": " + esc(zs.why) : ""}` : zs.source === "hand" ? `pressure as you set it` : `no gauge sees it and nobody has said: taken as empty`);
   const parts = Z.parts.filter(p => ["bottle", "chamber", "gauge", "valve", "pump", "needle"].includes(kindOf(p)));
   if (parts.length) s += `\n<span class="dim">${esc(parts.join(" "))}</span>`;
   return s;
@@ -748,7 +753,7 @@ function gasControls(parts, z) {
   const zs = zoneSource(z);
   if (!zs) return "";
   let h = `<div class="sec">`;
-  if (zs.source === "register") h += `<div class="note">Its pressure is ${esc(zs.by)}'s live reading.</div>`;
+  if (zs.source === "register") h += `<div class="note">Its pressure is ${esc(zs.by)}'s live reading${srcVia(zs)}${zs.why ? `: ${esc(zs.why)}` : ""}.</div>`;
   else {
     const key = "gas:" + anchor, cur = live.hand[key];
     h += `<div class="note">No gauge sees this volume. ${cur ? `You set ${fmtP(cur.value)}.` : "Nobody has said what is in it: taken as empty."}</div>
@@ -1113,7 +1118,7 @@ function tableHTML() {
     const t = T[r], z = V.readings[r];
     const model = z && Math.abs(z.value - Number(t.value)) > Math.max(.05 * Math.abs(z.value), 3) ? ` <span class="dim">(model ${fmtP(z.value)})</span>` : "";
     if (t.dead) { h += row(r, "dead", "", regSrc(t) + `<br>${esc(t.text)}`, "stale"); continue; }
-    h += row(r, (t.ceiling ? "≥ " : "") + fmtP(Number(t.value)) + model, "", regSrc(t) + (t.ceiling ? "<br>at its ceiling for xenon" : ""), t.freshness !== "fresh" ? "stale" : "");
+    h += row(r, (t.ceiling ? "≥ " : "") + fmtP(Number(t.value)) + model, "", regSrc(t) + (t.ceiling ? "<br>at its ceiling for xenon" : t.floor ? `<br>${esc(t.text)}` : ""), t.freshness !== "fresh" ? "stale" : "");
   }
   for (const x of live.extras.filter(x => x.kind === "gauge")) h += row(x.id, x.value == null ? "no data" : `${Number(x.value).toPrecision(4)} ${esc(x.unit || "")}`, "", regSrc(x) + ` <span class="dim">not on the netlist</span>`);
   h += `<tr class="grp"><td colspan="4">Temperatures</td></tr>`;

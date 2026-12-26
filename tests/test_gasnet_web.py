@@ -145,6 +145,40 @@ def test_pi2_reads_the_ballast_since_rev_d():
     assert sim.zone("PI-2") is not sim.zone("PI-3")
 
 
+def test_below_1_mbar_the_ccg_reads_the_ballast_through_the_open_needle():
+    # Lucas 12-21: the Setras bottom out around 1 mbar; the CCG reads below that. With AV-1,
+    # PV-2, XV-7 and AV-2 open the CCG on the pump line sees the ballast, needle or not.
+    m = model({"XV-7": "open", "PV-2": 1.0}, p_xe_cube=0.65, vac_ghs=1.2e-6)
+    sim, info = m.build()
+    z = info["zones"][sim.zone("XB-2").label]
+    assert (z["by"], z["via"]) == ("PI-3", ["PV-2"])
+    assert sim.pressure("XB-2") == pytest.approx(1.2e-6, rel=1e-3)
+    assert "PI-2 reads 0.7 mbar, at its floor (~1 mbar)" in z["why"]
+    assert info["tags"]["PI-2"]["floor"] and "below ~1 mbar" in info["tags"]["PI-2"]["text"]
+    # the needle shut: nothing in range sees the ballast, so PI-2's reading, said for what it is
+    sim, info = model({"XV-7": "open"}, p_xe_cube=0.65, vac_ghs=1.2e-6).build()
+    z = info["zones"][sim.zone("XB-2").label]
+    assert z["by"] == "PI-2" and z["why"].startswith("no gauge in range")
+
+
+def test_above_1_mbar_each_volume_takes_its_own_setra_with_every_valve_open():
+    # Range first (the CCG tops out at ~1 mbar with xenon), then nearness: the ballast's Setra
+    # gives the ballast and the bottle's the bottle, though open valves and needles join them.
+    hand = {"XV-1": "open", "XV-2": "open", "XV-6": "open", "XV-7": "open", "PV-2": 1.0}
+    sim, info = model(hand, p_xe_cube=500.0, p_primary_bottle=520.0, vac_ghs=1.1).build()
+    assert info["zones"][sim.zone("XB-2").label]["by"] == "PI-2"
+    assert info["zones"][sim.zone("XB-1").label]["by"] == "PI-1"
+    assert sim.pressure("XB-2") == pytest.approx(500.0, rel=1e-3)
+    assert sim.pressure("XB-1") == pytest.approx(520.0, rel=1e-3)
+    # Cross A has only the CCG, at its ceiling: it takes the nearest Setra in range instead
+    za = info["zones"][sim.zone("VCR-8").label]
+    assert za["by"] == "PI-1" and "PI-3 reads 1.1 mbar, at its ceiling" in za["why"]
+    # below 1 mbar the CCG wins over a Setra in the same volume reading its offset
+    sim, info = model(hand, p_xe_cube=0.6, p_primary_bottle=2.2, vac_ghs=3e-6).build()
+    assert info["zones"][sim.zone("XB-1").label]["by"] == "PI-3"
+    assert info["zones"][sim.zone("XB-2").label]["by"] == "PI-3"
+
+
 def test_a_gauge_above_the_vapour_pressure_of_its_cold_volume_is_flagged():
     _, info = model({"XV-1": "open"}, level_primary_xe=2.6).build()     # JK-1 full: XB-1 at 77 K
     assert any(c["kind"] == "above the vapour pressure" and c["tags"] == ["PI-1"]

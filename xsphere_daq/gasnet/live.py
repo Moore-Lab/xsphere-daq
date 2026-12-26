@@ -22,7 +22,9 @@ import json
 import math
 import os
 import threading
+import heapq
 import time
+from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -31,8 +33,11 @@ from .model import (BurstDisk, ChamberBody, GasNet, Needle, Pump, Regulator, Val
                     _truthy, fmt_p)
 from .netlist import Netlist
 
-# A Setra's floor: below this fraction of full scale its reading is offset, not pressure.
-SETRA_FLOOR = 0.005
+# The manometers (the Setras: positive-pressure gauges) bottom out around 1 mbar (Lucas 12-21):
+# below this a reading is offset, not pressure. A gauge's own floor_mbar overrides it.
+MANOMETER_FLOOR_MBAR = 1.0
+# How far two Setras in one volume may disagree, as a fraction of the larger full scale.
+SETRA_TOL = 0.005
 # A heater setpoint outside this band is an interlock placeholder (3 K / 500 K), not a setpoint.
 SETPOINT_BAND = (50.0, 400.0)
 LN2_KG_PER_L = 0.807          # liquid nitrogen at 77 K, 1 atm
@@ -258,6 +263,9 @@ class LiveModel:
                 elif v is not None and self.at_ceiling(ref, v):
                     row["ceiling"] = True
                     row["text"] = f"at its ceiling for xenon: at least {v:.2g} mbar"
+                elif v is not None and (_num(row.get("range_mbar")) or 0) > 0 and v < self.floor(ref):
+                    row.update(floor=True, floor_mbar=self.floor(ref))
+                    row["text"] = f"at its floor: below ~{self.floor(ref):g} mbar"
                 tags[ref] = row
             elif kind == "thermometer" and reg:
                 row = self._row(flat, reg)
@@ -521,13 +529,12 @@ class LiveModel:
                 "room_k": sim.room_k, "checks": self.checks(sim, tags, flat)}
         return sim, info
 
-    def _gauges_in(self, sim: GasNet, z, tags, flat) -> List[Tuple[str, float, float]]:
-        out = []
+    def _usable_gauges(self, sim: GasNet, tags, flat) -> Dict[str, Tuple[float, float, str, int]]:
+        """Every pressure gauge with a fresh reading: {ref: (mbar, full scale (0 for a vacuum
+        gauge), its register, its node)}."""
+        out = {}
         for ref, (kind, tgt) in sim.sensors.items():
             if kind != "pressure":
-                continue
-            nid = tgt[1] if tgt[0] == "node" else sim._node_for(tgt[1])
-            if sim.zone_of[nid] is not z:
                 continue
             t = tags.get(ref)
             if not t or t.get("dead") or not usable(flat.get(t["register"])):
@@ -535,9 +542,95 @@ class LiveModel:
             v = _num(t.get("value"))
             if v is None:
                 continue
-            rng = _num(self.p(ref, "range_mbar"))
-            out.append((ref, v, rng or 0.0))
+            nid = tgt[1] if tgt[0] == "node" else sim._node_for(tgt[1])
+            out[ref] = (v, _num(self.p(ref, "range_mbar")) or 0.0, t["register"], nid)
         return out
+
+    def _gauges_in(self, sim: GasNet, z, tags, flat) -> List[Tuple[str, float, float]]:
+        return [(r, g[0], g[1]) for r, g in self._usable_gauges(sim, tags, flat).items()
+                if sim.zone_of[g[3]] is z]
+
+    def floor(self, ref: str) -> float:
+        f = _num(self.p(ref, "floor_mbar"))
+        return MANOMETER_FLOOR_MBAR if f is None else f
+
+    def in_range(self, ref: str, value: float, full_scale: float) -> bool:
+        """A manometer above its floor (~1 mbar) and below full scale; a vacuum gauge below its
+        ceiling (the PTR 90 tops out at ~1 mbar with xenon)."""
+        if full_scale > 0:
+            return self.floor(ref) <= value < 0.999 * full_scale
+        return not self.at_ceiling(ref, value)
+
+    @staticmethod
+    def _paths(sim: GasNet) -> Dict[int, List[Tuple[int, int, str]]]:
+        """For measuring: which lines see each other. Open valves and stopped turbos join lines
+        (weight 0); so does an open needle (weight 1): once the flow through it settles, a gauge
+        on one side reads the other (Lucas 12-21)."""
+        adj: Dict[int, List[Tuple[int, int, str]]] = defaultdict(list)
+        for d in sim.devices.values():
+            if d.is_instant():
+                w = 0
+            elif isinstance(d, Needle) and d.opening > 0 and not d.touches_reservoir:
+                w = 1
+            else:
+                continue
+            adj[d.na].append((d.nb, w, d.ref))
+            adj[d.nb].append((d.na, w, d.ref))
+        return adj
+
+    def _pick(self, sim: GasNet, start: int, allg, adj) -> Optional[dict]:
+        """The gauge that gives a volume its pressure (Lucas 12-21). First by range: a manometer
+        above ~1 mbar, the CCG below. Then by nearness: the volume's own gauges first, then those
+        through the fewest open needles, then the fewest parts away. So the ballast's Setra gives
+        the ballast and the bottle's Setra the bottle, even with every valve open, while below
+        1 mbar, where the Setras sit at their floor, the CCG gives every volume it sees."""
+        # Dijkstra from the volume: (needles crossed, parts crossed, the needles on the way).
+        best = {start: (0, 0, ())}
+        heap = [(0, 0, start, ())]
+        while heap:
+            nd, hops, n, via = heapq.heappop(heap)
+            if best.get(n, (math.inf, math.inf))[:2] < (nd, hops):
+                continue
+            for m, w, ref in adj.get(n, ()):
+                cand = (nd + w, hops + 1, via + ((ref,) if w else ()))
+                if cand[:2] < best.get(m, (math.inf, math.inf))[:2]:
+                    best[m] = cand
+                    heapq.heappush(heap, (cand[0], cand[1], m, cand[2]))
+        seen = [(best[g[3]], r, g) for r, g in allg.items() if g[3] in best]
+        if not seen:
+            return None
+        inr = [s for s in seen if self.in_range(s[1], s[2][0], s[2][1])]
+        out_of = [s for s in seen if s not in inr]
+
+        def why_not(skip) -> List[str]:
+            txt = []
+            for (_, _, _), r, (v, fs, _, _) in skip:
+                if fs > 0 and v < self.floor(r):
+                    txt.append(f"{r} reads {fmt_p(v)}, at its floor (~{self.floor(r):g} mbar)")
+                elif fs == 0 and self.at_ceiling(r, v):
+                    txt.append(f"{r} reads {fmt_p(v)}, at its ceiling: at least that")
+            return txt
+
+        if inr:
+            lvl = min(s[0][0] for s in inr)
+            at = [s for s in inr if s[0][0] == lvl]
+            vac = [s for s in at if s[2][1] == 0]
+            (nd, hops, via), ref, (v, fs, reg, _) = min(vac or at, key=lambda s: s[0][1])
+            why = []
+            if fs == 0 and any(s[2][1] > 0 for s in at):
+                why.append("below 1 mbar: the CCG, not a manometer")
+            elif fs > 0 and len(at) > 1:
+                why.append("the nearest gauge in range")
+            why += why_not([s for s in out_of if s[0][0] <= lvl])
+            return {"by": ref, "mbar": v, "register": reg, "via": list(via),
+                    "why": "; ".join(why)}
+        # Nothing in range: the nearest gauge's reading, for what it says.
+        lvl = min(s[0][0] for s in seen)
+        near = [(r, g[0], g[1]) for (d, r, g) in seen if d[0] == lvl]
+        ref, v, _ = self._best(near)
+        (d, _, g) = next(s for s in seen if s[1] == ref)
+        return {"by": ref, "mbar": v, "register": g[2], "via": list(d[2]),
+                "why": "; ".join(["no gauge in range"] + why_not(seen))}
 
     def at_ceiling(self, ref: str, value: float) -> bool:
         """A gauge that tops out below its range for this gas (a PTR 90 with xenon): a reading
@@ -546,9 +639,9 @@ class LiveModel:
         return c is not None and value >= 0.9 * c
 
     def _best(self, gauges: List[Tuple[str, float, float]]) -> Optional[Tuple[str, float, float]]:
-        """The gauge to believe in a zone: a Setra above its floor and below full scale, the
-        smallest range first; else a vacuum gauge; else whatever there is."""
-        setras = [g for g in gauges if g[2] > 0 and SETRA_FLOOR * g[2] < g[1] < 0.999 * g[2]]
+        """When no gauge is in range: a Setra between its floor and full scale, the smallest range
+        first; else a vacuum gauge below its ceiling; else whatever there is."""
+        setras = [g for g in gauges if g[2] > 0 and self.floor(g[0]) <= g[1] < 0.999 * g[2]]
         if setras:
             return min(setras, key=lambda g: g[2])
         vac = [g for g in gauges if g[2] == 0 and not self.at_ceiling(g[0], g[1])]
@@ -560,6 +653,8 @@ class LiveModel:
         return min(gauges, key=lambda g: g[2]) if gauges else None
 
     def _fill_gas(self, sim, tags, flat, note, assumed) -> Dict[str, dict]:
+        allg = self._usable_gauges(sim, tags, flat)
+        adj = self._paths(sim)
         plan = []
         for z in sim.zones:
             if z.reservoir:
@@ -571,12 +666,11 @@ class LiveModel:
                 continue
             # A port of this zone's own: a two-port part's tag alone means its "a" side.
             anchor = big[0] if big else ports[0]
-            gauges = self._gauges_in(sim, z, tags, flat)
-            best = self._best(gauges)
-            entry = {"anchor": anchor, "label": z.label, "gauges": [g[0] for g in gauges]}
-            if best:
-                ref, val, _ = best
-                entry.update(source="register", by=ref, mbar=val)
+            own = [r for r, g in allg.items() if sim.zone_of[g[3]] is z]
+            entry = {"anchor": anchor, "label": z.label, "gauges": own}
+            pick = self._pick(sim, sim._node_for(anchor), allg, adj)
+            if pick:
+                entry.update(source="register", **pick)
             else:
                 hv = None
                 for o in big + owners:
@@ -641,7 +735,7 @@ class LiveModel:
                         if ((self.at_ceiling(ra, va) and vb >= va) or
                                 (self.at_ceiling(rb, vb) and va >= vb)):
                             continue          # a vacuum gauge at its ceiling: "at least"
-                        tol = max(0.05 * max(va, vb), SETRA_FLOOR * max(fa, fb), 3.0)
+                        tol = max(0.05 * max(va, vb), SETRA_TOL * max(fa, fb), 3.0)
                         if abs(va - vb) > tol:
                             out.append({"kind": "gauges disagree", "zone": z.label,
                                         "tags": [ra, rb],
@@ -652,7 +746,7 @@ class LiveModel:
             if z.tmin < sim.gas.tc:
                 ps = sim.gas.psat(z.tmin)
                 for ref, v, fs in gauges:
-                    tol = max(0.05 * ps, SETRA_FLOOR * fs, 3.0)
+                    tol = max(0.05 * ps, SETRA_TOL * fs, 3.0)
                     if v > ps + tol and not self.at_ceiling(ref, v):
                         out.append({"kind": "above the vapour pressure", "zone": z.label,
                                     "tags": [ref],

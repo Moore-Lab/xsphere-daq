@@ -55,6 +55,7 @@ RHO_L = 2.94             # g/cm^3, liquid near 165 K
 H_VAP = 12.64            # kJ/mol
 H_FUS = 2.27             # kJ/mol
 MARGIN_DT_K = 1.5        # walls above the coldest liquid, for the cold volume's temperature
+SETRA_FLOOR_MBAR = 1.0   # the Setras bottom out around 1 mbar (Lucas 12-21); below it, the CCG (vac_ghs)
 
 
 # ---------------------------------------------------------------- vapour curves
@@ -268,6 +269,22 @@ def _f(x) -> Optional[float]:
     return float(x) if isinstance(x, (int, float)) else None
 
 
+def ballast_line(c: dict, p1t: float, st: dict) -> str:
+    """The ballast from Setra #1, or, below its floor, what the CCG says (Lucas 12-21: a manometer
+    above ~1 mbar, the CCG below; the CCG sees the ballast through the open needle PV-2)."""
+    head = "ballast (Setra #1, on it since 12-21): "
+    if p1t >= SETRA_FLOOR_MBAR:
+        nb = n_gas_mmol(p1t, c["volumes_l"]["ballast"] / c["room_k"])
+        return head + f"{p1t:.1f} mbar true, ~{nb:.1f} mmol at room temperature"
+    nmax = n_gas_mmol(SETRA_FLOOR_MBAR, c["volumes_l"]["ballast"] / c["room_k"])
+    s = head + f"below ~{SETRA_FLOOR_MBAR:g} mbar (Setra #1 at its floor, {p1t:.2f}), under {nmax:.2f} mmol"
+    vac = _f(st.get("vac_ghs"))
+    if vac is not None and vac < 0.9:
+        s += (f"; the CCG reads {vac:.2g} mbar, which is the ballast while AV-1, PV-2, XV-7 and AV-2 are open "
+              f"(the gas page knows the hand valves)")
+    return s
+
+
 def assess(c: dict, st: dict, slope: Optional[float] = None, p4_ages=None) -> dict:
     """Read the live state against the model. Returns a dict with 'lines' for printing."""
     g = c["gauges"]
@@ -295,9 +312,7 @@ def assess(c: dict, st: dict, slope: Optional[float] = None, p4_ages=None) -> di
     if use < g["setra4_useless_below_mbar"]:
         lines.append(f"P {use:.1f} mbar: near vacuum on the cube side (Setra #4 is useless below 30 mbar)")
         if p1t is not None:
-            nb = n_gas_mmol(p1t, c["volumes_l"]["ballast"] / c["room_k"])
-            lines.append(f"ballast (Setra #1, on it since 12-21): {p1t:.1f} mbar true, ~{nb:.1f} mmol at room "
-                         f"temperature")
+            lines.append(ballast_line(c, p1t, st))
         return {"lines": lines, "warnings": warn, "ballast_mbar": p1t}
 
     ts = tsat(use)
@@ -330,8 +345,7 @@ def assess(c: dict, st: dict, slope: Optional[float] = None, p4_ages=None) -> di
                     "1 L bottle at 1130 mbar); judge the film by the pressure band, which stays where it was")
     # The ballast has its own gauge now (Setra #1): what is in it, and whether it is really joined to the cell.
     if p1t is not None:
-        nb = n_gas_mmol(p1t, c["volumes_l"]["ballast"] / c["room_k"])
-        lines.append(f"ballast (Setra #1, on it since 12-21): {p1t:.1f} mbar true, ~{nb:.1f} mmol at room temperature")
+        lines.append(ballast_line(c, p1t, st))
         joined = abs(p1t - use) <= max(5.0, 0.03 * use)
         if vv["ballast"] and not joined:
             warn.append(f"the inventory counts the ballast as open, but it reads {p1t:.0f} mbar against the cube's "

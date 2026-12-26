@@ -1,7 +1,7 @@
 # gasnet: where the gas goes in the gas-handling system
 
 Built 2026-12-20 from Lucas' R3 netlist (rev B; rev C adds the outer vacuum; rev D, 12-21, moves PI-2 to the
-ballast and swaps XV-3 and PV-1) and P&ID. Code: `xsphere_daq/gasnet/`. Tests: `tests/test_gasnet.py`,
+ballast and swaps XV-3 and PV-1; rev E, 12-21, puts the RGA AI-3 between XV-8 and the turbo) and P&ID. Code: `xsphere_daq/gasnet/`. Tests: `tests/test_gasnet.py`,
 `tests/test_gasnet_web.py`. The gas page (the P&ID with the rig's states on it, and a demo) is described under
 [The gas page](#the-gas-page); the AI's tools under [The AI's tools](#the-ais-tools).
 
@@ -182,6 +182,7 @@ and `expect` (a check). The five bundled ones all pass (`tests/test_gasnet.py` r
 | VP-2 | `turbo_ghs_*` | the gas-handling turbo |
 | VP-4 / VP-3 | `turbo_outer_*` / none (assumed on while VP-4 runs) | the OVC turbo (TURBOVAC 90 i) and its diaphragm backing pump (rev C) |
 | XV-12 | none (hand) | the OVC turbo's manual gate valve |
+| AI-3 | none: the RGA (SRS RGA200, /rga) | between XV-8 and the turbo VP-2 (rev E, Lucas 12-21), so with XV-8 shut it sees the turbo's inlet, not the manifold, and PI-3 (`vac_ghs`) is on the other side of XV-8 |
 | PI-5 | `vac_outer` | PTR90 #2 on the OVC side of XV-12. Dead since 11-18 (0 V, 4.8e-12 mbar): below `dead_below_mbar` (1e-9) it is no reading, so the OVC's pressure is what you set (`gas:OVC-1`) or assumed empty |
 | OVC-1 | - | the outer vacuum: `volume` 30 L (guess), `contents: air` (the live page fills it with air) |
 | DW-1 | `scale_ln_kg` (and `scale_gross_*`, `scale_tare_*`, `scale_live_*`, `scale_samples`, `scale_connected`, `scale_stable`) | the platform scale under the LN2 dewar (slow control, 12-21): LN2 = the minute's median gross minus the tare a person enters; litres = kg / 0.807. Only a fresh `scale_ln_kg` counts: none until a tare is set, stale while someone stands on the platform. Without one, what a person set (litres), else `ln2_l` (a guess) |
@@ -222,11 +223,26 @@ and drawn dashed with a "?".
 
 From those, `live.LiveModel` builds the model: valves from the registers or the hand, LN2 from the level sensors
 (liquid or not), the chamber's TIs pinned to their live readings, heaters on only at a plausible setpoint (the 3 K
-interlock placeholder means off), the room from the GHS cart's air, and each zone's gas from its best gauge (a Setra
-above its floor, else the PTR 90 below its xenon ceiling) or the hand-set pressure, else empty.
+interlock placeholder means off), the room from the GHS cart's air, and each zone's gas from a gauge, else the
+hand-set pressure, else empty.
 
-**Checks** compare the gauges with the valve states: two gauges in one volume that disagree (beyond the larger
-Setra's floor, 0.5 % of full scale) mean a valve set open is really shut, or a gauge is wrong; a gauge above the
+**Which gauge gives a volume its pressure** (Lucas 12-21). First by range, then by nearness:
+- **Range.** The Setras are manometers for positive pressure: they bottom out around 1 mbar (`floor_mbar`, default
+  1; Setra #4 3, since it reads 2.2 mbar at vacuum). The CCG (PI-3, the PTR 90) reads below 1 mbar and tops out at
+  ~1 mbar with xenon (`ceiling_mbar`). So below 1 mbar the CCG gives the pressure, above it a Setra.
+- **Nearness.** A volume takes its own gauges first, then those through the fewest open needles, then the fewest
+  parts away. An open needle does not stop a gauge reading the other side: once the flow through it settles, the
+  pressures match. So with AV-1, PV-2, XV-7 and AV-2 open, the CCG on the pump line reads the ballast; and above
+  1 mbar the ballast's Setra (PI-2) gives the ballast and the bottle's (PI-1) the bottle, even with every valve open.
+- In one volume, a CCG in range wins over a Setra (a Setra near 1 mbar is reading its offset).
+- With no gauge in range, the nearest gauge's reading is used, and the page says it is at its floor or ceiling.
+
+The page and `gas_state` name the gauge for every volume, the needles it reads through, and why. A Setra below its
+floor shows as "< 1 mbar" on the drawing. `xecell now` follows the same rule for the ballast: below Setra #1's floor
+it gives the CCG's reading.
+
+**Checks** compare the gauges with the valve states: two gauges in one volume that disagree (beyond 0.5 % of the
+larger Setra's full scale) mean a valve set open is really shut, or a gauge is wrong; a gauge above the
 vapour pressure of its volume's coldest spot means the same, or a cold reading is wrong. A PTR 90 at its ~1 mbar
 xenon ceiling only says "at least". A turbo the registers say is running, with more than 1 mbar at its inlet in the
 model, is a check too: a valve set open is shut, or the turbo is in trouble.

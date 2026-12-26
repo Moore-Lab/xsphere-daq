@@ -49,6 +49,12 @@ RULES = [
     "is below 1 mbar. A backing pump with no register is taken as on while its turbo runs.",
     "Air: every volume also carries air, which never condenses. The outer vacuum (OVC-1) holds "
     "air, not xenon, and has no gas path to the xenon side.",
+    "Gauges (Lucas 12-21): on the live model each volume takes its pressure first by range, then "
+    "by nearness. The Setras (manometers) read from ~1 mbar up and sit at their floor below it; "
+    "the CCG (PI-3, PTR 90) reads below 1 mbar and tops out at ~1 mbar with xenon. So below 1 "
+    "mbar the CCG gives every volume it sees, and above it each volume takes its nearest Setra: "
+    "its own first, then through the fewest open needles. An open needle does not stop a gauge "
+    "reading the other side. gas_state says which gauge gave each volume, and through what.",
     "What the live model cannot read it assumes: hand valves shut, needles shut, disks intact, "
     "a volume no gauge sees empty. A person can set these on the gas page; gas_state lists "
     "every assumption. Check the ones your prediction depends on.",
@@ -61,7 +67,7 @@ PASSIVE_TYPES = {"vcr_fitting", "tee", "cross", "tube", "welded_tube", "mnpt_thr
 PARAM_KEYS = ("volume", "normally", "register", "register_prefix", "range_mbar", "burst_psig",
               "burst_mbar", "setpoint_mbar", "speed_lps", "ultimate_mbar", "damage_inlet_mbar",
               "flow_sccm_at_1bar", "capacity_l", "ln2_l", "contents", "dead_below_mbar",
-              "ceiling_mbar", "where", "why")
+              "ceiling_mbar", "floor_mbar", "where", "why")
 
 
 def _passive(sim: GasNet, ref: str) -> bool:
