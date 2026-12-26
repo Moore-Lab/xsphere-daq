@@ -1,0 +1,80 @@
+{
+  "about": "The cryostat as built: the Fusion export (000Assembly.step) plus the changes below, each with who said so and when. `python -m xsphere_daq.cad build` applies them. Add a change here rather than editing the built files; when Fusion catches up with a change, mark it in_fusion and the builder skips it.",
+  "sources": {
+    "assembly": "C:\\Users\\xbox\\Desktop\\000Assembly.step",
+    "trap": "C:\\Users\\xbox\\Desktop\\Magnetic Trap Assembly V3.step",
+    "nozzle_clamp": "C:\\Users\\xbox\\Desktop\\nozzle_clamp.step"
+  },
+  "out": "C:\\Users\\xbox\\Desktop\\CAD\\asbuilt",
+  "assembly_note": "Fusion export of 2026-12-20 02:39; geometrically identical to the 2026-10-30 export in Desktop\\CAD (166 solids, same places and volumes; only the '.f3d' in the names differs).",
+  "changes": [
+    {
+      "id": "trap-bottom-flange",
+      "what": "The magnetic trap stands on the cube's bottom flange: its CF blank replaces the bottom viewport, the post rises along +z, the upper pole pair above the lower one, the tips at the cube centre.",
+      "remove": [
+        "Cube_SubAssembly:1/vpzl-275lyag:5"
+      ],
+      "add": "trap",
+      "rotate_deg": -90,
+      "status": {
+        "flange": "confirmed: Lucas 2026-12-21 ('Yes, bottom flange')",
+        "slot_direction": "confirmed by Lucas's photos 2026-12-21: through a side window the pole tips are seen end-on (photo 1), through the front window the pole clamps run left-right (photo 2). First inferred from the bolt patterns: the blank's six bolt holes sit at 0, +-60, +-120, 180 deg from the slot and the cube's bottom bolts at +-30, +-90, +-150 deg from x, so the slot can only lie at 30 + 60k deg, and only 90 or -90 runs it between the side windows",
+        "facing": "confirmed: Lucas 2026-12-21 ('the front of the trap (not the holder) faces towards the viewport, and the back (side with the holder) towards the tree'): -90 puts the post (base_V3, the holder) on the +x side, toward the tree, and the pole pieces' open face with the pole clamps on the -x side, toward the front window. The first build (+90) had it the other way round. His photo 2 shows the pole clamps through the front window.",
+        "washers": "not drawn: Lucas 10-29, the post stands on washers on its blank; the trap STEP seats it flat"
+      }
+    },
+    {
+      "id": "nozzle-clamp",
+      "what": "The copper nozzle clamp (HTR3) behind the Xe feedthrough's CF flange, on the tube axis, bolted with the flange bolts.",
+      "add": "nozzle_clamp",
+      "status": {
+        "part": "confirmed: Lucas 2026-12-20 (Desktop\\nozzle_clamp.step, copper, heater in the clamp, RTD1 in the flange)",
+        "placement": "as the thermal session placed it 2026-12-20 (runs/thermal_20261220/add_nozzle_clamp.py): clamp frame rotated -90 deg about z, its face on the flange's back face, centred on the feedthrough tube's axis (y -12.337, z 420.547, read off the tube; it is the cube's centre line). Its round 2.75 in edge then touches the tree's top plate along a line (gap 0). The 12-20 placement used z 420.5 and showed 0.05 mm. Whether they touch on the rig is not confirmed; the thermal fit prefers a contact (0.06 W/K)"
+      }
+    },
+    {
+      "id": "nozzle-braids",
+      "what": "Four 6 AWG ultra-flexible tin-plated copper braids (McMaster 2196K51, lugs 6926K346) in two pairs, one each side of the tube axis, from the underside of the tree's root (the top of the tree), just behind the clamp, to the clamp's back face. Both lugs of a pair share one screw at each end.",
+      "add": "nozzle_braids",
+      "status": {
+        "parts": "confirmed: Lucas 2026-12-20 (four braids, 125 mm between lugs); his photos 2026-12-21 show them as two pairs, the two lugs of a pair on one screw at each end",
+        "tree_end": "confirmed: Lucas 2026-12-21 ('braids for connecting the top of the tree to the nozzle clamp', with photos): each pair hangs from one screw in the underside of the root, just behind the clamp, beside it. The 12-20 note ('to the centre of the bottom of the tree (the branch)') and the first drawing (around the bottom plate's edge to its underside) were wrong",
+        "clamp_end": "read from the photos, not confirmed: the clamp's lower 1/4-20 tapped hole on each side (25.43 mm across, 14.68 below the axis), the lugs' barrels pointing out along +x; the upper two tapped holes look empty",
+        "route": "drawn 12-21: root screws 9 mm behind the clamp's back face and 25.4 mm to each side of the axis (read off the photos; the Fusion root has no holes there); each braid drops from the root, loops back behind the clamp (to x ~105) and returns into its clamp lug, 125 mm lug to lug; the loop's shape is drawn, not measured. Clear of every part"
+      }
+    },
+    {
+      "id": "cube-screwed-plates",
+      "what": "The cold-finger plates are screwed to the cube: four brass 1/4-20 screws through each plate into tapped holes in the cube's top and bottom faces, at the corners of a 57.15 mm (2.25 in) square on the cube's axis. The four brass threaded rods that clamped the plates together are gone, and so are the plates' front ears that held the front two: the plates end at the cube's front face.",
+      "remove": [
+        "Cube_SubAssembly:1/93025A966_Brass Threaded Rod:1",
+        "Cube_SubAssembly:1/93025A966_Brass Threaded Rod:2",
+        "Cube_SubAssembly:1/93025A966_Brass Threaded Rod:3",
+        "Cube_SubAssembly:1/93025A966_Brass Threaded Rod:4"
+      ],
+      "add": "plate_screws",
+      "params": {
+        "square_mm": 57.15,
+        "thread_d_mm": 6.35,
+        "clear_d_mm": 6.6,
+        "tap_depth_mm": 9.53,
+        "length_mm": 19.05,
+        "front_proud_mm": 0.0,
+        "button_head_mm": [
+          11.11,
+          3.51
+        ],
+        "socket_head_mm": [
+          9.53,
+          6.35
+        ]
+      },
+      "status": {
+        "rods": "confirmed: Lucas 2026-12-21 ('we dont have the threaded rods anymore. The cube is tapped and there are through holes on the clamps now. You can see it in some of the photos')",
+        "screws": "read from his chamber photos of 2026-12-21, not confirmed: four brass screws in each plate, button heads on the top plate (photos 8, 9), socket heads under the bottom one (photos 2, 3, 4). Their centres sit 27.7-28.1 mm from the cube's axis in x and in y (photo 2, against the top flange's bolts; photo 9, fitted to the same bolt circle); drawn on a 2.25 in square (28.575 mm), which puts the button heads just clear of the top flange, as in photo 9. Size 1/4-20 from the heads (9.5-10 mm across); the length (3/4 in, 6.35 mm into the cube) is a guess",
+        "plates": "read from photo 2: the plates are 82-83 mm wide beside the cube (the export's 82.55 mm waist) and end flush with the cube's front face, within about 2 mm. So they are the export's Cold Finger V1 less its front ears (101.6 mm wide, 12 mm in front of the cube, with the front rods' holes). Behind the cube they step out to the full width, as drawn (photo 9). The back rods' two holes are left as the export has them; whether the plates still have them is not known",
+        "cube": "the tapped holes are drawn at the thread's major diameter, 9.53 mm deep, so the screws fit without overlap. Photos 2 and 8 also show tapped holes near the corners of the cube's other faces; not drawn"
+      }
+    }
+  ]
+}
