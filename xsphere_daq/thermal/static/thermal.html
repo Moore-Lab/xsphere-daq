@@ -1,0 +1,175 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thermal — xsphere-daq</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #111; --panel: #161616; --line: #262626; --text: #ddd; --text2: #9c9c9c; --text3: #777;
+    --warn: #e9a250; --bad: #eb6263; --good: #0aac23; --hl: #fff;
+    /* series follow the thing, the same as on the Gas handling page */
+    --c-top: #9887ef; --c-bottom: #00a888; --c-nozzle: #eb6263; --c-tree: #338ced;
+    --c-clamp: #e76624; --c-trap-lo: #d28e05; --c-trap-hi: #e24d8b; --c-window: #0aac23;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px system-ui, sans-serif;
+         display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 8px 12px;
+           border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; margin: 0 4px 0 0; font-weight: 600; }
+  header .grp { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  header .grp[hidden] { display: none; }
+  .note { color: var(--text2); font-size: 12px; line-height: 1.45; }
+  .dim { color: var(--text3); }
+  .ok { color: var(--good); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+  select, input, button { font: inherit; color: var(--text); background: #1c1c1c; border: 1px solid #3a3a3a;
+                          border-radius: 4px; padding: 3px 8px; }
+  input[type=number] { width: 6.2em; }
+  button { cursor: pointer; background: #262626; }
+  button:hover:not(:disabled) { background: #313131; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.on { border-color: #3a8a4a; color: #9e9; }
+  button.warnb { border-color: #7a3a3a; color: #f99; }
+  button.armed { border-color: var(--warn); color: var(--warn); }
+  button.tiny { padding: 0 6px; font-size: 12px; }
+  .pill { padding: 2px 10px; border-radius: 999px; border: 1px solid #444; font-weight: 600; }
+  .pill.read { background: #1d2f45; border-color: #2c5a8a; }
+  .pill.demo { background: #3a2a14; border-color: #8a5a1e; }
+  main { flex: 1; display: flex; min-height: 0; }
+  #stage { flex: 1; position: relative; min-width: 0; overflow: hidden; background: #0f0f10; }
+  #gl { width: 100%; height: 100%; display: block; cursor: grab; }
+  #gl:active { cursor: grabbing; }
+  #labels { position: absolute; inset: 0; pointer-events: none; }
+  .mk { position: absolute; width: 0; height: 0; }
+  /* the point on the part; a minimised label is just this box, click it to open the label again */
+  .mk .dot { position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%; background: #fff;
+             box-shadow: 0 0 0 2px #0f0f10; pointer-events: auto; cursor: pointer; }
+  .mk.min .dot { left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 2px; border: 1px solid #0f0f10; }
+  .mk .ln { position: absolute; left: 4px; width: 6px; border-left: 1px solid #666; border-bottom: 1px solid #666; }
+  .mk .t { position: absolute; left: 10px; font-size: 10.5px; line-height: 1.25; white-space: nowrap; font-variant-numeric: tabular-nums;
+           background: rgba(15,15,16,.82); border-left: 2px solid #888; border-radius: 2px;
+           padding: 0 4px; color: var(--text); pointer-events: auto; cursor: pointer; }
+  .mk.min .t, .mk.min .ln { display: none !important; }
+  .mk.flip .t { left: auto; right: 10px; border-left: none; border-right: 2px solid #888; }
+  .mk.flip .ln { left: auto; right: 4px; border-left: none; border-right: 1px solid #666; }
+  .mk.flip.rtd .t { border-right-color: #cfcfcf; } .mk.flip.heater .t { border-right-color: #e98a3a; }
+  .mk.flip.ln2 .t { border-right-color: var(--c-tree); } .mk.flip.model .t { border-right: 2px dashed #888; }
+  .mk.rtd .t { border-left-color: #cfcfcf; }
+  .mk.heater .t { border-left-color: #e98a3a; } .mk.heater .dot { background: #e98a3a; }
+  .mk.model .t { border-left-color: #888; border-left-style: dashed; color: var(--text2); } .mk.model .dot { background: #999; }
+  .mk.ln2 .t { border-left-color: var(--c-tree); } .mk.ln2 .dot { background: var(--c-tree); }
+  .mk.stuck { opacity: .55; }
+  #tools { position: absolute; left: 10px; top: 10px; background: rgba(17,17,17,.9); border: 1px solid #2a2a2a;
+           border-radius: 5px; padding: 4px 6px; font-size: 12px; color: var(--text2); max-width: 290px; }
+  #tools.folded .tbody { display: none; }
+  #tools .tbody { padding: 2px 2px 2px; }
+  #tools .row { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin: 3px 0; }
+  #tools label { display: inline-flex; gap: 3px; align-items: center; cursor: pointer; }
+  #tools input[type=checkbox] { margin: 0; }
+  #tools details summary { cursor: pointer; }
+  #toolsbtn { background: none; border: none; color: var(--text); font-weight: 600; padding: 0 2px; }
+  #key { position: absolute; left: 10px; bottom: 10px; background: rgba(17,17,17,.9); border: 1px solid #2a2a2a;
+         border-radius: 5px; padding: 6px 9px; font-size: 11px; color: var(--text2); line-height: 1.5; }
+  #key .bar { width: 240px; height: 9px; border-radius: 2px; margin: 3px 0 1px; }
+  #key .ticks { display: flex; justify-content: space-between; width: 240px; }
+  #hint { position: absolute; right: 10px; bottom: 10px; font-size: 11px; color: var(--text3); text-align: right; }
+  #tip { position: fixed; pointer-events: none; background: #1d1d1d; border: 1px solid #444; border-radius: 4px;
+         padding: 6px 8px; font-size: 12px; line-height: 1.45; max-width: 360px; display: none; z-index: 9;
+         white-space: pre-line; }
+  #banner { padding: 6px 12px; font-size: 12px; background: #2a1d10; border-bottom: 1px solid #5a3a1a; display: none; }
+  aside { width: min(500px, 42vw); flex: none; border-left: 1px solid var(--line); overflow-y: auto; overflow-x: hidden;
+          padding: 10px 12px 40px; }
+  aside h2 { font-size: 13px; margin: 16px 0 6px; font-weight: 600; }
+  aside h2:first-child { margin-top: 2px; }
+  aside h2 .sub { color: var(--text2); font-weight: 400; font-size: 12px; margin-left: 6px; }
+  table.st { border-collapse: collapse; width: 100%; font-size: 12px; }
+  table.st th { text-align: left; font-weight: 500; color: var(--text2); padding: 2px 4px; border-bottom: 1px solid #2a2a2a; }
+  table.st td { padding: 3px 4px; border-top: 1px solid #222; vertical-align: top; }
+  table.st td.r, table.st th.r { text-align: right; font-variant-numeric: tabular-nums; }
+  table.st td.tag { font-weight: 600; white-space: nowrap; }
+  table.st td.src { color: var(--text3); font-size: 11px; }
+  table.st tr.grp td { border-top: none; padding-top: 9px; color: var(--text2); font-weight: 600; }
+  .sw { display: inline-block; width: 10px; height: 0; border-top: 2px solid var(--c); vertical-align: middle; margin-right: 5px; }
+  .sw.dash { border-top-style: dashed; }
+  .stale { color: var(--warn); }
+  .box { border: 1px solid #2c2c2c; border-radius: 6px; padding: 8px 10px; margin: 6px 0; background: #141414; }
+  .box .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 5px 0; }
+  .ctl { display: grid; grid-template-columns: 6.5em 6.4em 1fr; gap: 4px 8px; align-items: center; font-size: 12px; }
+  .ctl .z { font-weight: 600; }
+  .chk { border-left: 3px solid var(--warn); background: #221c12; padding: 5px 8px; margin: 5px 0; font-size: 12px; line-height: 1.45; }
+  .chk.badc { border-color: var(--bad); background: #221515; }
+  .chk.okc { border-color: var(--good); background: #142014; }
+  .msg { min-height: 1em; font-size: 12px; }
+  #events { font-size: 12px; max-height: 240px; overflow-y: auto; }
+  #events div { padding: 2px 0; border-top: 1px solid #1f1f1f; }
+  #events .t { color: var(--text3); display: inline-block; width: 5.2em; }
+  #events .warn { color: var(--warn); } #events .ln2 { color: #7ab8f5; }
+  details summary { cursor: pointer; color: var(--text2); font-size: 12px; margin: 6px 0; }
+  .charts .chart { margin: 4px 0 12px; }
+  .charts .ctitle { font-size: 12px; color: var(--text2); }
+  .legend { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11px; color: var(--text2); margin: 2px 0; }
+  .legend span::before { content: ""; display: inline-block; width: 12px; height: 0; border-top: 2px solid var(--c);
+                         vertical-align: middle; margin-right: 4px; }
+  .legend span.dash::before { border-top-style: dashed; }
+  .lvl { height: 10px; background: #1c2430; border-radius: 3px; overflow: hidden; width: 160px; display: inline-block; vertical-align: middle; }
+  .lvl > div { height: 100%; background: var(--c-tree); }
+  ul.tight { margin: 4px 0; padding-left: 18px; } ul.tight li { margin: 2px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Thermal <span class="dim" id="sub"></span></h1>
+  <select id="mode" title="Read states: the rig as the slow control reads it, beside the model. Demo: the model on its own, to try things.">
+    <option value="read">Read states</option>
+    <option value="demo">Demo</option>
+  </select>
+  <span class="pill read" id="modepill">READ</span>
+  <span class="grp" id="readbar">
+    <span>slow control <b id="slow">…</b></span>
+    <span class="note" id="syncnote"></span>
+    <button id="resync" class="tiny" title="Start the model again from the walls the RTDs read now (steady state)">Re-sync model</button>
+  </span>
+  <span class="grp" id="demobar" hidden>
+    <select id="preset"></select>
+    <button id="restart" title="Start this preset again">Start again</button>
+    <button id="play">Pause</button>
+    <select id="speed" title="Model time per second of yours"></select>
+    <span>t = <b id="clock">0:00</b></span>
+    <button id="heatersoff" class="warnb" title="All three PID zones off (as an interlock trip parks them)">Heaters off</button>
+  </span>
+</header>
+<div id="banner"></div>
+<main>
+  <div id="stage">
+    <canvas id="gl"></canvas>
+    <div id="labels"></div>
+    <div id="tools" class="folded">
+      <button id="toolsbtn" title="Show or hide the view, colour and label settings">View ▸</button>
+      <div class="tbody">
+      <div class="row"><b style="color:var(--text)">View</b>
+        <button class="tiny" data-view="cold">cold mass</button><button class="tiny" data-view="cube">cube</button><button class="tiny" data-view="fit">all</button>
+        <button class="tiny" data-orbit="front">front</button><button class="tiny" data-orbit="side">side</button><button class="tiny" data-orbit="top">top</button></div>
+      <div class="row"><b style="color:var(--text)">Colour</b>
+        <select id="cmode"><option value="rel">relative to the bottom wall</option><option value="abs">temperature</option></select>
+        <select id="crange"></select></div>
+      <div class="row"><b style="color:var(--text)">Paint</b>
+        <select id="paint"><option value="now">the model now</option><option value="settle">where it settles</option><option value="whatif">end of the what-if</option></select></div>
+      <details><summary>parts shown, see-through</summary><div id="groups"></div></details>
+      <div class="row"><label><input type="checkbox" id="showlabels" checked> labels</label>
+        <button class="tiny" id="labelsopen" title="Open every label">open all</button><button class="tiny" id="labelsmin" title="Shrink every label to its box">minimise all</button></div>
+      <div class="row dim" style="font-size:11px">Click a label to shrink it to a box on its spot; click the box to open it again.</div>
+      </div>
+    </div>
+    <div id="key"></div>
+    <div id="hint">drag: turn · right-drag: pan · wheel: zoom · double-click: all<br>click a part for its temperatures</div>
+  </div>
+  <aside id="side"></aside>
+</main>
+<div id="tip"></div>
+<script src="static/viewer.js"></script>
+<script src="static/thermal.js"></script>
+</body>
+</html>

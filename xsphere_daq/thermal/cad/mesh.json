@@ -1,0 +1,2737 @@
+{
+"made": "2026-12-21 22:22",
+"units": "mm",
+"up": "z",
+"source": "Desktop\\000Assembly.step (cold parts), Magnetic Trap Assembly V3.step, nozzle_clamp.step",
+"quant": {
+"lo": [
+-162.79639054844216,
+-96.02960945166498,
+353.87169058557197
+],
+"scale": [
+0.005889355143896703,
+0.0025541856135746287,
+0.008949920651875465
+],
+"note": "mm = lo + (int16 + 32767) * scale"
+},
+"layout": "per part: pos int16 x3, nrm int8 x4, idx uint16 x3 (local), w uint8 x len(nodes) when more than one node; offsets in bytes",
+"bin": "mesh-99ec274666.bin",
+"bytes": 2762208,
+"triangles": 163744,
+"cube_center": [
+-115.2,
+-12.3,
+420.5
+],
+"trap_placement": "on the cube's bottom flange, front toward the viewport, post toward the tree (Lucas 12-21); matrix from the CAD as-built",
+"trap_matrix": [
+[
+0.0,
+1.0,
+0.0,
+-110.091391
+],
+[
+-1.0,
+0.0,
+0.0,
+-12.336609
+],
+[
+0.0,
+0.0,
+1.0,
+384.453291
+]
+],
+"parts": [
+{
+"id": 52,
+"label": "LN2 vessel wall",
+"group": "vessel",
+"mat": "ss304",
+"nodes": [
+"vessel_wall"
+],
+"src": "ln2_chamber/fn-0600/A0001731/P0001632",
+"nv": 360,
+"nt": 356,
+"bbox": [
+[
+73.17,
+-60.03,
+529.86
+],
+[
+174.69,
+41.49,
+777.4
+]
+],
+"pos": 0,
+"nrm": 2160,
+"idx": 3600
+},
+{
+"id": 53,
+"label": "LN2 vessel top",
+"group": "vessel",
+"mat": "ss304",
+"nodes": [
+"vessel_top"
+],
+"src": "ln2_chamber/fn-0600/A0001731/P0000235",
+"nv": 7489,
+"nt": 9144,
+"bbox": [
+[
+48.17,
+-85.03,
+768.69
+],
+[
+199.76,
+66.56,
+788.5
+]
+],
+"pos": 5736,
+"nrm": 50672,
+"idx": 80628
+},
+{
+"id": 54,
+"label": "LN2 vessel bottom flange",
+"group": "vessel",
+"mat": "ss304",
+"nodes": [
+"vessel_bot"
+],
+"src": "ln2_chamber/fn-0600/A0000657/P0000448",
+"nv": 7074,
+"nt": 8748,
+"bbox": [
+[
+48.14,
+-85.03,
+518.76
+],
+[
+199.76,
+66.56,
+540.09
+]
+],
+"pos": 135492,
+"nrm": 177936,
+"idx": 206232
+},
+{
+"id": 55,
+"label": "LN2 vessel bottom flange",
+"group": "vessel",
+"mat": "ss304",
+"nodes": [
+"vessel_bot"
+],
+"src": "ln2_chamber/fn-0600/A0000657/P0000507",
+"nv": 2957,
+"nt": 4396,
+"bbox": [
+[
+63.71,
+-69.44,
+519.42
+],
+[
+184.12,
+51.0,
+533.06
+]
+],
+"pos": 258720,
+"nrm": 276464,
+"idx": 288292
+},
+{
+"id": 56,
+"label": "LN2 vessel top",
+"group": "vessel",
+"mat": "ss304",
+"nodes": [
+"vessel_top"
+],
+"src": "ln2_chamber/cf0600s2/A0054174-1",
+"nv": 6119,
+"nt": 6600,
+"bbox": [
+[
+48.17,
+-85.03,
+788.5
+],
+[
+199.76,
+66.56,
+808.32
+]
+],
+"pos": 314668,
+"nrm": 351384,
+"idx": 375860
+},
+{
+"id": 57,
+"label": "LN2 vessel top",
+"group": "vessel",
+"mat": "ss304",
+"nodes": [
+"vessel_top"
+],
+"src": "ln2_chamber/cf0600s2/HN-0275X",
+"nv": 4078,
+"nt": 5084,
+"bbox": [
+[
+53.99,
+-46.8,
+791.2
+],
+[
+123.08,
+22.21,
+853.68
+]
+],
+"pos": 415460,
+"nrm": 439928,
+"idx": 456240
+},
+{
+"id": 58,
+"label": "LN2 vessel top",
+"group": "vessel",
+"mat": "ss304",
+"nodes": [
+"vessel_top"
+],
+"src": "ln2_chamber/cf0600s2/HN-0275X",
+"nv": 4078,
+"nt": 5084,
+"bbox": [
+[
+124.84,
+-40.61,
+791.2
+],
+[
+193.93,
+28.41,
+853.68
+]
+],
+"pos": 486744,
+"nrm": 511212,
+"idx": 527524
+},
+{
+"id": 59,
+"label": "LN2 vessel feedthrough",
+"group": "vessel",
+"mat": "ss304",
+"nodes": [
+"vessel_top"
+],
+"src": "ln2_chamber/100013_AGP",
+"nv": 10545,
+"nt": 10156,
+"bbox": [
+[
+124.72,
+-40.81,
+853.68
+],
+[
+194.06,
+28.53,
+869.68
+]
+],
+"pos": 558028,
+"nrm": 621300,
+"idx": 663480
+},
+{
+"id": 60,
+"label": "LN2 vessel top",
+"group": "vessel",
+"mat": "ss304",
+"nodes": [
+"vessel_top"
+],
+"src": "ln2_chamber/lft322tete_ln2",
+"nv": 3116,
+"nt": 3292,
+"bbox": [
+[
+53.99,
+-46.8,
+828.28
+],
+[
+123.08,
+22.21,
+929.88
+]
+],
+"pos": 724416,
+"nrm": 743112,
+"idx": 755576
+},
+{
+"id": 61,
+"label": "vessel spacer",
+"group": "vessel",
+"mat": "ss304",
+"nodes": [
+"vessel_top"
+],
+"src": "ln2_chamber/v2_Chamber_Spacer",
+"nv": 290,
+"nt": 268,
+"bbox": [
+[
+109.39,
+-74.46,
+808.32
+],
+[
+139.67,
+-15.31,
+833.72
+]
+],
+"pos": 775328,
+"nrm": 777068,
+"idx": 778228
+},
+{
+"id": 62,
+"label": "vessel spacer",
+"group": "vessel",
+"mat": "ss304",
+"nodes": [
+"vessel_top"
+],
+"src": "ln2_chamber/v2_Chamber_Spacer",
+"nv": 290,
+"nt": 268,
+"bbox": [
+[
+103.19,
+-3.61,
+808.32
+],
+[
+133.47,
+55.54,
+833.72
+]
+],
+"pos": 779836,
+"nrm": 781576,
+"idx": 782736
+},
+{
+"id": 63,
+"label": "LN2 vessel bottom flange",
+"group": "vessel",
+"mat": "ss304",
+"nodes": [
+"vessel_bot"
+],
+"src": "ln2_chamber/f0600x000n",
+"nv": 6251,
+"nt": 6828,
+"bbox": [
+[
+48.17,
+-85.03,
+498.94
+],
+[
+199.76,
+66.56,
+518.76
+]
+],
+"pos": 784344,
+"nrm": 821852,
+"idx": 846856
+},
+{
+"id": 64,
+"label": "viewport +y",
+"group": "viewports",
+"mat": "ss304",
+"nodes": [
+"vp_py.face_a",
+"vp_py.face_b",
+"vp_py.rim_a",
+"vp_py.rim_b",
+"vp_py.bore"
+],
+"src": "Cube_SubAssembly/vpzl-275lyag",
+"nv": 3106,
+"nt": 3416,
+"bbox": [
+[
+-150.08,
+22.59,
+385.67
+],
+[
+-80.26,
+35.29,
+455.42
+]
+],
+"pos": 887824,
+"nrm": 906460,
+"idx": 918884,
+"w": 939380
+},
+{
+"id": "glass_py",
+"label": "viewport +y glass",
+"group": "viewports",
+"mat": "glass",
+"nodes": [
+"glass_py"
+],
+"src": "",
+"nv": 194,
+"nt": 192,
+"bbox": [
+[
+-134.9,
+27.44,
+400.8
+],
+[
+-95.5,
+30.74,
+440.2
+]
+],
+"pos": 954912,
+"nrm": 956076,
+"idx": 956852
+},
+{
+"id": 65,
+"label": "6-way cube",
+"group": "cube",
+"mat": "ss304",
+"nodes": [
+"cube.rtd_top",
+"cube.rtd_bot",
+"cube.top_flange",
+"cube.top_corners",
+"cube.bot_flange",
+"cube.bot_corners",
+"cube.top_thread0",
+"cube.bot_thread0",
+"cube.top_thread1",
+"cube.bot_thread1",
+"cube.top_thread2",
+"cube.bot_thread2",
+"cube.top_thread3",
+"cube.bot_thread3",
+"cube.py_up",
+"cube.py_dn",
+"cube.my_up",
+"cube.my_dn",
+"cube.mx_up",
+"cube.mx_dn",
+"cube.px_up",
+"cube.px_dn"
+],
+"src": "Cube_SubAssembly/cu6-0275",
+"nv": 8210,
+"nt": 8962,
+"bbox": [
+[
+-150.1,
+-47.26,
+385.62
+],
+[
+-80.25,
+22.59,
+455.47
+]
+],
+"pos": 958004,
+"nrm": 1007264,
+"idx": 1040104,
+"w": 1093876
+},
+{
+"id": 66,
+"label": "viewport -y",
+"group": "viewports",
+"mat": "ss304",
+"nodes": [
+"vp_my.face_a",
+"vp_my.face_b",
+"vp_my.rim_a",
+"vp_my.rim_b",
+"vp_my.bore"
+],
+"src": "Cube_SubAssembly/vpzl-275lyag",
+"nv": 3106,
+"nt": 3416,
+"bbox": [
+[
+-150.08,
+-59.96,
+385.67
+],
+[
+-80.26,
+-47.26,
+455.42
+]
+],
+"pos": 1274496,
+"nrm": 1293132,
+"idx": 1305556,
+"w": 1326052
+},
+{
+"id": "glass_my",
+"label": "viewport -y glass",
+"group": "viewports",
+"mat": "glass",
+"nodes": [
+"glass_my"
+],
+"src": "",
+"nv": 194,
+"nt": 192,
+"bbox": [
+[
+-134.9,
+-55.11,
+400.8
+],
+[
+-95.5,
+-51.81,
+440.2
+]
+],
+"pos": 1341584,
+"nrm": 1342748,
+"idx": 1343524
+},
+{
+"id": 67,
+"label": "viewport -x (front)",
+"group": "viewports",
+"mat": "ss304",
+"nodes": [
+"vp_mx.face_a",
+"vp_mx.face_b",
+"vp_mx.rim_a",
+"vp_mx.rim_b",
+"vp_mx.bore"
+],
+"src": "Cube_SubAssembly/vpzl-275lyag",
+"nv": 3106,
+"nt": 3416,
+"bbox": [
+[
+-162.8,
+-47.21,
+385.63
+],
+[
+-150.1,
+22.54,
+455.46
+]
+],
+"pos": 1344676,
+"nrm": 1363312,
+"idx": 1375736,
+"w": 1396232
+},
+{
+"id": "glass_mx",
+"label": "viewport -x (front) glass",
+"group": "viewports",
+"mat": "glass",
+"nodes": [
+"glass_mx"
+],
+"src": "",
+"nv": 194,
+"nt": 192,
+"bbox": [
+[
+-157.95,
+-32.0,
+400.8
+],
+[
+-154.65,
+7.4,
+440.2
+]
+],
+"pos": 1411764,
+"nrm": 1412928,
+"idx": 1413704
+},
+{
+"id": 69,
+"label": "top viewport",
+"group": "viewports",
+"mat": "ss304",
+"nodes": [
+"vp_top.face_a",
+"vp_top.face_b",
+"vp_top.rim_a",
+"vp_top.rim_b",
+"vp_top.bore"
+],
+"src": "Cube_SubAssembly/vpzl-275lyag",
+"nv": 3106,
+"nt": 3416,
+"bbox": [
+[
+-150.04,
+-47.25,
+455.47
+],
+[
+-80.3,
+22.58,
+468.17
+]
+],
+"pos": 1414856,
+"nrm": 1433492,
+"idx": 1445916,
+"w": 1466412
+},
+{
+"id": "glass_top",
+"label": "top viewport glass",
+"group": "viewports",
+"mat": "glass",
+"nodes": [
+"glass_top"
+],
+"src": "",
+"nv": 194,
+"nt": 192,
+"bbox": [
+[
+-134.9,
+-32.0,
+460.32
+],
+[
+-95.5,
+7.4,
+463.62
+]
+],
+"pos": 1481944,
+"nrm": 1483108,
+"idx": 1483884
+},
+{
+"id": 70,
+"label": "bottom cold finger",
+"group": "fingers",
+"mat": "al6061",
+"nodes": [
+"cf_bot.rtd",
+"cf_bot.heater",
+"cf_bot.strap",
+"cf_bot.cube",
+"cf_bot.rim",
+"cf_bot.screws"
+],
+"src": "Cube_SubAssembly/Cold_Finger_V1",
+"nv": 2365,
+"nt": 2387,
+"bbox": [
+[
+-150.1,
+-63.14,
+372.92
+],
+[
+28.33,
+38.46,
+385.62
+]
+],
+"pos": 1485036,
+"nrm": 1499228,
+"idx": 1508688,
+"w": 1523012
+},
+{
+"id": 71,
+"label": "top cold finger",
+"group": "fingers",
+"mat": "al6061",
+"nodes": [
+"cf_top.rtd",
+"cf_top.heater",
+"cf_top.strap",
+"cf_top.cube",
+"cf_top.rim",
+"cf_top.screws"
+],
+"src": "Cube_SubAssembly/Cold_Finger_V1",
+"nv": 2365,
+"nt": 2387,
+"bbox": [
+[
+-150.1,
+-63.14,
+455.47
+],
+[
+28.33,
+38.46,
+468.17
+]
+],
+"pos": 1537204,
+"nrm": 1551396,
+"idx": 1560856,
+"w": 1575180
+},
+{
+"id": 72,
+"label": "face clamp (resin)",
+"group": "viewports",
+"mat": "resin",
+"nodes": [
+"face_clamp_my"
+],
+"src": "Cube_SubAssembly/v3_face_clamp",
+"nv": 1298,
+"nt": 1264,
+"bbox": [
+[
+-155.81,
+-96.03,
+385.62
+],
+[
+-56.75,
+-59.96,
+455.47
+]
+],
+"pos": 1589372,
+"nrm": 1597160,
+"idx": 1602352
+},
+{
+"id": 73,
+"label": "face clamp (resin)",
+"group": "viewports",
+"mat": "resin",
+"nodes": [
+"face_clamp_py"
+],
+"src": "Cube_SubAssembly/v3_face_clamp",
+"nv": 1298,
+"nt": 1264,
+"bbox": [
+[
+-155.81,
+35.29,
+385.62
+],
+[
+-56.75,
+71.36,
+455.47
+]
+],
+"pos": 1609936,
+"nrm": 1617724,
+"idx": 1622916
+},
+{
+"id": 104,
+"label": "Xe tee feedthrough",
+"group": "xe",
+"mat": "ss304",
+"nodes": [
+"tee_tube"
+],
+"src": "Cube_SubAssembly/100010_AGP",
+"nv": 10352,
+"nt": 9952,
+"bbox": [
+[
+-34.68,
+-71.52,
+378.59
+],
+[
+-0.94,
+-45.4,
+411.13
+]
+],
+"pos": 1630500,
+"nrm": 1692612,
+"idx": 1734020
+},
+{
+"id": 109,
+"label": "Xe tee",
+"group": "xe",
+"mat": "ss304",
+"nodes": [
+"tee_tube"
+],
+"src": "Cube_SubAssembly/t-0275-133/P0002070",
+"nv": 530,
+"nt": 524,
+"bbox": [
+[
+-74.94,
+-47.46,
+394.77
+],
+[
+39.36,
+6.66,
+439.54
+]
+],
+"pos": 1793732,
+"nrm": 1796912,
+"idx": 1799032
+},
+{
+"id": 110,
+"label": "Xe tee flange",
+"group": "xe",
+"mat": "ss304",
+"nodes": [
+"tee_flange"
+],
+"src": "Cube_SubAssembly/t-0275-133/P0000127",
+"nv": 3850,
+"nt": 4860,
+"bbox": [
+[
+-80.25,
+-46.87,
+386.0
+],
+[
+-67.55,
+22.19,
+455.08
+]
+],
+"pos": 1802176,
+"nrm": 1825276,
+"idx": 1840676
+},
+{
+"id": 111,
+"label": "Xe tee far flange",
+"group": "xe",
+"mat": "ss304",
+"nodes": [
+"xe_ft"
+],
+"src": "Cube_SubAssembly/t-0275-133/A0000603/P0000489",
+"nv": 1765,
+"nt": 2548,
+"bbox": [
+[
+37.05,
+-36.44,
+396.46
+],
+[
+44.01,
+11.68,
+444.6
+]
+],
+"pos": 1869836,
+"nrm": 1880428,
+"idx": 1887488
+},
+{
+"id": 112,
+"label": "Xe tee far flange",
+"group": "xe",
+"mat": "ss304",
+"nodes": [
+"xe_ft"
+],
+"src": "Cube_SubAssembly/t-0275-133/A0000603/P0000436",
+"nv": 3521,
+"nt": 4444,
+"bbox": [
+[
+31.97,
+-46.88,
+386.0
+],
+[
+44.67,
+22.19,
+455.08
+]
+],
+"pos": 1902776,
+"nrm": 1923904,
+"idx": 1937988
+},
+{
+"id": 113,
+"label": "Xe tee",
+"group": "xe",
+"mat": "ss304",
+"nodes": [
+"tee_tube"
+],
+"src": "Cube_SubAssembly/t-0275-133/A0001601/P0001598",
+"nv": 2316,
+"nt": 3476,
+"bbox": [
+[
+-28.43,
+-57.96,
+388.12
+],
+[
+-7.15,
+-37.21,
+411.18
+]
+],
+"pos": 1964652,
+"nrm": 1978548,
+"idx": 1987812
+},
+{
+"id": 114,
+"label": "Xe tee",
+"group": "xe",
+"mat": "ss304",
+"nodes": [
+"tee_tube"
+],
+"src": "Cube_SubAssembly/t-0275-133/A0001601/P0000430",
+"nv": 3143,
+"nt": 4000,
+"bbox": [
+[
+-34.3,
+-61.69,
+382.63
+],
+[
+-1.28,
+-39.09,
+414.52
+]
+],
+"pos": 2008668,
+"nrm": 2027528,
+"idx": 2040100
+},
+{
+"id": 117,
+"label": "G10 hanger",
+"group": "supports",
+"mat": "g10",
+"nodes": [
+"vessel_top",
+"ovc"
+],
+"src": "g10_rod",
+"nv": 114,
+"nt": 108,
+"bbox": [
+[
+119.59,
+-67.02,
+814.67
+],
+[
+132.24,
+-54.37,
+928.97
+]
+],
+"pos": 2064100,
+"nrm": 2064784,
+"idx": 2065240,
+"w": 2065888
+},
+{
+"id": 118,
+"label": "chamber spacer",
+"group": "supports",
+"mat": "ss304",
+"nodes": [
+"ovc"
+],
+"src": "chamber_spacer",
+"nv": 276,
+"nt": 260,
+"bbox": [
+[
+108.86,
+-69.49,
+914.98
+],
+[
+134.26,
+-25.04,
+940.38
+]
+],
+"pos": 2066116,
+"nrm": 2067772,
+"idx": 2068876
+},
+{
+"id": 119,
+"label": "chamber spacer",
+"group": "supports",
+"mat": "ss304",
+"nodes": [
+"ovc"
+],
+"src": "v2_Chamber_Spacer",
+"nv": 290,
+"nt": 268,
+"bbox": [
+[
+106.56,
+-75.19,
+915.0
+],
+[
+140.41,
+-14.83,
+940.4
+]
+],
+"pos": 2070436,
+"nrm": 2072176,
+"idx": 2073336
+},
+{
+"id": 120,
+"label": "G10 hanger",
+"group": "supports",
+"mat": "g10",
+"nodes": [
+"vessel_top",
+"ovc"
+],
+"src": "g10_rod",
+"nv": 114,
+"nt": 108,
+"bbox": [
+[
+110.62,
+35.45,
+814.67
+],
+[
+123.27,
+48.11,
+928.97
+]
+],
+"pos": 2074944,
+"nrm": 2075628,
+"idx": 2076084,
+"w": 2076732
+},
+{
+"id": 121,
+"label": "chamber spacer",
+"group": "supports",
+"mat": "ss304",
+"nodes": [
+"ovc"
+],
+"src": "v2_Chamber_Spacer",
+"nv": 290,
+"nt": 268,
+"bbox": [
+[
+102.74,
+-3.92,
+915.0
+],
+[
+135.2,
+55.99,
+940.4
+]
+],
+"pos": 2076960,
+"nrm": 2078700,
+"idx": 2079860
+},
+{
+"id": 127,
+"label": "strap clamp, top finger",
+"group": "straps",
+"mat": "al6061",
+"nodes": [
+"strapB_top"
+],
+"src": "CF_Tree_Strap_Clamp",
+"nv": 152,
+"nt": 136,
+"bbox": [
+[
+9.41,
+-59.64,
+463.41
+],
+[
+28.33,
+35.61,
+466.58
+]
+],
+"pos": 2081468,
+"nrm": 2082380,
+"idx": 2082988
+},
+{
+"id": 128,
+"label": "tree trunk",
+"group": "tree",
+"mat": "al6061",
+"nodes": [
+"branch",
+"trunks",
+"root"
+],
+"src": "CF_Tree_Assembly/CF_Tree_Trunk",
+"nv": 536,
+"nt": 508,
+"bbox": [
+[
+90.75,
+35.29,
+353.87
+],
+[
+179.65,
+47.99,
+480.87
+]
+],
+"pos": 2083804,
+"nrm": 2087020,
+"idx": 2089164,
+"w": 2092212
+},
+{
+"id": 129,
+"label": "tree branch (bottom plate)",
+"group": "tree",
+"mat": "al6061",
+"nodes": [
+"branch"
+],
+"src": "CF_Tree_Assembly/CF_Tree_Branch",
+"nv": 1422,
+"nt": 1516,
+"bbox": [
+[
+58.81,
+-59.96,
+372.92
+],
+[
+185.81,
+35.29,
+385.62
+]
+],
+"pos": 2093820,
+"nrm": 2102352,
+"idx": 2108040
+},
+{
+"id": 130,
+"label": "tree root (top plate, RTD4)",
+"group": "tree",
+"mat": "al6061",
+"nodes": [
+"root"
+],
+"src": "CF_Tree_Assembly/v2_CF_Tree_Root",
+"nv": 2674,
+"nt": 2764,
+"bbox": [
+[
+58.81,
+-59.96,
+455.47
+],
+[
+170.57,
+35.29,
+497.38
+]
+],
+"pos": 2117136,
+"nrm": 2133180,
+"idx": 2143876
+},
+{
+"id": 131,
+"label": "braid, top finger",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"strapB_top",
+"strapA_top"
+],
+"src": "CF_Tree_Assembly/Cu_Strap_Placeholder",
+"nv": 252,
+"nt": 244,
+"bbox": [
+[
+10.55,
+19.79,
+461.82
+],
+[
+76.59,
+32.49,
+463.41
+]
+],
+"pos": 2160460,
+"nrm": 2161972,
+"idx": 2162980,
+"w": 2164444
+},
+{
+"id": 132,
+"label": "braid, top finger",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"strapB_top",
+"strapA_top"
+],
+"src": "CF_Tree_Assembly/Cu_Strap_Placeholder",
+"nv": 252,
+"nt": 244,
+"bbox": [
+[
+10.55,
+6.97,
+461.82
+],
+[
+76.59,
+19.67,
+463.41
+]
+],
+"pos": 2164948,
+"nrm": 2166460,
+"idx": 2167468,
+"w": 2168932
+},
+{
+"id": 133,
+"label": "braid, top finger",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"strapB_top",
+"strapA_top"
+],
+"src": "CF_Tree_Assembly/Cu_Strap_Placeholder",
+"nv": 252,
+"nt": 244,
+"bbox": [
+[
+10.55,
+-5.86,
+461.82
+],
+[
+76.59,
+6.84,
+463.41
+]
+],
+"pos": 2169436,
+"nrm": 2170948,
+"idx": 2171956,
+"w": 2173420
+},
+{
+"id": 134,
+"label": "braid, top finger",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"strapB_top",
+"strapA_top"
+],
+"src": "CF_Tree_Assembly/Cu_Strap_Placeholder",
+"nv": 252,
+"nt": 244,
+"bbox": [
+[
+10.55,
+-18.69,
+461.82
+],
+[
+76.59,
+-5.99,
+463.41
+]
+],
+"pos": 2173924,
+"nrm": 2175436,
+"idx": 2176444,
+"w": 2177908
+},
+{
+"id": 135,
+"label": "braid, top finger",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"strapB_top",
+"strapA_top"
+],
+"src": "CF_Tree_Assembly/Cu_Strap_Placeholder",
+"nv": 252,
+"nt": 244,
+"bbox": [
+[
+10.55,
+-31.51,
+461.82
+],
+[
+76.59,
+-18.81,
+463.41
+]
+],
+"pos": 2178412,
+"nrm": 2179924,
+"idx": 2180932,
+"w": 2182396
+},
+{
+"id": 136,
+"label": "braid, top finger",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"strapB_top",
+"strapA_top"
+],
+"src": "CF_Tree_Assembly/Cu_Strap_Placeholder",
+"nv": 252,
+"nt": 244,
+"bbox": [
+[
+10.55,
+-44.34,
+461.82
+],
+[
+76.59,
+-31.64,
+463.41
+]
+],
+"pos": 2182900,
+"nrm": 2184412,
+"idx": 2185420,
+"w": 2186884
+},
+{
+"id": 137,
+"label": "braid, top finger",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"strapB_top",
+"strapA_top"
+],
+"src": "CF_Tree_Assembly/Cu_Strap_Placeholder",
+"nv": 252,
+"nt": 244,
+"bbox": [
+[
+10.55,
+-57.17,
+461.82
+],
+[
+76.59,
+-44.47,
+463.41
+]
+],
+"pos": 2187388,
+"nrm": 2188900,
+"idx": 2189908,
+"w": 2191372
+},
+{
+"id": 138,
+"label": "strap clamp on the root",
+"group": "tree",
+"mat": "al6061",
+"nodes": [
+"root"
+],
+"src": "CF_Tree_Assembly/CF_Tree_Strap_Clamp",
+"nv": 152,
+"nt": 136,
+"bbox": [
+[
+58.81,
+-59.95,
+463.42
+],
+[
+77.73,
+35.3,
+466.6
+]
+],
+"pos": 2191876,
+"nrm": 2192788,
+"idx": 2193396
+},
+{
+"id": 146,
+"label": "braid, bottom finger",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"strapB_bot",
+"strapA_bot"
+],
+"src": "CF_Tree_Assembly/Cu_Strap_Placeholder",
+"nv": 252,
+"nt": 244,
+"bbox": [
+[
+10.55,
+-57.17,
+377.68
+],
+[
+76.59,
+-44.47,
+379.27
+]
+],
+"pos": 2194212,
+"nrm": 2195724,
+"idx": 2196732,
+"w": 2198196
+},
+{
+"id": 147,
+"label": "braid, bottom finger",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"strapB_bot",
+"strapA_bot"
+],
+"src": "CF_Tree_Assembly/Cu_Strap_Placeholder",
+"nv": 252,
+"nt": 244,
+"bbox": [
+[
+10.55,
+-44.34,
+377.68
+],
+[
+76.59,
+-31.64,
+379.27
+]
+],
+"pos": 2198700,
+"nrm": 2200212,
+"idx": 2201220,
+"w": 2202684
+},
+{
+"id": 148,
+"label": "braid, bottom finger",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"strapB_bot",
+"strapA_bot"
+],
+"src": "CF_Tree_Assembly/Cu_Strap_Placeholder",
+"nv": 252,
+"nt": 244,
+"bbox": [
+[
+10.55,
+-31.51,
+377.68
+],
+[
+76.59,
+-18.81,
+379.27
+]
+],
+"pos": 2203188,
+"nrm": 2204700,
+"idx": 2205708,
+"w": 2207172
+},
+{
+"id": 149,
+"label": "braid, bottom finger",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"strapB_bot",
+"strapA_bot"
+],
+"src": "CF_Tree_Assembly/Cu_Strap_Placeholder",
+"nv": 252,
+"nt": 244,
+"bbox": [
+[
+10.55,
+-18.69,
+377.68
+],
+[
+76.59,
+-5.99,
+379.27
+]
+],
+"pos": 2207676,
+"nrm": 2209188,
+"idx": 2210196,
+"w": 2211660
+},
+{
+"id": 150,
+"label": "braid, bottom finger",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"strapB_bot",
+"strapA_bot"
+],
+"src": "CF_Tree_Assembly/Cu_Strap_Placeholder",
+"nv": 252,
+"nt": 244,
+"bbox": [
+[
+10.55,
+-5.86,
+377.68
+],
+[
+76.59,
+6.84,
+379.27
+]
+],
+"pos": 2212164,
+"nrm": 2213676,
+"idx": 2214684,
+"w": 2216148
+},
+{
+"id": 151,
+"label": "braid, bottom finger",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"strapB_bot",
+"strapA_bot"
+],
+"src": "CF_Tree_Assembly/Cu_Strap_Placeholder",
+"nv": 252,
+"nt": 244,
+"bbox": [
+[
+10.55,
+6.97,
+377.68
+],
+[
+76.59,
+19.67,
+379.27
+]
+],
+"pos": 2216652,
+"nrm": 2218164,
+"idx": 2219172,
+"w": 2220636
+},
+{
+"id": 152,
+"label": "braid, bottom finger",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"strapB_bot",
+"strapA_bot"
+],
+"src": "CF_Tree_Assembly/Cu_Strap_Placeholder",
+"nv": 252,
+"nt": 244,
+"bbox": [
+[
+10.55,
+19.79,
+377.68
+],
+[
+76.59,
+32.49,
+379.27
+]
+],
+"pos": 2221140,
+"nrm": 2222652,
+"idx": 2223660,
+"w": 2225124
+},
+{
+"id": 153,
+"label": "strap clamp on the branch",
+"group": "tree",
+"mat": "al6061",
+"nodes": [
+"branch"
+],
+"src": "CF_Tree_Assembly/CF_Tree_Strap_Clamp",
+"nv": 152,
+"nt": 136,
+"bbox": [
+[
+58.81,
+-59.97,
+374.51
+],
+[
+77.73,
+35.28,
+377.68
+]
+],
+"pos": 2225628,
+"nrm": 2226540,
+"idx": 2227148
+},
+{
+"id": 161,
+"label": "tree trunk",
+"group": "tree",
+"mat": "al6061",
+"nodes": [
+"branch",
+"trunks",
+"root"
+],
+"src": "CF_Tree_Assembly/CF_Tree_Trunk",
+"nv": 536,
+"nt": 508,
+"bbox": [
+[
+90.75,
+-72.66,
+354.51
+],
+[
+179.65,
+-59.96,
+481.51
+]
+],
+"pos": 2227964,
+"nrm": 2231180,
+"idx": 2233324,
+"w": 2236372
+},
+{
+"id": 162,
+"label": "strap clamp, bottom finger",
+"group": "straps",
+"mat": "al6061",
+"nodes": [
+"strapB_bot"
+],
+"src": "CF_Tree_Strap_Clamp",
+"nv": 152,
+"nt": 136,
+"bbox": [
+[
+9.41,
+-60.28,
+374.51
+],
+[
+28.33,
+34.97,
+377.68
+]
+],
+"pos": 2237980,
+"nrm": 2238892,
+"idx": 2239500
+},
+{
+"id": 163,
+"label": "Xe feedthrough flange (RTD1)",
+"group": "xe",
+"mat": "ss304",
+"nodes": [
+"xe_ft"
+],
+"src": "Xe_feedthrough_275CF_TETE",
+"nv": 2777,
+"nt": 3064,
+"bbox": [
+[
+44.67,
+-46.87,
+386.0
+],
+[
+108.17,
+22.19,
+455.08
+]
+],
+"pos": 2240316,
+"nrm": 2256980,
+"idx": 2268088
+},
+{
+"id": 164,
+"label": "Xe feedthrough nozzle tube",
+"group": "xe",
+"mat": "ss304",
+"nodes": [
+"xe_ft"
+],
+"src": "Xe_feedthrough_275CF_TETE",
+"nv": 228,
+"nt": 224,
+"bbox": [
+[
+-56.93,
+-18.67,
+414.21
+],
+[
+44.67,
+-6.0,
+426.88
+]
+],
+"pos": 2286472,
+"nrm": 2287840,
+"idx": 2288752
+},
+{
+"id": 165,
+"label": "Xe tube to the lid",
+"group": "xe",
+"mat": "ss304",
+"nodes": [
+"xe_ft",
+"ovc"
+],
+"src": "Xe_Tube",
+"nv": 462,
+"nt": 668,
+"bbox": [
+[
+108.35,
+-18.69,
+414.2
+],
+[
+223.16,
+-5.99,
+898.19
+]
+],
+"pos": 2290096,
+"nrm": 2292868,
+"idx": 2294716,
+"w": 2298724
+},
+{
+"id": 910,
+"label": "plate screw (brass), top",
+"group": "fingers",
+"mat": "brass",
+"nodes": [
+"screw_top0"
+],
+"src": "Cube_SubAssembly/Brass_Button_Head_Plate_Screw",
+"nv": 243,
+"nt": 248,
+"bbox": [
+[
+-149.3,
+-46.47,
+449.12
+],
+[
+-138.19,
+-35.36,
+471.68
+]
+],
+"pos": 2299648,
+"nrm": 2301108,
+"idx": 2302080
+},
+{
+"id": 911,
+"label": "plate screw (brass), top",
+"group": "fingers",
+"mat": "brass",
+"nodes": [
+"screw_top1"
+],
+"src": "Cube_SubAssembly/Brass_Button_Head_Plate_Screw",
+"nv": 243,
+"nt": 248,
+"bbox": [
+[
+-149.3,
+10.68,
+449.12
+],
+[
+-138.19,
+21.79,
+471.68
+]
+],
+"pos": 2303568,
+"nrm": 2305028,
+"idx": 2306000
+},
+{
+"id": 912,
+"label": "plate screw (brass), top",
+"group": "fingers",
+"mat": "brass",
+"nodes": [
+"screw_top2"
+],
+"src": "Cube_SubAssembly/Brass_Button_Head_Plate_Screw",
+"nv": 243,
+"nt": 248,
+"bbox": [
+[
+-92.15,
+-46.47,
+449.12
+],
+[
+-81.04,
+-35.36,
+471.68
+]
+],
+"pos": 2307488,
+"nrm": 2308948,
+"idx": 2309920
+},
+{
+"id": 913,
+"label": "plate screw (brass), top",
+"group": "fingers",
+"mat": "brass",
+"nodes": [
+"screw_top3"
+],
+"src": "Cube_SubAssembly/Brass_Button_Head_Plate_Screw",
+"nv": 243,
+"nt": 248,
+"bbox": [
+[
+-92.15,
+10.68,
+449.12
+],
+[
+-81.04,
+21.79,
+471.68
+]
+],
+"pos": 2311408,
+"nrm": 2312868,
+"idx": 2313840
+},
+{
+"id": 914,
+"label": "plate screw (brass), bottom",
+"group": "fingers",
+"mat": "brass",
+"nodes": [
+"screw_bot0"
+],
+"src": "Cube_SubAssembly/Brass_Socket_Head_Plate_Screw",
+"nv": 228,
+"nt": 220,
+"bbox": [
+[
+-148.51,
+-45.68,
+366.57
+],
+[
+-138.98,
+-36.15,
+391.97
+]
+],
+"pos": 2315328,
+"nrm": 2316696,
+"idx": 2317608
+},
+{
+"id": 915,
+"label": "plate screw (brass), bottom",
+"group": "fingers",
+"mat": "brass",
+"nodes": [
+"screw_bot1"
+],
+"src": "Cube_SubAssembly/Brass_Socket_Head_Plate_Screw",
+"nv": 228,
+"nt": 220,
+"bbox": [
+[
+-148.51,
+11.47,
+366.57
+],
+[
+-138.98,
+21.0,
+391.97
+]
+],
+"pos": 2318928,
+"nrm": 2320296,
+"idx": 2321208
+},
+{
+"id": 916,
+"label": "plate screw (brass), bottom",
+"group": "fingers",
+"mat": "brass",
+"nodes": [
+"screw_bot2"
+],
+"src": "Cube_SubAssembly/Brass_Socket_Head_Plate_Screw",
+"nv": 228,
+"nt": 220,
+"bbox": [
+[
+-91.36,
+-45.68,
+366.57
+],
+[
+-81.83,
+-36.15,
+391.97
+]
+],
+"pos": 2322528,
+"nrm": 2323896,
+"idx": 2324808
+},
+{
+"id": 917,
+"label": "plate screw (brass), bottom",
+"group": "fingers",
+"mat": "brass",
+"nodes": [
+"screw_bot3"
+],
+"src": "Cube_SubAssembly/Brass_Socket_Head_Plate_Screw",
+"nv": 228,
+"nt": 220,
+"bbox": [
+[
+-91.36,
+11.47,
+366.57
+],
+[
+-81.83,
+21.0,
+391.97
+]
+],
+"pos": 2326128,
+"nrm": 2327496,
+"idx": 2328408
+},
+{
+"id": 900,
+"label": "nozzle clamp (Cu, HTR3)",
+"group": "xe",
+"mat": "cu",
+"nodes": [
+"noz_clamp.heater",
+"noz_clamp.flange",
+"noz_clamp.lugs"
+],
+"src": "parts\\0900.brep",
+"nv": 1920,
+"nt": 1930,
+"bbox": [
+[
+57.37,
+-47.19,
+387.12
+],
+[
+70.07,
+22.52,
+455.47
+]
+],
+"pos": 2329728,
+"nrm": 2341248,
+"idx": 2348928,
+"w": 2360508
+},
+{
+"id": 901,
+"label": "nozzle braid",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"noz_lugs_clamp",
+"noz_lugs_tree"
+],
+"src": "parts\\0901.brep",
+"nv": 984,
+"nt": 1452,
+"bbox": [
+[
+70.57,
+-34.56,
+389.63
+],
+[
+104.64,
+-26.94,
+454.97
+]
+],
+"pos": 2366268,
+"nrm": 2372172,
+"idx": 2376108,
+"w": 2384820
+},
+{
+"id": 902,
+"label": "nozzle braid",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"noz_lugs_clamp",
+"noz_lugs_tree"
+],
+"src": "parts\\0902.brep",
+"nv": 984,
+"nt": 1452,
+"bbox": [
+[
+70.57,
+-48.53,
+389.63
+],
+[
+104.64,
+-40.98,
+454.97
+]
+],
+"pos": 2386788,
+"nrm": 2392692,
+"idx": 2396628,
+"w": 2405340
+},
+{
+"id": 903,
+"label": "nozzle braid",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"noz_lugs_clamp",
+"noz_lugs_tree"
+],
+"src": "parts\\0903.brep",
+"nv": 984,
+"nt": 1452,
+"bbox": [
+[
+70.57,
+2.27,
+389.63
+],
+[
+104.64,
+9.88,
+454.97
+]
+],
+"pos": 2407308,
+"nrm": 2413212,
+"idx": 2417148,
+"w": 2425860
+},
+{
+"id": 904,
+"label": "nozzle braid",
+"group": "straps",
+"mat": "cu",
+"nodes": [
+"noz_lugs_clamp",
+"noz_lugs_tree"
+],
+"src": "parts\\0904.brep",
+"nv": 984,
+"nt": 1452,
+"bbox": [
+[
+70.57,
+16.3,
+389.63
+],
+[
+104.64,
+23.86,
+454.97
+]
+],
+"pos": 2427828,
+"nrm": 2433732,
+"idx": 2437668,
+"w": 2446380
+},
+{
+"id": "trap0",
+"label": "trap post",
+"group": "trap",
+"mat": "al6061",
+"nodes": [
+"trap.base.foot",
+"trap.base.bottom_mount",
+"trap.base.top_mount"
+],
+"src": "base_V3",
+"nv": 2042,
+"nt": 1932,
+"bbox": [
+[
+-121.52,
+-26.31,
+384.45
+],
+[
+-102.47,
+1.63,
+447.95
+]
+],
+"pos": 2448348,
+"nrm": 2460600,
+"idx": 2468768,
+"w": 2480360
+},
+{
+"id": "trap1",
+"label": "trap lower mount",
+"group": "trap",
+"mat": "al6061",
+"nodes": [
+"trap.bottom_mount"
+],
+"src": "bottom_mount_V3",
+"nv": 586,
+"nt": 560,
+"bbox": [
+[
+-119.95,
+-22.5,
+392.07
+],
+[
+-107.25,
+-2.18,
+408.58
+]
+],
+"pos": 2486488,
+"nrm": 2490004,
+"idx": 2492348
+},
+{
+"id": "trap2",
+"label": "trap upper mount",
+"group": "trap",
+"mat": "al6061",
+"nodes": [
+"trap.top_mount"
+],
+"src": "top_mount_V3",
+"nv": 700,
+"nt": 676,
+"bbox": [
+[
+-119.93,
+-28.78,
+427.61
+],
+[
+-104.69,
+4.11,
+437.77
+]
+],
+"pos": 2495708,
+"nrm": 2499908,
+"idx": 2502708
+},
+{
+"id": "trap3",
+"label": "upper pole piece",
+"group": "trap",
+"mat": "hiperco",
+"nodes": [
+"trap.top_poles"
+],
+"src": "Top_pole+magnet/durso_pole_top",
+"nv": 36,
+"nt": 18,
+"bbox": [
+[
+-120.31,
+-17.1,
+419.28
+],
+[
+-115.55,
+-7.57,
+435.21
+]
+],
+"pos": 2506764,
+"nrm": 2506980,
+"idx": 2507124
+},
+{
+"id": "trap4",
+"label": "upper magnet",
+"group": "trap",
+"mat": "ndfeb",
+"nodes": [
+"trap.top_poles"
+],
+"src": "Top_pole+magnet/durso_magnet",
+"nv": 24,
+"nt": 12,
+"bbox": [
+[
+-117.27,
+-17.1,
+425.69
+],
+[
+-114.09,
+-7.57,
+435.22
+]
+],
+"pos": 2507232,
+"nrm": 2507376,
+"idx": 2507472
+},
+{
+"id": "trap5",
+"label": "upper pole piece",
+"group": "trap",
+"mat": "hiperco",
+"nodes": [
+"trap.top_poles"
+],
+"src": "Top_pole+magnet/durso_pole_top",
+"nv": 36,
+"nt": 18,
+"bbox": [
+[
+-115.81,
+-17.1,
+419.31
+],
+[
+-111.04,
+-7.57,
+435.23
+]
+],
+"pos": 2507544,
+"nrm": 2507760,
+"idx": 2507904
+},
+{
+"id": "trap6",
+"label": "lower pole piece",
+"group": "trap",
+"mat": "hiperco",
+"nodes": [
+"trap.bottom_poles"
+],
+"src": "Bottom_pole+magnet/durso_pole_bottom",
+"nv": 38,
+"nt": 20,
+"bbox": [
+[
+-120.33,
+-17.1,
+402.23
+],
+[
+-115.57,
+-7.57,
+418.16
+]
+],
+"pos": 2508012,
+"nrm": 2508240,
+"idx": 2508392
+},
+{
+"id": "trap7",
+"label": "lower magnet",
+"group": "trap",
+"mat": "ndfeb",
+"nodes": [
+"trap.bottom_poles"
+],
+"src": "Bottom_pole+magnet/durso_magnet",
+"nv": 24,
+"nt": 12,
+"bbox": [
+[
+-117.28,
+-17.1,
+402.23
+],
+[
+-114.11,
+-7.57,
+411.76
+]
+],
+"pos": 2508512,
+"nrm": 2508656,
+"idx": 2508752
+},
+{
+"id": "trap8",
+"label": "lower pole piece",
+"group": "trap",
+"mat": "hiperco",
+"nodes": [
+"trap.bottom_poles"
+],
+"src": "Bottom_pole+magnet/durso_pole_bottom",
+"nv": 38,
+"nt": 20,
+"bbox": [
+[
+-115.82,
+-17.1,
+402.23
+],
+[
+-111.06,
+-7.57,
+418.16
+]
+],
+"pos": 2508824,
+"nrm": 2509052,
+"idx": 2509204
+},
+{
+"id": "trap9",
+"label": "trap",
+"group": "trap",
+"mat": "al6061",
+"nodes": [
+"trap.flange"
+],
+"src": "Pole_Clamp_v2",
+"nv": 252,
+"nt": 244,
+"bbox": [
+[
+-123.49,
+-25.04,
+428.25
+],
+[
+-120.31,
+0.36,
+434.6
+]
+],
+"pos": 2509324,
+"nrm": 2510836,
+"idx": 2511844
+},
+{
+"id": "trap10",
+"label": "trap",
+"group": "trap",
+"mat": "al6061",
+"nodes": [
+"trap.flange"
+],
+"src": "Pole_Clamp_v2",
+"nv": 252,
+"nt": 244,
+"bbox": [
+[
+-123.5,
+-25.04,
+402.87
+],
+[
+-120.33,
+0.36,
+409.22
+]
+],
+"pos": 2513308,
+"nrm": 2514820,
+"idx": 2515828
+},
+{
+"id": "trap11",
+"label": "trap flange (CF blank)",
+"group": "trap",
+"mat": "ss304",
+"nodes": [
+"trap.flange"
+],
+"src": "CF275_Blank_V3",
+"nv": 2843,
+"nt": 3182,
+"bbox": [
+[
+-149.72,
+-46.88,
+372.92
+],
+[
+-80.63,
+22.21,
+385.62
+]
+],
+"pos": 2517292,
+"nrm": 2534352,
+"idx": 2545724
+},
+{
+"id": "trap12",
+"label": "trap flange (CF blank)",
+"group": "trap",
+"mat": "cu",
+"nodes": [
+"trap.flange"
+],
+"src": "ga-0275",
+"nv": 240,
+"nt": 236,
+"bbox": [
+[
+-139.21,
+-36.4,
+384.96
+],
+[
+-91.14,
+11.61,
+386.99
+]
+],
+"pos": 2564816,
+"nrm": 2566256,
+"idx": 2567216
+},
+{
+"id": "trap13",
+"label": "trap upper mount",
+"group": "trap",
+"mat": "ss304",
+"nodes": [
+"trap.top_mount"
+],
+"src": "92785A505_18-8_Stainless_Steel_Cone-Point_Set_Screws",
+"nv": 6075,
+"nt": 6006,
+"bbox": [
+[
+-116.91,
+-2.39,
+426.34
+],
+[
+-114.07,
+0.45,
+439.04
+]
+],
+"pos": 2568632,
+"nrm": 2605084,
+"idx": 2629384
+},
+{
+"id": "trap14",
+"label": "trap upper mount",
+"group": "trap",
+"mat": "ss304",
+"nodes": [
+"trap.top_mount"
+],
+"src": "92785A505_18-8_Stainless_Steel_Cone-Point_Set_Screws",
+"nv": 6075,
+"nt": 6006,
+"bbox": [
+[
+-116.91,
+-25.13,
+426.34
+],
+[
+-114.07,
+-22.28,
+439.04
+]
+],
+"pos": 2665420,
+"nrm": 2701872,
+"idx": 2726172
+}
+],
+"markers": {
+"t_cube_top": {
+"label": "RTD3 top wall",
+"kind": "rtd",
+"node": "cube.rtd_top",
+"at": [
+-148.95,
+-41.81,
+450.12
+]
+},
+"t_cube_bottom": {
+"label": "RTD2 bottom wall",
+"kind": "rtd",
+"node": "cube.rtd_bot",
+"at": [
+-148.93,
+-41.86,
+390.87
+]
+},
+"t_cube_nozzle": {
+"label": "RTD1 nozzle flange",
+"kind": "rtd",
+"node": "xe_ft",
+"note": "in the feedthrough flange; spot assumed",
+"at": [
+51.0,
+-12.3,
+452.0
+]
+},
+"t_lnvessel_base": {
+"label": "RTD4 tree root",
+"kind": "rtd",
+"node": "root",
+"note": "on the root plate under the vessel; spot assumed",
+"at": [
+150.0,
+-12.3,
+496.0
+]
+},
+"t_top_clamp": {
+"label": "RTD6 top clamp",
+"kind": "rtd",
+"node": "cf_top.rtd",
+"at": [
+-25.49,
+38.11,
+461.47
+]
+},
+"t_bottom_clamp": {
+"label": "RTD5 bottom clamp (stuck)",
+"kind": "rtd",
+"node": "cf_bot.rtd",
+"at": [
+-25.49,
+-62.39,
+378.92
+]
+},
+"htr_top": {
+"label": "HTR2 top",
+"kind": "heater",
+"zone": "top",
+"node": "cf_top.heater",
+"at": [
+-40.27,
+26.11,
+461.47
+]
+},
+"htr_bottom": {
+"label": "HTR1 bottom",
+"kind": "heater",
+"zone": "bottom",
+"node": "cf_bot.heater",
+"at": [
+-40.27,
+-50.39,
+378.92
+]
+},
+"htr_nozzle": {
+"label": "HTR3 nozzle",
+"kind": "heater",
+"zone": "nozzle",
+"node": "noz_clamp.heater",
+"at": [
+62.79,
+-12.72,
+442.42
+]
+},
+"trap_lower": {
+"label": "trap lower poles",
+"kind": "model",
+"node": "trap.bottom_poles",
+"at": [
+-115.59,
+-12.34,
+410.45
+]
+},
+"trap_upper": {
+"label": "trap upper poles",
+"kind": "model",
+"node": "trap.top_poles",
+"at": [
+-115.59,
+-12.34,
+426.45
+]
+},
+"bottom_flange": {
+"label": "bottom flange (trap blank)",
+"kind": "model",
+"node": "trap.flange",
+"at": [
+-115.17,
+-32.34,
+379.45
+]
+},
+"ln2": {
+"label": "LN2 vessel",
+"kind": "ln2",
+"node": "vessel_bot",
+"at": [
+124.0,
+-9.0,
+650.0
+]
+}
+},
+"groups": {
+"vessel": "LN2 vessel",
+"tree": "Al tree",
+"straps": "braids and straps",
+"fingers": "cold fingers",
+"cube": "cube",
+"viewports": "viewports",
+"xe": "Xe tee, feedthrough, nozzle clamp",
+"trap": "magnetic trap",
+"supports": "hangers"
+}
+}

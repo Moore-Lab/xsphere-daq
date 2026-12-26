@@ -1,0 +1,51 @@
+{
+ "params": {
+  "P_top_W": 28.890625,
+  "P_bot_W": 28.890625,
+  "P_noz_W": 28.890625,
+  "s_top": 0.7521996334754353,
+  "s_bot": 0.7437584070688565,
+  "s_noz": 1.0,
+  "h_clamp": 11813.24662619646,
+  "eps_metal": 0.04409439158736203,
+  "h_noz_ft": 2996.5487837183455,
+  "h_tree": 6367.21346060482,
+  "n_contact": 0.3266435568686385,
+  "G_noz_root": 0.03344148416622836,
+  "C_scale": 1.3597370442778858,
+  "C_noz": 1.0
+ },
+ "err_log": {
+  "s_top": 0.04688358589885046,
+  "s_bot": 0.1672079189839064,
+  "G_noz_root": 0.2904282981198061,
+  "h_clamp": 2.1737284708690416,
+  "eps_metal": 0.29341560429954144,
+  "h_noz_ft": 2.2444261788205138,
+  "h_tree": 2.2076148554028188,
+  "n_contact": 2.1347579823505436
+ },
+ "note": "Adopted 2026-12-21 22:20. The cold fingers are screwed to the cube, four brass 1/4-20 screws each, each in its own tapped hole, and there are no brass threaded rods between them (Lucas 12-21; CAD as-built change cube-screwed-plates: plates without their front ears, clearance holes, tapped cube). The nozzle braids land on the tree's root; the trap stands on the cube's bottom flange. Refit on the steady windows (heaters 28.9 W fixed; braids at the catalogue; clamp-to-root contact G_noz_root fitted), C_scale on the swings. Steady chi2 80.8 (71.6 with the rods): the top zone fits a little worse. A direct link between the fingers does not win it back (fitted to 0.011 W/K: cache/fit_fingers_link.json); one shared thread port per face fits worse (83.4: cache/fit_screwed_plates_sharedport.json). Previous: cache/fit_steady_rods_1221.json.",
+ "steady_chi2": {
+  "top": 56.569087032963004,
+  "bottom": 22.114288658583483,
+  "nozzle": 2.1634051940420216
+ },
+ "rms": {
+  "xenon sawtooth 12-03": [
+   0.617768451744613,
+   0.48375467610643624,
+   0.6768337405068785
+  ],
+  "krypton fills 11-15": [
+   1.5223705902862954,
+   1.3349985945651115,
+   1.389852798834908
+  ],
+  "xenon settle 10-30": [
+   0.931351760753906,
+   0.714021208388576,
+   0.9205323050121406
+  ]
+ }
+}
