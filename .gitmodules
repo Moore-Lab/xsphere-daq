@@ -40,3 +40,7 @@
 	path = magnetism-suite
 	url = https://github.com/eldarro/magnetism-suite.git
 	update = none
+[submodule "thermal-suite"]
+	path = thermal-suite
+	url = https://github.com/eldarro/thermal-suite.git
+	update = none

@@ -13749,11 +13749,27 @@ tapped and there are through holes on the clamps now").
 - The RGA200 is connected again; it had lost COM10 about 2.6 days earlier.
 - At 1.0 A the IR pick-off reads 0.001 V where 0.50 V is expected: still no light seen.
 
+### 2026-12-26 01:09 runs/ scripts and reports now in their own private repo (Lucas)
+- Lucas: "Yes, separate repo". New PRIVATE repo Moore-Lab/xsphere-analysis (3057c57): 1,377 scripts, 100 reports, 68 pictures the reports show, 30 MB. Private because it has unpublished results; his to change.
+- The repo is runs/ itself (runs/.git, runs/.gitignore = ignore all, allow scripts and reports), so there is no copy to keep in step: in runs/, git add -A, commit, push. New report pictures: git add -f. Never pull, check out or reset there while the rig runs: the live drivers are these files.
+- Left out: data, _backup_/_bak_/_before_ copies, demo_paper data/old, Notion page dumps, the other simulation group's export. runs/obs (a link into D:) is excluded so git never walks it.
+- Checked: no secrets or email addresses in it; a fresh clone matches the originals and every script parses. The panel ignores runs/.git (it looks for run.json).
+
 ## 2026-12-26 02:34 Scribe: everything missing is now in Moore Lab's Notion ("Yes, copy all", Lucas)
 
 - Copied from his Space to Moore Lab's Xenon Microsphere Pages: the lab book's 40 days (10/25-12/10) and Data page, ten Analysis pages with both paper drafts, AI Design with its Parts table, his 2026 notebook, Water Trapping. Every page read back: 0 text differences, and every live picture (about 1,280) matches its file.
 - Pictures: 557 originals fetched from his Space (`runs/labbook_20261101/notion_originals_1226/`). 38 files here were not the drawing on his page, so the page's own went over.
 - `group_notion.py`: sub-pages and databases made at their place, pictures matched by reference (`refs.json`), full-size pictures (was: under 500 kB), files to 20 MB, a fix for blocks put in before others. New `notion_originals.py` collects the downloads. Self-test passes. Nothing committed.
+
+## 2026-12-26 17:25 The gas simulator is in flow-suite, and gasnet runs on it
+
+- Lucas: "Are you using the flow-suite (on github) for our work? If not, we should, and we should add our simulation work there. I would like to have the flow suite as something that can be reused for other projects, and then we use it and adapt it specifically for our work."
+- Before: only its netlist format was used; gasnet had its own reader and simulator.
+- flow-suite is now a submodule (`flow-suite/`, local branch `sim` on m0-walking-skeleton de79256). New there: `flowsuite/sim/` (the simulator, nothing about this rig in it), `flow sim`, `docs/SIMULATION.md`, `designs/sim-demo/`, 35 tests (697 pass in all).
+- `xsphere_daq/gasnet/` keeps the rig: netlist, params, scenarios, live registers, actuators, page. Gone from it: model.py, netlist.py, substances.py, the MFC demo.
+- Same answers: the five scenarios give identical numbers (89,482 values), and the live panel's gas page and the new one agree on the rig as it is, on a forecast and on all five demos. 55 gas tests pass.
+- Committed on Lucas's word: flow-suite 521158f (local branch `sim`), then this repo. NOT pushed; the panel still runs the old code until its next restart. flow-suite is private, so a clone of xsphere-daq by someone without access has no gas page (it says why).
+- The pushed flow-suite is older than the 12-20 hand-off (no `[thermal]`, no schema 2, no chamber/dewar/solenoid symbols), so a newer copy is probably on another computer. Until it is merged, `flow check` and `flow build` do not take our R3 netlist; the simulator does.
 
 ## 2026-12-26 17:33 Optics page rebuilt on optics-suite, now a submodule (Lucas)
 
@@ -13766,15 +13782,16 @@ tapped and there are through holes on the clamps now").
 - For Lucas: `also=532` (two colours on one beam) is not in optics-suite's format document; the four fibre couplers in its `projects/cpt_trap` need `sim.eff_ab` / `sim.eff_ba` before that sheet gives powers. The repo is private, so a clone of xsphere-daq without access to it has no Optics page (it says why).
 - Committed and pushed at Lucas's word ("Push both"): optics-suite 7a17b55, then only the optics files here. The panel was not restarted.
 
-## 2026-12-26 17:25 The gas simulator is in flow-suite, and gasnet runs on it
+## 2026-12-26 17:40 thermal-suite made, and the Thermal page runs on it (Lucas)
 
-- Lucas: "Are you using the flow-suite (on github) for our work? If not, we should, and we should add our simulation work there. I would like to have the flow suite as something that can be reused for other projects, and then we use it and adapt it specifically for our work."
-- Before: only its netlist format was used; gasnet had its own reader and simulator.
-- flow-suite is now a submodule (`flow-suite/`, local branch `sim` on m0-walking-skeleton de79256). New there: `flowsuite/sim/` (the simulator, nothing about this rig in it), `flow sim`, `docs/SIMULATION.md`, `designs/sim-demo/`, 35 tests (697 pass in all).
-- `xsphere_daq/gasnet/` keeps the rig: netlist, params, scenarios, live registers, actuators, page. Gone from it: model.py, netlist.py, substances.py, the MFC demo.
-- Same answers: the five scenarios give identical numbers (89,482 values), and the live panel's gas page and the new one agree on the rig as it is, on a forecast and on all five demos. 55 gas tests pass.
-- Committed on Lucas's word: flow-suite 521158f (local branch `sim`), then this repo. NOT pushed; the panel still runs the old code until its next restart. flow-suite is private, so a clone of xsphere-daq by someone without access has no gas page (it says why).
-- The pushed flow-suite is older than the 12-20 hand-off (no `[thermal]`, no schema 2, no chamber/dewar/solenoid symbols), so a newer copy is probably on another computer. Until it is merged, `flow check` and `flow build` do not take our R3 netlist; the simulator does.
+- Lucas: "We should create a thermal-suite (on github, my private account) for our work. We should add our simulation work there. I would like to have the thermal-suite as something that can be reused for other projects, and then we use it and adapt it specifically for our work."
+- New PRIVATE repo eldarro/thermal-suite, a submodule here (`thermal-suite/`), as flow-suite and optics-suite are. In it: `src/thermalnet` (the general package: network, voxel parts, simulator, live twin, fit, page, command line), `projects/xsphere_cryostat` (our CAD, network, fit, drawing, logs, report and figures), `examples/cold_plate` (a small project without CAD, to copy), and docs.
+- `xsphere_daq/thermal/` is now only the tie to this panel (the registers in, the page out). Gone from it: the model, simulator, CAD and geometry code, and a mesh file that nothing served (`mesh-382973d81a.bin`).
+- Same answers: checked against stored numbers of the old code (steady states, presets, live model, three 5-hour transients, gains, steps, feed-forward), and a refit gives the adopted parameters back. 51 tests in the suite, 7 here. The page was tried against the live registers (read-only), and its Send and XV3 buttons against a stand-in slow control that only records.
+- Corrected on the way, no quoted number changes: the network has 105 nodes (it said 87); the trap's magnets counted as Nd-Fe-B, not Hiperco; the nozzle clamp as built.
+- The live panel still runs the old copy until its next restart. **Delete `xsphere_daq/thermal/static/`, `cad/` and `params.json` after that restart**, not before: the running panel reads them.
+- The repo is private, so a clone of xsphere-daq without access to it has no Thermal page (it says why).
+- NOT done: nothing committed or pushed in xsphere-daq.
 
 ## 2026-12-26 17:45 magnetism-suite made, and the trap model runs on it (Lucas)
 
@@ -13784,8 +13801,25 @@ tapped and there are through holes on the clamps now").
 - Same answers: against the old code within 0.05 Hz and 0.25 um up to 160 um, and the same sizes from frequencies. The difference is gravity's cosine of the 2.49 deg lean, which the old code left out. The suite's solver repeated two stored iron solutions with its own mesh: the toothed trap within 0.2 Hz, our trap within 0.1 / 0.25 / 0.3 Hz (x / y / z). Tests: 42 in the suite, 9 here; panel tests pass; tried in a browser on port 8022.
 - The dated scripts in `runs/` are left as they were. New work starts from the suite.
 - **Cloning broke for people without access to the private suites, and is fixed here.** Tried without a login on 12-26: `git clone --recurse-submodules` of the public repo stopped at optics-suite and left EVERY submodule empty, the cameras' too. `update = none` on their entries in `.gitmodules` makes git skip them and fetch the rest. With access: `git submodule update --init --checkout <name>` (plain `--init` skips them too, so the messages on the gas and optics pages now say `--checkout`).
-- 12-29: committed and pushed at Lucas's word ("Push both"). **flow-suite's branch `sim` (521158f), which this repo points to, is NOT on a branch on GitHub yet:** the push was refused because the commit changes `.github/workflows/ci.yml` and this PC's GitHub login lacks the `workflow` permission. Lucas: `gh auth refresh -h github.com -s workflow`, then `git -C flow-suite push origin sim:sim`. The thermal-suite work is still uncommitted: its entry in `.gitmodules`, its message and its test have the same two changes in the working folder.
-- The live panel runs the old copy until its next restart; no old files need deleting.
+- 12-29: committed and pushed at Lucas's word ("Push both"). flow-suite's branch `sim` (521158f), which this repo points to, followed at 12:42, after Lucas gave this PC's GitHub login the `workflow` permission (the commit changes `.github/workflows/ci.yml`). A fresh clone gets it, and its gas tests pass. The thermal-suite work is still uncommitted: its entry in `.gitmodules`, its message and its test have the same two changes in the working folder.
+- Live since the 12:41 restart on 12-29 (the thermal session, on Lucas's word): `/trap` and `/trap/builder` answer, 65 um gives 120.0 / 128.8 / 11.1 Hz at a camera size of 65 um.
+
+## 2026-12-29 12:43 Panel restarted: thermal, gas, optics and trap pages now run on the suites (Lucas, "Restart the panel")
+
+- Before: nothing recording, no drive on, Instrument OFF, heaters parked, cube warm (303 K). All 56 files parse and 167 page tests pass.
+- 12:40:11 POST /shutdown; panel 29376 exited in 23 s, no respawn; closed its launcher (cmd 26780, by PID); 12:40:53 `explorer.exe launch_daq.bat`; the new panel 27512 answered at 12:41:24.
+- All settings as before: both DG822, DG1022Z, scope (A only, all +-5 V, its defaults), chopper, tip-tilt, lens, waveplate, both K-Cubes, RGA200, camera exposures, gains and crops. Laser card disabled at 1.0 A, as before.
+- **Three Zelux cameras (32943, 29559, 35969) had been cut off since 12-26 17:53:30**, all in the same second, each "stuck for 10 s inside the SDK". The restart brought them back at 30 fps without replugging. The 1 Hz archive has no frames from them between then and 12-29 12:41. The other three ran on. Cause not looked into.
+- Looked at in a browser on the live panel: /thermal (90 parts, 105 nodes), /gasnet, /optics, /trap/builder, no console errors; a gas demo ran. Nothing was sent to the rig.
+- Deleted the old Thermal page's files as planned (`xsphere_daq/thermal/static/`, `cad/`, `params.json`; all still in git history); the page and its tests still work. `xsphere_daq/optics/static/` is the optics session's and is still there.
+- 12:45: the thermal change committed here at Lucas's word, together with this log; not pushed. thermal-suite 26e01b7, which it points to, is on GitHub.
+
+## 2026-12-29 12:43 flow-suite pushed, and the panel runs gasnet on it
+
+- Lucas: "Push both", then allowed this PC's GitHub sign-in to change workflow files (`gh auth refresh -s workflow`; every session here shares it). flow-suite 521158f is on GitHub as branch `sim`; its `main` is untouched.
+- xsphere-daq `main` (d7c95ae, with the trap session's 2cbd2e6 on top) went up at 12:40, pushed by the trap session. A fresh clone fetches flow-suite with `git submodule update --init --checkout flow-suite` and passes the 21 engine tests.
+- The panel restarted at 12:41 (thermal session, Lucas's word) and serves /gasnet from flow-suite. This replaces "NOT pushed ... still runs the old code" in the 12/26 17:25 entry.
+- flow-suite's GitHub checks: tests pass; "Line endings are LF" fails on 11 empty files that were there before (git calls an empty file `w/none`), which skips the last two steps. Those two pass here on a clean copy.
 
 ## 2026-12-29 12:43 Old Optics page files deleted
 

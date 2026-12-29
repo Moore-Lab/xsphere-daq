@@ -27,8 +27,9 @@ developed, tested and reused on its own.
 | `thorlabs-kdc101` | Thorlabs KDC101 K-Cube servo: the motorized waveplate that sets the IR power | [Moore-Lab/thorlabs-kdc101](https://github.com/Moore-Lab/thorlabs-kdc101) |
 | `thorlabs-mdt693a` | Thorlabs MDT693A piezo controller: the tip-tilt mirror's DC levels | [Moore-Lab/thorlabs-mdt693a](https://github.com/Moore-Lab/thorlabs-mdt693a) |
 | `pololu-a4988` | Lens Z stage: two steppers on Pololu A4988 drivers and an Arduino Mega, firmware included | [Moore-Lab/pololu-a4988](https://github.com/Moore-Lab/pololu-a4988) |
-| `optics-suite` | Optical tables as text netlists: symbols, rule checks, the power on every beam, the push on a small sphere, and the interactive drawing behind the Optics page (private repo) | [eldarro/optics-suite](https://github.com/eldarro/optics-suite) |
 | `flow-suite` | Gas systems as text netlists: the P&ID drawing, rule checks, and the simulator behind the Gas handling page (private repo) | [eldarro/flow-suite](https://github.com/eldarro/flow-suite) |
+| `optics-suite` | Optical tables as text netlists: symbols, rule checks, the power on every beam, the push on a small sphere, and the interactive drawing behind the Optics page (private repo) | [eldarro/optics-suite](https://github.com/eldarro/optics-suite) |
+| `thermal-suite` | Cryostats as thermal networks from the CAD, without FEA: the solver, the fit, the live model and the page behind the Thermal page, with this cryostat as its first project (private repo) | [eldarro/thermal-suite](https://github.com/eldarro/thermal-suite) |
 | `magnetism-suite` | Magnetic fields of dipoles, magnets and saturating iron, and what a levitated drop does in them; the 3D page for arranging dipoles; the calculation behind the trap model (private repo) | [eldarro/magnetism-suite](https://github.com/eldarro/magnetism-suite) |
 | `srs-rga` | SRS RGA200 residual gas analyzer: driver, simulator, scans, leak check and page | [Moore-Lab/srs-rga](https://github.com/Moore-Lab/srs-rga) |
 
@@ -42,7 +43,7 @@ git clone --recurse-submodules https://github.com/Moore-Lab/xsphere-daq.git
 # or, after a plain clone:
 git submodule update --init --recursive
 # the suites are private and skipped above (their pages then say so); with access to them:
-git submodule update --init --checkout flow-suite optics-suite magnetism-suite
+git submodule update --init --checkout flow-suite optics-suite thermal-suite magnetism-suite
 ```
 
 ## Running the fast-control panel
@@ -322,7 +323,7 @@ input the tone actually arrived on — that is how an unseated BNC was found.
 | `xsphere_daq/{slowlink,slowpanel}.py` | reading slow control, and the short list of writes through it |
 | `xsphere_daq/{laserpower,laserpanel,laser_link,tiptilt,lens,awgnoise,chopper_link,acquire}.py` | glue between the instrument submodules and the rig's wiring |
 | `xsphere_daq/gasnet/` | the gas handling: flow-suite's simulator on this rig's netlist (`rigs/R3-xenon/`), with its live registers, actuators and page |
-| `xsphere_daq/thermal/` | the cryostat's thermal network, fitted to the rig, on its CAD |
+| `xsphere_daq/thermal/` | the Thermal page: thermal-suite's cryostat model on this panel's registers |
 | `xsphere_daq/trapmodel/` | the magnetic trap as 1,940 point dipoles: magnetism-suite with this trap's fitted data, API and page |
 | `xsphere_daq/optics/` | the laser table: optics-suite on this rig's netlist (`rig/`), with its calibration, live readings and page |
 | `xsphere_daq/cad/` | the cryostat as built: the Fusion export plus a list of changes (command line only) |
