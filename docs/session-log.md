@@ -13786,3 +13786,8 @@ tapped and there are through holes on the clamps now").
 - **Cloning broke for people without access to the private suites, and is fixed here.** Tried without a login on 12-26: `git clone --recurse-submodules` of the public repo stopped at optics-suite and left EVERY submodule empty, the cameras' too. `update = none` on their entries in `.gitmodules` makes git skip them and fetch the rest. With access: `git submodule update --init --checkout <name>` (plain `--init` skips them too, so the messages on the gas and optics pages now say `--checkout`).
 - 12-29: committed and pushed at Lucas's word ("Push both"). **flow-suite's branch `sim` (521158f), which this repo points to, is NOT on a branch on GitHub yet:** the push was refused because the commit changes `.github/workflows/ci.yml` and this PC's GitHub login lacks the `workflow` permission. Lucas: `gh auth refresh -h github.com -s workflow`, then `git -C flow-suite push origin sim:sim`. The thermal-suite work is still uncommitted: its entry in `.gitmodules`, its message and its test have the same two changes in the working folder.
 - The live panel runs the old copy until its next restart; no old files need deleting.
+
+## 2026-12-29 12:43 Old Optics page files deleted
+
+- After the 12:41 restart `/optics` runs on optics-suite and no longer serves `xsphere_daq/optics/static/`, so its two files (never committed) are deleted, as planned on 12-26. The page answers and its 42 tests pass.
+- Still open from 12-26: the IR pick-off reads 0.000 V where the settings give 0.50 V.
