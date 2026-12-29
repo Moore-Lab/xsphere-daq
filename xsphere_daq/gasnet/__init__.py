@@ -34,7 +34,7 @@ try:
                                           get_substance)
 except ImportError as exc:
     raise ImportError(f"the gas simulator is in the flow-suite submodule, and it did not import "
-                      f"({exc}). Run: git submodule update --init flow-suite") from exc
+                      f"({exc}). Run: git submodule update --init --checkout flow-suite") from exc
 
 
 def rig_paths(name: str = "R3-xenon"):

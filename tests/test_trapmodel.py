@@ -96,3 +96,25 @@ def test_agent_tools_through_the_api(client, monkeypatch):
     assert "diameter" in out
     with pytest.raises(agent_mcp.ToolError):
         agent_mcp.TOOLS["trap_size"][0]({})
+
+
+def test_our_trap_in_the_3d_page(model, client):
+    """the four tips of /trap/builder are the model's dipoles, and the page has them first in its list"""
+    from xsphere_daq.trapmodel import builder
+    a = builder.arrangement(model)
+    r = a.trap().rest((-13, -18, 50))
+    ref = model.predict(65, measured=False)["rest"]
+    assert abs(r.fx - ref["fx"]) < 0.1 and abs(r.fy - ref["fy"]) < 0.1 and abs(r.fz - ref["fz"]) < 0.1 and abs(r.z - ref["z"]) < 0.3
+    t = client.get("/builder").text
+    assert "Trap builder" in t and '"label":"Our trap: the four iron tips"' in t
+
+
+def test_a_missing_submodule_says_what_to_do(tmp_path):
+    """without magnetism-suite the import fails with the command that fetches it (the panel shows it on /trap)"""
+    import shutil
+    import subprocess
+    src = os.path.join(os.path.dirname(__file__), "..", "xsphere_daq", "trapmodel")
+    shutil.copytree(src, tmp_path / "xsphere_daq" / "trapmodel", ignore=shutil.ignore_patterns("__pycache__"))
+    (tmp_path / "xsphere_daq" / "__init__.py").write_text("")
+    out = subprocess.run([sys.executable, "-c", "import xsphere_daq.trapmodel"], cwd=tmp_path, capture_output=True, text=True)
+    assert out.returncode and "git submodule update --init --checkout magnetism-suite" in out.stderr

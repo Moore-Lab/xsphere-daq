@@ -13,6 +13,7 @@ API (JSON), all read-only (the model touches nothing on the rig):
                                        the diameter that fits measured frequencies
     GET  api/curve[?z=..][&lean=..][&step=5]
                                        f_x / f_y / f_z, place and depth against diameter (free, or held at z)
+    GET  builder                       magnetism-suite's 3D page with our four tips in it (builder.py); it calculates in the browser
 """
 
 # No `from __future__ import annotations` here: FastAPI must resolve the endpoint annotations at definition time.
@@ -90,6 +91,13 @@ def create_app(model: Optional[TrapModel] = None, warm: bool = True):
     def page():
         return PAGE
 
+    @app.get("/builder", response_class=HTMLResponse)
+    def builder():
+        from . import builder as b
+        if getattr(app.state, "builder", None) is None:
+            app.state.builder = b.page(m)
+        return app.state.builder
+
     return app
 
 
@@ -99,7 +107,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Trap model</ti
 legend{font-weight:600}label{margin-right:14px}input{width:80px;padding:3px}button{padding:4px 12px}
 table{border-collapse:collapse;margin-top:8px}td,th{padding:3px 10px;text-align:right;border-bottom:1px solid #eee}th{color:#8a8780;font-weight:500}
 .out{font-variant-numeric:tabular-nums;margin-top:6px}</style></head><body>
-<h1>Trap model</h1><div class="note">Diameters and places are as the cameras measure them (the 17 Dec fit's corrections, -0.6 um - 0.6 % in size, are applied); frequencies are f<sub>trap</sub>. Pure calculation: nothing here touches the rig.</div><div class="note" id="info">loading...</div>
+<h1>Trap model</h1><div class="note">Diameters and places are as the cameras measure them (the 17 Dec fit's corrections, -0.6 um - 0.6 % in size, are applied); frequencies are f<sub>trap</sub>. Pure calculation: nothing here touches the rig. <a href="builder" target="_blank">The trap in 3D</a>: move the tips and see what the drop does.</div><div class="note" id="info">loading...</div>
 <fieldset><legend>A xenon drop</legend>
 <label>diameter (um) <input id="d" value="65"></label><label>held at z (um, empty = free) <input id="z" value=""></label>
 <label>lean (deg) <input id="lean" value="2.49"></label><button onclick="pred()">Predict</button>

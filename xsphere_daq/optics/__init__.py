@@ -23,6 +23,6 @@ if _SUITE not in sys.path:
 try:
     import opticnet  # noqa: F401
 except ImportError as exc:
-    raise ImportError("the optics-suite submodule is not here: git submodule update --init optics-suite") from exc
+    raise ImportError("the optics-suite submodule is not here: git submodule update --init --checkout optics-suite") from exc
 
 from .model import OpticsModel  # noqa: E402,F401

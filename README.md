@@ -29,6 +29,7 @@ developed, tested and reused on its own.
 | `pololu-a4988` | Lens Z stage: two steppers on Pololu A4988 drivers and an Arduino Mega, firmware included | [Moore-Lab/pololu-a4988](https://github.com/Moore-Lab/pololu-a4988) |
 | `optics-suite` | Optical tables as text netlists: symbols, rule checks, the power on every beam, the push on a small sphere, and the interactive drawing behind the Optics page (private repo) | [eldarro/optics-suite](https://github.com/eldarro/optics-suite) |
 | `flow-suite` | Gas systems as text netlists: the P&ID drawing, rule checks, and the simulator behind the Gas handling page (private repo) | [eldarro/flow-suite](https://github.com/eldarro/flow-suite) |
+| `magnetism-suite` | Magnetic fields of dipoles, magnets and saturating iron, and what a levitated drop does in them; the 3D page for arranging dipoles; the calculation behind the trap model (private repo) | [eldarro/magnetism-suite](https://github.com/eldarro/magnetism-suite) |
 | `srs-rga` | SRS RGA200 residual gas analyzer: driver, simulator, scans, leak check and page | [Moore-Lab/srs-rga](https://github.com/Moore-Lab/srs-rga) |
 
 The camera dock in turn nests one submodule per camera brand
@@ -40,6 +41,8 @@ The camera dock in turn nests one submodule per camera brand
 git clone --recurse-submodules https://github.com/Moore-Lab/xsphere-daq.git
 # or, after a plain clone:
 git submodule update --init --recursive
+# the suites are private and skipped above (their pages then say so); with access to them:
+git submodule update --init --checkout flow-suite optics-suite magnetism-suite
 ```
 
 ## Running the fast-control panel
@@ -113,7 +116,7 @@ The panel is a **tabbed shell** over every subsystem, all in one process:
 | Gas handling | `/gasnet` | the P&ID with the rig's live states on it, and a demo that simulates where the gas goes when a valve, pump or LN₂ changes. See [docs/gasnet.md](docs/gasnet.md) |
 | Thermal | `/thermal` | the cryostat's thermal model on its CAD: live temperatures, predictions and a demo. See [docs/thermal.md](docs/thermal.md) |
 | Optics | `/optics` | the laser table drawn from its netlist: what the laser, waveplate, mirror and QPDs read against what the settings should give, and a demo of the light and the push on a droplet. See [docs/optics.md](docs/optics.md) |
-| *trap model* | `/trap` (no rail entry) | the magnetic trap's dipole model: where a xenon drop of a given size rests and its three frequencies, or the size from measured frequencies. See [docs/trapmodel.md](docs/trapmodel.md) |
+| *trap model* | `/trap` (no rail entry) | the magnetic trap's dipole model: where a xenon drop of a given size rests and its three frequencies, or the size from measured frequencies. `/trap/builder` is the trap in 3D, its tips to be moved by hand. See [docs/trapmodel.md](docs/trapmodel.md) |
 | RGA200 | `/rga` | residual gas analyzer: scans, trends, single masses and a leak check, interlocked on the gas-handling vacuum gauge |
 | Instrument On/Off | `/instrument` | accounts, sign-in, and the switch and tick boxes that decide what the AI may change. See [docs/instrument.md](docs/instrument.md) |
 
@@ -320,7 +323,7 @@ input the tone actually arrived on — that is how an unseated BNC was found.
 | `xsphere_daq/{laserpower,laserpanel,laser_link,tiptilt,lens,awgnoise,chopper_link,acquire}.py` | glue between the instrument submodules and the rig's wiring |
 | `xsphere_daq/gasnet/` | the gas handling: flow-suite's simulator on this rig's netlist (`rigs/R3-xenon/`), with its live registers, actuators and page |
 | `xsphere_daq/thermal/` | the cryostat's thermal network, fitted to the rig, on its CAD |
-| `xsphere_daq/trapmodel/` | the magnetic trap as 1,940 point dipoles |
+| `xsphere_daq/trapmodel/` | the magnetic trap as 1,940 point dipoles: magnetism-suite with this trap's fitted data, API and page |
 | `xsphere_daq/optics/` | the laser table: optics-suite on this rig's netlist (`rig/`), with its calibration, live readings and page |
 | `xsphere_daq/cad/` | the cryostat as built: the Fusion export plus a list of changes (command line only) |
 | `xsphere_daq/{xecell,nebcheck,boiling}.py` | the xenon cell as one model, and scoring what a burst did |

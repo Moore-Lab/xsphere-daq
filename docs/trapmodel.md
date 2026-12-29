@@ -2,6 +2,8 @@
 
 The magnetic trap's dipole model, running inside the DAQ panel for people and for the bench AI. Built 21 December 2026.
 
+The calculation is [magnetism-suite](https://github.com/eldarro/magnetism-suite)'s (the private submodule `magnetism-suite/`, package `magsuite`): field sums, field maps, the drop, the 3D page and a finite-element solver, none of it about this trap. Here is what is ours: the fitted dipoles and corrections, the size from frequencies, the API and pages. Something another trap could use belongs in the suite. Without the submodule, `/trap` answers with the command that fetches it and the rest of the panel runs.
+
 ## What it is
 
 - **1,940 point dipoles** in the four iron tips, their moments fitted (20 Dec) to the field simulation of the xenon runs (`runs/trapfield_20261217`, long map z = −700 to +1300 µm; `runs/dipoletrap_20261220`, preset "Our trap: the four iron tips"). It follows that simulation to 0.1 % in x and y, 0.3 % in z and 0.1 µm in depth.
@@ -17,6 +19,7 @@ The magnetic trap's dipole model, running inside the DAQ panel for people and fo
 | The diameter that fits measured frequencies | `POST /trap/api/size {fx?, fy?, fz?, z?}` | `trap_size` |
 | Everything against diameter | `GET /trap/api/curve[?z=..][&step=5]` | – |
 | What the model is, its sources and limits | `GET /trap/api/info` | – |
+| What happens when a tip is moved, turned or switched off (3D, calculated in the browser) | `/trap/builder` | – |
 
 - `z` holds the drop at a measured place along the slot, as the laser does (the push is taken as constant along z). Without it the drop is free.
 - Sizes and places are camera values: the 17 Dec fit's corrections (−0.6 µm − 0.6 % in size, +0.8 µm in place) are applied. `measured=0` takes model values.
@@ -31,4 +34,4 @@ The magnetic trap's dipole model, running inside the DAQ panel for people and fo
 
 ## Files
 
-`xsphere_daq/trapmodel/` (`model.py`, `web.py`, `__main__.py`, `data/`), mounted in `panel.py` (`_trap_app`, `/trap`), tools in `agent_mcp.py` (`trap_predict`, `trap_size`, and a paragraph in the instructions), tests `tests/test_trapmodel.py`. On its own: `python -m xsphere_daq.trapmodel serve --port 8022` (launch config `trapmodel`), then `XSPHERE_TRAP_URL=http://127.0.0.1:8022` for the agent.
+`xsphere_daq/trapmodel/` (`model.py`, `builder.py`, `web.py`, `__main__.py`, `data/`), mounted in `panel.py` (`_trap_app`, `/trap`), tools in `agent_mcp.py` (`trap_predict`, `trap_size`, and a paragraph in the instructions), tests `tests/test_trapmodel.py`. On its own: `python -m xsphere_daq.trapmodel serve --port 8022` (launch config `trapmodel`), then `XSPHERE_TRAP_URL=http://127.0.0.1:8022` for the agent.
